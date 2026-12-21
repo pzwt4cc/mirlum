@@ -1,4 +1,4 @@
-# Surellus — дизайн-спецификация
+# Mirlum — дизайн-спецификация
 
 Единые визуальные и структурные правила для Desktop (Firefox) и Android (Jetpack Compose).
 

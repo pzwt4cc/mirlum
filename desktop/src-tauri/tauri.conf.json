@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Surellus",
+  "productName": "Mirlum",
   "version": "0.1.0",
-  "identifier": "com.surellus.browser",
+  "identifier": "com.mirlum.browser",
   "build": {
     "frontendDist": "../ui"
   },

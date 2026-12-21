@@ -21,5 +21,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Surellus"
+rootProject.name = "Mirlum"
 include(":app")

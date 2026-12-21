@@ -190,7 +190,7 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let window = WindowBuilder::new(app, WINDOW_LABEL)
-                .title("Surellus")
+                .title("Mirlum")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(640.0, 420.0)
                 .background_color(BG_COLOR)

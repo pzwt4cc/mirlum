@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "com.surellus.browser"
+    namespace = "com.mirlum.browser"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.surellus.browser"
+        applicationId = "com.mirlum.browser"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

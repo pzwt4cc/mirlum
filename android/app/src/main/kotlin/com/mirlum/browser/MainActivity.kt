@@ -1,4 +1,4 @@
-package com.surellus.browser
+package com.mirlum.browser
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

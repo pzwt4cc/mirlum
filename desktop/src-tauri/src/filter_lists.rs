@@ -4,13 +4,34 @@ use std::time::{Duration, SystemTime};
 
 const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_ATTEMPTS: usize = 3;
+const RETRY_DELAY: Duration = Duration::from_secs(1);
 
-const SOURCES: &[(&str, &str)] = &[
-    ("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
-    (
-        "easyprivacy.txt",
-        "https://easylist.to/easylist/easyprivacy.txt",
-    ),
+struct Source {
+    name: &'static str,
+    urls: &'static [&'static str],
+}
+
+const SOURCES: &[Source] = &[
+    Source {
+        name: "easylist.txt",
+        urls: &[
+            "https://easylist.to/easylist/easylist.txt",
+            "https://raw.githubusercontent.com/thedoggybrad/easylist-mirror/main/easylist.txt",
+        ],
+    },
+    Source {
+        name: "easyprivacy.txt",
+        urls: &["https://easylist.to/easylist/easyprivacy.txt"],
+    },
+    Source {
+        name: "ublock-filters.txt",
+        urls: &["https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"],
+    },
+    Source {
+        name: "peter-lowe.txt",
+        urls: &["https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"],
+    },
 ];
 
 pub fn is_fresh(path: &Path, ttl: Duration) -> bool {
@@ -29,13 +50,13 @@ pub fn is_fresh(path: &Path, ttl: Duration) -> bool {
 pub fn needs_refresh(cache_dir: &Path) -> bool {
     SOURCES
         .iter()
-        .any(|(name, _)| !is_fresh(&cache_dir.join(name), CACHE_TTL))
+        .any(|source| !is_fresh(&cache_dir.join(source.name), CACHE_TTL))
 }
 
 pub fn read_cached(cache_dir: &Path) -> Option<String> {
     let mut parts = Vec::new();
-    for (name, _) in SOURCES {
-        let path = cache_dir.join(name);
+    for source in SOURCES {
+        let path = cache_dir.join(source.name);
         if let Ok(content) = fs::read_to_string(&path) {
             if !content.trim().is_empty() {
                 parts.push(content);
@@ -58,34 +79,77 @@ fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
     })
 }
 
-fn download(url: &str) -> Result<String, String> {
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
+fn download(agent: &ureq::Agent, url: &str) -> Result<String, String> {
     let response = agent.get(url).call().map_err(|e| e.to_string())?;
     response.into_string().map_err(|e| e.to_string())
 }
 
+fn fetch_with_retry<F>(
+    name: &str,
+    urls: &[&str],
+    attempts: usize,
+    delay: Duration,
+    mut fetcher: F,
+) -> Result<String, String>
+where
+    F: FnMut(&str) -> Result<String, String>,
+{
+    let max_attempts = attempts.max(1);
+    for url in urls {
+        for attempt in 1..=max_attempts {
+            match fetcher(url) {
+                Ok(body) if !body.trim().is_empty() => {
+                    eprintln!(
+                        "adblock filter fetched: {name} from {url} (attempt {attempt}/{max_attempts}, {} bytes)",
+                        body.len()
+                    );
+                    return Ok(body);
+                }
+                Ok(_) => {
+                    eprintln!(
+                        "adblock filter empty response: {name} from {url} (attempt {attempt}/{max_attempts})"
+                    );
+                }
+                Err(err) => {
+                    eprintln!(
+                        "adblock filter download error: {name} from {url} (attempt {attempt}/{max_attempts}): {err}"
+                    );
+                }
+            }
+            if attempt < max_attempts && !delay.is_zero() {
+                std::thread::sleep(delay);
+            }
+        }
+    }
+    Err(format!("all sources failed for {name}"))
+}
+
 pub fn refresh_cache(cache_dir: &Path) -> Result<String, String> {
     fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
+    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
     let mut updated_any = false;
-    for (name, url) in SOURCES {
-        let path = cache_dir.join(name);
+    for source in SOURCES {
+        let path = cache_dir.join(source.name);
         if is_fresh(&path, CACHE_TTL) {
             continue;
         }
-        match download(url) {
-            Ok(body) if !body.trim().is_empty() => {
+        match fetch_with_retry(source.name, source.urls, MAX_ATTEMPTS, RETRY_DELAY, |url| {
+            download(&agent, url)
+        }) {
+            Ok(body) => {
                 if let Err(err) = write_atomic(&path, &body) {
-                    eprintln!("adblock filter cache write error ({name}): {err}");
+                    eprintln!("adblock filter cache write error ({}): {err}", source.name);
                 } else {
-                    eprintln!("adblock filter list updated: {name} ({} bytes)", body.len());
+                    eprintln!(
+                        "adblock filter list updated: {} ({} bytes)",
+                        source.name,
+                        body.len()
+                    );
                     updated_any = true;
                 }
             }
-            Ok(_) => {
-                eprintln!("adblock filter list empty: {name}");
-            }
             Err(err) => {
-                eprintln!("adblock filter download error ({name}): {err}");
+                eprintln!("adblock filter list unavailable ({}): {err}", source.name);
             }
         }
     }
@@ -98,9 +162,9 @@ pub fn refresh_cache(cache_dir: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_fresh, read_cached, write_atomic, CACHE_TTL};
+    use super::{fetch_with_retry, is_fresh, read_cached, write_atomic, CACHE_TTL};
     use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     #[test]
     fn reads_cached_lists_and_checks_freshness() {
@@ -119,5 +183,26 @@ mod tests {
         assert!(combined.contains("||ads.example.com^"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retries_primary_then_falls_back_to_mirror() {
+        let urls = [
+            "https://primary.invalid/list.txt",
+            "https://mirror.invalid/list.txt",
+        ];
+        let mut calls = Vec::new();
+        let body = fetch_with_retry("test.txt", &urls, 2, Duration::ZERO, |url| {
+            calls.push(url.to_string());
+            if url == urls[1] {
+                Ok("||blocked.example^\n".to_string())
+            } else {
+                Err("connection reset".to_string())
+            }
+        })
+        .unwrap();
+
+        assert_eq!(body, "||blocked.example^\n");
+        assert_eq!(calls, vec![urls[0], urls[0], urls[1]]);
     }
 }

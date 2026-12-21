@@ -3,10 +3,13 @@ mod linux {
     use std::ffi::{CStr, CString};
     use std::path::Path;
     use std::ptr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use glib::translate::ToGlibPtr;
     use tauri::Webview;
     use webkit2gtk::{UserContentManager, WebViewExt};
+
+    static LAST_CHUNK_COUNT: AtomicUsize = AtomicUsize::new(0);
 
     struct SaveCtx {
         id: CString,
@@ -35,7 +38,10 @@ mod linux {
             );
             webkit2gtk_sys::webkit_user_content_manager_add_filter(manager_ptr, filter);
             webkit2gtk_sys::webkit_user_content_filter_unref(filter);
-            eprintln!("adblock content blocker attached: {id_text} ({} bytes)", ctx.size);
+            eprintln!(
+                "adblock content blocker attached: {id_text} ({} bytes)",
+                ctx.size
+            );
         } else if !error.is_null() {
             let msg = if (*error).message.is_null() {
                 "unknown error".to_string()
@@ -45,7 +51,10 @@ mod linux {
                     .into_owned()
             };
             glib_sys::g_error_free(error);
-            eprintln!("adblock content blocker error ({id_text}, {} bytes): {msg}", ctx.size);
+            eprintln!(
+                "adblock content blocker error ({id_text}, {} bytes): {msg}",
+                ctx.size
+            );
         } else {
             eprintln!("adblock content blocker error ({id_text}): null filter");
         }
@@ -66,7 +75,8 @@ mod linux {
             .iter()
             .enumerate()
             .map(|(index, json)| {
-                let id = CString::new(format!("mirlum-filter-{index}")).map_err(|e| e.to_string())?;
+                let id =
+                    CString::new(format!("mirlum-filter-{index}")).map_err(|e| e.to_string())?;
                 Ok((id, json.as_bytes().to_vec()))
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -77,8 +87,24 @@ mod linux {
                     eprintln!("adblock content blocker error: missing user content manager");
                     return;
                 };
+                let new_count = payloads.len();
+                let prev_count = LAST_CHUNK_COUNT.swap(new_count, Ordering::SeqCst);
                 unsafe {
-                    let store = webkit2gtk_sys::webkit_user_content_filter_store_new(dir_c.as_ptr());
+                    let manager_ptr: *mut webkit2gtk_sys::WebKitUserContentManager =
+                        manager.to_glib_none().0;
+                    for index in new_count..prev_count {
+                        let stale_name = format!("mirlum-filter-{index}");
+                        if let Ok(stale_id) = CString::new(stale_name.as_str()) {
+                            webkit2gtk_sys::webkit_user_content_manager_remove_filter_by_id(
+                                manager_ptr,
+                                stale_id.as_ptr(),
+                            );
+                            eprintln!("adblock content blocker removed stale: {stale_name}");
+                        }
+                    }
+
+                    let store =
+                        webkit2gtk_sys::webkit_user_content_filter_store_new(dir_c.as_ptr());
                     for (id_c, json_bytes) in payloads {
                         let size = json_bytes.len();
                         let bytes = glib_sys::g_bytes_new(json_bytes.as_ptr().cast(), size);

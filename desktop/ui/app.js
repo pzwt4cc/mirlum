@@ -1,100 +1,58 @@
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+
 const form = document.getElementById("address-form");
 const input = document.getElementById("address-input");
 const backBtn = document.getElementById("back-btn");
 const forwardBtn = document.getElementById("forward-btn");
 const reloadBtn = document.getElementById("reload-btn");
 const progressBar = document.getElementById("progress-bar");
-const viewport = document.getElementById("viewport");
 
-const historyEntries = [];
-let historyIndex = -1;
+let currentUrl = "";
 
-function resolveTargetUrl(raw) {
-  const value = raw.trim();
-  if (!value) {
-    return null;
-  }
-
-  if (/^https?:\/\//i.test(value)) {
-    return value;
-  }
-
-  const looksLikeDomain =
-    !/\s/.test(value) &&
-    value.includes(".") &&
-    !value.startsWith(".") &&
-    !value.endsWith(".");
-
-  if (looksLikeDomain) {
-    return `https://${value}`;
-  }
-
-  return `https://duckduckgo.com/?q=${encodeURIComponent(value)}`;
+function setLoading(loading) {
+  progressBar.classList.toggle("active", loading);
 }
 
-function updateControls() {
-  backBtn.disabled = historyIndex <= 0;
-  forwardBtn.disabled = historyIndex < 0 || historyIndex >= historyEntries.length - 1;
-  reloadBtn.disabled = historyIndex < 0;
-}
-
-function loadUrl(url) {
-  progressBar.classList.add("active");
-  viewport.hidden = false;
-  viewport.src = url;
+listen("nav-state", ({ payload }) => {
+  currentUrl = payload.url || "";
   if (document.activeElement !== input) {
-    input.value = url;
+    input.value = currentUrl;
   }
-  updateControls();
-}
+  setLoading(Boolean(payload.loading));
+  backBtn.disabled = !payload.can_go_back;
+  forwardBtn.disabled = !payload.can_go_forward;
+  reloadBtn.disabled = currentUrl.length === 0;
+});
 
-function navigate(url) {
-  historyEntries.splice(historyIndex + 1);
-  historyEntries.push(url);
-  historyIndex = historyEntries.length - 1;
-  input.value = url;
-  loadUrl(url);
-}
+input.addEventListener("blur", () => {
+  input.value = currentUrl;
+});
 
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const target = resolveTargetUrl(input.value);
-  if (!target) {
+  const value = input.value.trim();
+  if (!value) {
     return;
   }
   input.blur();
-  navigate(target);
+  setLoading(true);
+  try {
+    await invoke("navigate", { url: value });
+  } catch {
+    setLoading(false);
+  }
 });
 
 backBtn.addEventListener("click", () => {
-  if (historyIndex <= 0) {
-    return;
-  }
-  historyIndex -= 1;
-  const url = historyEntries[historyIndex];
-  input.value = url;
-  loadUrl(url);
+  invoke("go_back").catch(() => {});
 });
 
 forwardBtn.addEventListener("click", () => {
-  if (historyIndex >= historyEntries.length - 1) {
-    return;
-  }
-  historyIndex += 1;
-  const url = historyEntries[historyIndex];
-  input.value = url;
-  loadUrl(url);
+  invoke("go_forward").catch(() => {});
 });
 
 reloadBtn.addEventListener("click", () => {
-  if (historyIndex < 0) {
-    return;
-  }
-  loadUrl(historyEntries[historyIndex]);
+  setLoading(true);
+  invoke("reload").catch(() => setLoading(false));
 });
-
-viewport.addEventListener("load", () => {
-  progressBar.classList.remove("active");
-});
-
-updateControls();

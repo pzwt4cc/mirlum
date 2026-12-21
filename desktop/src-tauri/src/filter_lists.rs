@@ -34,8 +34,16 @@ const SOURCES: &[Source] = &[
         urls: &["https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"],
     },
     Source {
+        name: "ublock-privacy.txt",
+        urls: &["https://raw.githubusercontent.com/uBlockOrigin/uAssets/refs/heads/master/filters/privacy.txt"],
+    },
+    Source {
         name: "peter-lowe.txt",
         urls: &["https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"],
+    },
+    Source {
+        name: "hagezi-pro.txt",
+        urls: &["https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt"],
     },
 ];
 

@@ -1,3 +1,5 @@
+pub mod adblock;
+
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;

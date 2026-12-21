@@ -8,7 +8,8 @@ use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl, Window, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window,
+    WindowEvent,
 };
 
 const WINDOW_LABEL: &str = "main";
@@ -102,6 +103,18 @@ fn emit_nav_state(app: &AppHandle, url: String, loading: bool) {
     let _ = app.emit_to(UI_LABEL, "nav-state", state);
 }
 
+fn inject_cosmetic(webview: &Webview, url: &str) {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return;
+    }
+    let res = adblock::cosmetic_resources(url);
+    if let Err(err) =
+        content_blocker::apply_cosmetic(webview, res.css, res.selector_count, res.injected_script)
+    {
+        eprintln!("adblock cosmetic error: {err}");
+    }
+}
+
 fn apply_filter_lists(
     app: &AppHandle,
     filter_dir: &std::path::Path,
@@ -119,7 +132,8 @@ fn apply_filter_lists(
 
     let mut compiled = Vec::new();
     for list in lists {
-        match adblock::compile_content_blocking_chunks(&list.content, adblock::MAX_RULES_PER_LIST) {
+        match adblock::compile_content_blocking_chunks(&list.content, adblock::MAX_RULES_PER_LIST)
+        {
             Ok((chunks, total_rules, ignore_rules)) => {
                 let total_bytes: usize = chunks.iter().map(String::len).sum();
                 eprintln!(
@@ -142,6 +156,9 @@ fn apply_filter_lists(
     if let Some(content) = app.get_webview(CONTENT_LABEL) {
         if let Err(err) = content_blocker::attach_lists(&content, filter_dir, &compiled) {
             eprintln!("adblock content blocker error: {err}");
+        }
+        if let Ok(current_url) = content.url() {
+            inject_cosmetic(&content, current_url.as_str());
         }
     }
 }
@@ -201,6 +218,9 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
                 emit_nav_state(&nav_app, current, false);
                 return false;
             }
+            if let Some(content) = nav_app.get_webview(CONTENT_LABEL) {
+                inject_cosmetic(&content, next);
+            }
             emit_nav_state(&nav_app, next_url.to_string(), true);
             true
         })
@@ -231,6 +251,7 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
             }
         }
     }
+    inject_cosmetic(&content_webview, target.as_str());
 
     emit_nav_state(&app, target.to_string(), true);
     Ok(())
@@ -309,8 +330,9 @@ pub fn run() {
                 .build()?;
 
             let (width, ui_height, _) = logical_bounds(&window);
-            let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
-                .background_color(BG_COLOR);
+            let ui_builder =
+                WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
+                    .background_color(BG_COLOR);
 
             window.add_child(
                 ui_builder,
@@ -333,7 +355,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            navigate, go_back, go_forward, reload
+            navigate,
+            go_back,
+            go_forward,
+            reload
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

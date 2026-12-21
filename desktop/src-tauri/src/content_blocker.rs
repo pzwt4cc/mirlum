@@ -8,7 +8,10 @@ mod linux {
 
     use glib::translate::ToGlibPtr;
     use tauri::Webview;
-    use webkit2gtk::{UserContentManager, WebViewExt};
+    use webkit2gtk::{
+        UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript,
+        UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebViewExt,
+    };
 
     static ATTACHED_IDS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
@@ -135,16 +138,74 @@ mod linux {
             })
             .map_err(|e| e.to_string())
     }
+
+    pub fn apply_cosmetic(
+        webview: &Webview,
+        css: String,
+        selector_count: usize,
+        script: String,
+    ) -> Result<(), String> {
+        webview
+            .with_webview(move |platform| {
+                let Some(manager) = platform.inner().user_content_manager() else {
+                    eprintln!("adblock cosmetic error: missing user content manager");
+                    return;
+                };
+                manager.remove_all_style_sheets();
+                manager.remove_all_scripts();
+
+                let has_css = !css.is_empty();
+                if has_css {
+                    let sheet = UserStyleSheet::new(
+                        &css,
+                        UserContentInjectedFrames::AllFrames,
+                        UserStyleLevel::User,
+                        &[],
+                        &[],
+                    );
+                    manager.add_style_sheet(&sheet);
+                }
+
+                let has_script = !script.is_empty();
+                if has_script {
+                    let user_script = UserScript::new(
+                        &script,
+                        UserContentInjectedFrames::AllFrames,
+                        UserScriptInjectionTime::Start,
+                        &[],
+                        &[],
+                    );
+                    manager.add_script(&user_script);
+                }
+
+                if has_css || has_script {
+                    eprintln!(
+                        "adblock cosmetic applied: {selector_count} selector(s), script={has_script}"
+                    );
+                }
+            })
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::attach_lists;
+pub use linux::{apply_cosmetic, attach_lists};
 
 #[cfg(not(target_os = "linux"))]
 pub fn attach_lists(
     _webview: &tauri::Webview,
     _storage_dir: &std::path::Path,
     _lists: &[(String, Vec<String>)],
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn apply_cosmetic(
+    _webview: &tauri::Webview,
+    _css: String,
+    _selector_count: usize,
+    _script: String,
 ) -> Result<(), String> {
     Ok(())
 }

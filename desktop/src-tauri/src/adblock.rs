@@ -17,6 +17,12 @@ pub const DEFAULT_FILTERS: &str = "\
 
 pub const MAX_RULES_PER_LIST: usize = 50_000;
 
+pub struct CosmeticResources {
+    pub css: String,
+    pub selector_count: usize,
+    pub injected_script: String,
+}
+
 static ENGINE: OnceLock<RwLock<Engine>> = OnceLock::new();
 
 fn engine_lock() -> &'static RwLock<Engine> {
@@ -38,6 +44,46 @@ pub fn should_block(url: &str, source_url: &str, resource_type: &str, method: &s
         .read()
         .map(|engine| engine.check_network_request(&request).should_block())
         .unwrap_or(false)
+}
+
+pub fn build_hide_css<I, S>(selectors: I) -> (String, usize)
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut css = String::new();
+    let mut count = 0;
+    for selector in selectors {
+        let trimmed = selector.as_ref().trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        css.push_str(trimmed);
+        css.push_str(" { display: none !important; }\n");
+        count += 1;
+    }
+    (css, count)
+}
+
+fn cosmetic_from_engine(engine: &Engine, url: &str) -> CosmeticResources {
+    let resources = engine.url_cosmetic_resources(url);
+    let (css, selector_count) = build_hide_css(&resources.hide_selectors);
+    CosmeticResources {
+        css,
+        selector_count,
+        injected_script: resources.injected_script,
+    }
+}
+
+pub fn cosmetic_resources(url: &str) -> CosmeticResources {
+    let Ok(guard) = engine_lock().read() else {
+        return CosmeticResources {
+            css: String::new(),
+            selector_count: 0,
+            injected_script: String::new(),
+        };
+    };
+    cosmetic_from_engine(&guard, url)
 }
 
 pub fn compile_content_blocking_chunks(
@@ -102,8 +148,10 @@ pub fn content_blocking_json() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        compile_content_blocking_chunks, content_blocking_json, should_block, DEFAULT_FILTERS,
+        build_hide_css, compile_content_blocking_chunks, content_blocking_json,
+        cosmetic_from_engine, should_block, DEFAULT_FILTERS,
     };
+    use adblock::Engine;
 
     #[test]
     fn blocks_known_ad_and_tracker_urls() {
@@ -184,5 +232,20 @@ mod tests {
                 .and_then(|t| t.as_str());
             assert_eq!(last_type, Some("ignore-previous-rules"));
         }
+    }
+
+    #[test]
+    fn builds_cosmetic_css_and_collects_url_selectors() {
+        let (css, count) = build_hide_css([".ad-box", " ", "#banner"]);
+        assert_eq!(count, 2);
+        assert_eq!(
+            css,
+            ".ad-box { display: none !important; }\n#banner { display: none !important; }\n"
+        );
+
+        let engine = Engine::new_with_list_text("example.com##.site-ad\n##.global-ad\n");
+        let res = cosmetic_from_engine(&engine, "https://example.com/");
+        assert!(res.selector_count >= 1);
+        assert!(res.css.contains(".site-ad { display: none !important; }"));
     }
 }

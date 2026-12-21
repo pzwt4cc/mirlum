@@ -114,6 +114,17 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
     let content_builder = WebviewBuilder::new(CONTENT_LABEL, WebviewUrl::External(target.clone()))
         .background_color(BG_COLOR)
         .on_navigation(move |next_url| {
+            let next = next_url.as_str();
+            if adblock::should_block(next, next, "document", "GET") {
+                eprintln!("adblock blocked: {next}");
+                let current = nav_app
+                    .get_webview(CONTENT_LABEL)
+                    .and_then(|wv| wv.url().ok())
+                    .map(|u| u.to_string())
+                    .unwrap_or_default();
+                emit_nav_state(&nav_app, current, false);
+                return false;
+            }
             emit_nav_state(&nav_app, next_url.to_string(), true);
             true
         })

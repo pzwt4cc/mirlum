@@ -18,8 +18,8 @@ pub fn engine() -> &'static Engine {
     ENGINE.get_or_init(|| Engine::new_with_list_text(DEFAULT_FILTERS))
 }
 
-pub fn should_block(url: &str, source_url: &str, resource_type: &str) -> bool {
-    let Ok(request) = Request::new(url, source_url, resource_type, "GET") else {
+pub fn should_block(url: &str, source_url: &str, resource_type: &str, method: &str) -> bool {
+    let Ok(request) = Request::new(url, source_url, resource_type, method) else {
         return false;
     };
     engine().check_network_request(&request).should_block()
@@ -35,16 +35,25 @@ mod tests {
             "https://stats.g.doubleclick.net/r/collect",
             "https://example.com/",
             "script",
+            "POST",
         ));
         assert!(should_block(
             "https://www.google-analytics.com/analytics.js",
             "https://example.com/",
             "script",
+            "GET",
         ));
         assert!(should_block(
             "https://mc.yandex.ru/metrika/tag.js",
             "https://example.com/",
             "script",
+            "GET",
+        ));
+        assert!(should_block(
+            "https://doubleclick.net/",
+            "https://doubleclick.net/",
+            "document",
+            "GET",
         ));
     }
 
@@ -54,12 +63,19 @@ mod tests {
             "https://example.com/assets/app.js",
             "https://example.com/",
             "script",
+            "GET",
         ));
         assert!(!should_block(
             "https://duckduckgo.com/?q=mirlum",
             "https://duckduckgo.com/",
             "document",
+            "GET",
         ));
-        assert!(!should_block("not a url", "https://example.com/", "document"));
+        assert!(!should_block(
+            "not a url",
+            "https://example.com/",
+            "document",
+            "GET",
+        ));
     }
 }

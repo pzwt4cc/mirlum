@@ -7,6 +7,11 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: usize = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 
+pub struct FilterList {
+    pub name: String,
+    pub content: String,
+}
+
 struct Source {
     name: &'static str,
     urls: &'static [&'static str],
@@ -53,21 +58,18 @@ pub fn needs_refresh(cache_dir: &Path) -> bool {
         .any(|source| !is_fresh(&cache_dir.join(source.name), CACHE_TTL))
 }
 
-pub fn read_cached(cache_dir: &Path) -> Option<String> {
-    let mut parts = Vec::new();
+pub fn read_cached(cache_dir: &Path) -> Vec<FilterList> {
+    let mut lists = Vec::new();
     for source in SOURCES {
         let path = cache_dir.join(source.name);
         if let Ok(content) = fs::read_to_string(&path) {
             if !content.trim().is_empty() {
-                parts.push(content);
+                let name = source.name.trim_end_matches(".txt").to_string();
+                lists.push(FilterList { name, content });
             }
         }
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("\n"))
-    }
+    lists
 }
 
 fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
@@ -124,7 +126,7 @@ where
     Err(format!("all sources failed for {name}"))
 }
 
-pub fn refresh_cache(cache_dir: &Path) -> Result<String, String> {
+pub fn refresh_cache(cache_dir: &Path) -> Result<Vec<FilterList>, String> {
     fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
     let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
     let mut updated_any = false;
@@ -153,11 +155,16 @@ pub fn refresh_cache(cache_dir: &Path) -> Result<String, String> {
             }
         }
     }
-    if !updated_any {
-        return read_cached(cache_dir)
-            .ok_or_else(|| "no filter lists available in cache".to_string());
+    let lists = read_cached(cache_dir);
+    if lists.is_empty() {
+        let msg = if updated_any {
+            "failed to read updated filter lists"
+        } else {
+            "no filter lists available in cache"
+        };
+        return Err(msg.to_string());
     }
-    read_cached(cache_dir).ok_or_else(|| "failed to read updated filter lists".to_string())
+    Ok(lists)
 }
 
 #[cfg(test)]
@@ -179,8 +186,10 @@ mod tests {
         write_atomic(&list_path, "||ads.example.com^\n").unwrap();
         assert!(is_fresh(&list_path, CACHE_TTL));
 
-        let combined = read_cached(&dir).unwrap();
-        assert!(combined.contains("||ads.example.com^"));
+        let lists = read_cached(&dir);
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].name, "easylist");
+        assert!(lists[0].content.contains("||ads.example.com^"));
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -43,15 +43,19 @@ pub fn should_block(url: &str, source_url: &str, resource_type: &str, method: &s
 pub fn compile_content_blocking_chunks(
     list_text: &str,
     max_rules: usize,
-) -> Result<(Vec<String>, usize), String> {
+) -> Result<(Vec<String>, usize, usize), String> {
     let mut filter_set = FilterSet::new(true);
     filter_set.add_filter_list(list_text.to_string(), ParseOptions::default());
     let (mut rules, _) = filter_set
         .into_content_blocking()
         .map_err(|_| "failed to convert filters to content blocking rules".to_string())?;
     let total_rules = rules.len();
+    let ignore_rules = rules
+        .iter()
+        .filter(|rule| matches!(rule.action.typ, CbType::IgnorePreviousRules))
+        .count();
     let chunks = chunk_rules(&mut rules, max_rules)?;
-    Ok((chunks, total_rules))
+    Ok((chunks, total_rules, ignore_rules))
 }
 
 fn chunk_rules(rules: &mut Vec<CbRule>, max_rules: usize) -> Result<Vec<String>, String> {
@@ -89,7 +93,7 @@ fn chunk_rules(rules: &mut Vec<CbRule>, max_rules: usize) -> Result<Vec<String>,
 }
 
 pub fn content_blocking_json() -> Result<String, String> {
-    let (mut chunks, _) = compile_content_blocking_chunks(DEFAULT_FILTERS, MAX_RULES_PER_LIST)?;
+    let (mut chunks, _, _) = compile_content_blocking_chunks(DEFAULT_FILTERS, MAX_RULES_PER_LIST)?;
     chunks
         .pop()
         .ok_or_else(|| "empty content blocking output".to_string())
@@ -97,7 +101,9 @@ pub fn content_blocking_json() -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compile_content_blocking_chunks, content_blocking_json, should_block, DEFAULT_FILTERS};
+    use super::{
+        compile_content_blocking_chunks, content_blocking_json, should_block, DEFAULT_FILTERS,
+    };
 
     #[test]
     fn blocks_known_ad_and_tracker_urls() {
@@ -162,8 +168,10 @@ mod tests {
 
     #[test]
     fn splits_rules_and_keeps_trailing_exception_in_each_chunk() {
-        let (chunks, total) = compile_content_blocking_chunks(DEFAULT_FILTERS, 4).unwrap();
+        let (chunks, total, ignore_rules) =
+            compile_content_blocking_chunks(DEFAULT_FILTERS, 4).unwrap();
         assert!(total > 4);
+        assert!(ignore_rules >= 1);
         assert!(chunks.len() > 1);
         for chunk in &chunks {
             let parsed: serde_json::Value = serde_json::from_str(chunk).unwrap();

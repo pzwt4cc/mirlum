@@ -17,7 +17,7 @@ const CONTENT_LABEL: &str = "content";
 const TOOLBAR_HEIGHT: f64 = 48.0;
 const BG_COLOR: Color = Color(0x10, 0x15, 0x1B, 0xFF);
 
-struct FilterState(RwLock<Vec<String>>);
+struct FilterState(RwLock<Vec<(String, Vec<String>)>>);
 
 #[derive(Clone, Serialize)]
 struct NavState {
@@ -102,25 +102,47 @@ fn emit_nav_state(app: &AppHandle, url: String, loading: bool) {
     let _ = app.emit_to(UI_LABEL, "nav-state", state);
 }
 
-fn apply_filter_text(app: &AppHandle, filter_dir: &std::path::Path, list_text: &str) {
-    adblock::replace_engine(list_text);
-    match adblock::compile_content_blocking_chunks(list_text, adblock::MAX_RULES_PER_LIST) {
-        Ok((chunks, total_rules)) => {
-            let total_bytes: usize = chunks.iter().map(String::len).sum();
-            eprintln!(
-                "adblock compiled {total_rules} rules into {} chunk(s) ({total_bytes} bytes)",
-                chunks.len()
-            );
-            if let Ok(mut guard) = app.state::<FilterState>().0.write() {
-                *guard = chunks.clone();
+fn apply_filter_lists(
+    app: &AppHandle,
+    filter_dir: &std::path::Path,
+    lists: &[filter_lists::FilterList],
+) {
+    if lists.is_empty() {
+        return;
+    }
+    let combined = lists
+        .iter()
+        .map(|list| list.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    adblock::replace_engine(&combined);
+
+    let mut compiled = Vec::new();
+    for list in lists {
+        match adblock::compile_content_blocking_chunks(&list.content, adblock::MAX_RULES_PER_LIST) {
+            Ok((chunks, total_rules, ignore_rules)) => {
+                let total_bytes: usize = chunks.iter().map(String::len).sum();
+                eprintln!(
+                    "adblock compiled {}: {total_rules} rules, {ignore_rules} ignore-previous-rules, {} chunk(s) ({total_bytes} bytes)",
+                    list.name,
+                    chunks.len()
+                );
+                compiled.push((list.name.clone(), chunks));
             }
-            if let Some(content) = app.get_webview(CONTENT_LABEL) {
-                if let Err(err) = content_blocker::attach_chunks(&content, filter_dir, &chunks) {
-                    eprintln!("adblock content blocker error: {err}");
-                }
-            }
+            Err(err) => eprintln!("adblock compile error ({}): {err}", list.name),
         }
-        Err(err) => eprintln!("adblock compile error: {err}"),
+    }
+
+    if compiled.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = app.state::<FilterState>().0.write() {
+        *guard = compiled.clone();
+    }
+    if let Some(content) = app.get_webview(CONTENT_LABEL) {
+        if let Err(err) = content_blocker::attach_lists(&content, filter_dir, &compiled) {
+            eprintln!("adblock content blocker error: {err}");
+        }
     }
 }
 
@@ -136,13 +158,14 @@ fn start_filter_sync(app: AppHandle) {
         let lists_dir = cache_root.join("filter-lists");
         let filter_dir = cache_root.join("content-filters");
 
-        if let Some(cached) = filter_lists::read_cached(&lists_dir) {
-            apply_filter_text(&app, &filter_dir, &cached);
+        let cached = filter_lists::read_cached(&lists_dir);
+        if !cached.is_empty() {
+            apply_filter_lists(&app, &filter_dir, &cached);
         }
 
         if filter_lists::needs_refresh(&lists_dir) {
             match filter_lists::refresh_cache(&lists_dir) {
-                Ok(updated) => apply_filter_text(&app, &filter_dir, &updated),
+                Ok(updated) => apply_filter_lists(&app, &filter_dir, &updated),
                 Err(err) => eprintln!("adblock filter sync fallback: {err}"),
             }
         }
@@ -196,15 +219,14 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
 
     if let Ok(cache_dir) = app.path().app_cache_dir() {
         let filter_dir = cache_dir.join("content-filters");
-        let chunks = app
+        let lists = app
             .state::<FilterState>()
             .0
             .read()
             .map(|guard| guard.clone())
             .unwrap_or_default();
-        if !chunks.is_empty() {
-            if let Err(err) = content_blocker::attach_chunks(&content_webview, &filter_dir, &chunks)
-            {
+        if !lists.is_empty() {
+            if let Err(err) = content_blocker::attach_lists(&content_webview, &filter_dir, &lists) {
                 eprintln!("adblock content blocker error: {err}");
             }
         }
@@ -269,15 +291,15 @@ fn reload(app: AppHandle) -> Result<(), String> {
 }
 
 pub fn run() {
-    let default_chunks = adblock::compile_content_blocking_chunks(
+    let default_lists = adblock::compile_content_blocking_chunks(
         adblock::DEFAULT_FILTERS,
         adblock::MAX_RULES_PER_LIST,
     )
-    .map(|(chunks, _)| chunks)
+    .map(|(chunks, _, _)| vec![("default".to_string(), chunks)])
     .unwrap_or_default();
 
     tauri::Builder::default()
-        .manage(FilterState(RwLock::new(default_chunks)))
+        .manage(FilterState(RwLock::new(default_lists)))
         .setup(|app| {
             let window = WindowBuilder::new(app, WINDOW_LABEL)
                 .title("Mirlum")
@@ -287,9 +309,8 @@ pub fn run() {
                 .build()?;
 
             let (width, ui_height, _) = logical_bounds(&window);
-            let ui_builder =
-                WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
-                    .background_color(BG_COLOR);
+            let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
+                .background_color(BG_COLOR);
 
             window.add_child(
                 ui_builder,
@@ -312,10 +333,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            navigate,
-            go_back,
-            go_forward,
-            reload
+            navigate, go_back, go_forward, reload
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

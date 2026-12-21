@@ -1,15 +1,16 @@
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::collections::HashSet;
     use std::ffi::{CStr, CString};
     use std::path::Path;
     use std::ptr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Mutex, OnceLock};
 
     use glib::translate::ToGlibPtr;
     use tauri::Webview;
     use webkit2gtk::{UserContentManager, WebViewExt};
 
-    static LAST_CHUNK_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static ATTACHED_IDS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
     struct SaveCtx {
         id: CString,
@@ -61,25 +62,25 @@ mod linux {
         gobject_sys::g_object_unref(ctx.store.cast());
     }
 
-    pub fn attach_chunks(
+    pub fn attach_lists(
         webview: &Webview,
         storage_dir: &Path,
-        chunks: &[String],
+        lists: &[(String, Vec<String>)],
     ) -> Result<(), String> {
         std::fs::create_dir_all(storage_dir).map_err(|e| e.to_string())?;
         let dir_str = storage_dir
             .to_str()
             .ok_or_else(|| "invalid cache directory path".to_string())?;
         let dir_c = CString::new(dir_str).map_err(|e| e.to_string())?;
-        let payloads: Vec<(CString, Vec<u8>)> = chunks
-            .iter()
-            .enumerate()
-            .map(|(index, json)| {
-                let id =
-                    CString::new(format!("mirlum-filter-{index}")).map_err(|e| e.to_string())?;
-                Ok((id, json.as_bytes().to_vec()))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+
+        let mut payloads = Vec::new();
+        for (name, chunks) in lists {
+            for (index, json) in chunks.iter().enumerate() {
+                let id_str = format!("mirlum-{name}-{index}");
+                let id_c = CString::new(id_str.as_str()).map_err(|e| e.to_string())?;
+                payloads.push((id_str, id_c, json.as_bytes().to_vec()));
+            }
+        }
 
         webview
             .with_webview(move |platform| {
@@ -87,13 +88,17 @@ mod linux {
                     eprintln!("adblock content blocker error: missing user content manager");
                     return;
                 };
-                let new_count = payloads.len();
-                let prev_count = LAST_CHUNK_COUNT.swap(new_count, Ordering::SeqCst);
+                let next_ids: HashSet<String> =
+                    payloads.iter().map(|(id, _, _)| id.clone()).collect();
+                let prev_ids = ATTACHED_IDS
+                    .get_or_init(|| Mutex::new(HashSet::new()))
+                    .lock()
+                    .map(|mut guard| std::mem::replace(&mut *guard, next_ids.clone()))
+                    .unwrap_or_default();
                 unsafe {
                     let manager_ptr: *mut webkit2gtk_sys::WebKitUserContentManager =
                         manager.to_glib_none().0;
-                    for index in new_count..prev_count {
-                        let stale_name = format!("mirlum-filter-{index}");
+                    for stale_name in prev_ids.difference(&next_ids) {
                         if let Ok(stale_id) = CString::new(stale_name.as_str()) {
                             webkit2gtk_sys::webkit_user_content_manager_remove_filter_by_id(
                                 manager_ptr,
@@ -105,7 +110,7 @@ mod linux {
 
                     let store =
                         webkit2gtk_sys::webkit_user_content_filter_store_new(dir_c.as_ptr());
-                    for (id_c, json_bytes) in payloads {
+                    for (_id_str, id_c, json_bytes) in payloads {
                         let size = json_bytes.len();
                         let bytes = glib_sys::g_bytes_new(json_bytes.as_ptr().cast(), size);
                         let ctx = Box::new(SaveCtx {
@@ -133,13 +138,13 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::attach_chunks;
+pub use linux::attach_lists;
 
 #[cfg(not(target_os = "linux"))]
-pub fn attach_chunks(
+pub fn attach_lists(
     _webview: &tauri::Webview,
     _storage_dir: &std::path::Path,
-    _chunks: &[String],
+    _lists: &[(String, Vec<String>)],
 ) -> Result<(), String> {
     Ok(())
 }

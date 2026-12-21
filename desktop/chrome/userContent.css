@@ -1,0 +1,18 @@
+@-moz-document url("about:blank"), url("about:newtab"), url("about:home") {
+  html,
+  body {
+    background-color: #10151B !important;
+    color: #D6DEE6 !important;
+    font-family: system-ui, "Noto Sans", sans-serif !important;
+  }
+
+  .outer-wrapper,
+  .body-wrapper,
+  .logo-and-wordmark,
+  .search-wrapper,
+  .top-sites-list,
+  .discovery-stream,
+  .personalize-button {
+    display: none !important;
+  }
+}

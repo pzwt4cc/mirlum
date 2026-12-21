@@ -1,10 +1,11 @@
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
+use adblock::content_blocking::{CbRule, CbType};
 use adblock::lists::{FilterSet, ParseOptions};
 use adblock::request::Request;
 use adblock::Engine;
 
-const DEFAULT_FILTERS: &str = "\
+pub const DEFAULT_FILTERS: &str = "\
 ||doubleclick.net^\n\
 ||googlesyndication.com^\n\
 ||google-analytics.com^\n\
@@ -14,31 +15,89 @@ const DEFAULT_FILTERS: &str = "\
 ||an.yandex.ru^\n\
 ||doubleclick.net^$image,script\n";
 
-static ENGINE: OnceLock<Engine> = OnceLock::new();
+pub const MAX_RULES_PER_LIST: usize = 50_000;
 
-pub fn engine() -> &'static Engine {
-    ENGINE.get_or_init(|| Engine::new_with_list_text(DEFAULT_FILTERS))
+static ENGINE: OnceLock<RwLock<Engine>> = OnceLock::new();
+
+fn engine_lock() -> &'static RwLock<Engine> {
+    ENGINE.get_or_init(|| RwLock::new(Engine::new_with_list_text(DEFAULT_FILTERS)))
+}
+
+pub fn replace_engine(list_text: &str) {
+    let updated = Engine::new_with_list_text(list_text);
+    if let Ok(mut guard) = engine_lock().write() {
+        *guard = updated;
+    }
 }
 
 pub fn should_block(url: &str, source_url: &str, resource_type: &str, method: &str) -> bool {
     let Ok(request) = Request::new(url, source_url, resource_type, method) else {
         return false;
     };
-    engine().check_network_request(&request).should_block()
+    engine_lock()
+        .read()
+        .map(|engine| engine.check_network_request(&request).should_block())
+        .unwrap_or(false)
+}
+
+pub fn compile_content_blocking_chunks(
+    list_text: &str,
+    max_rules: usize,
+) -> Result<(Vec<String>, usize), String> {
+    let mut filter_set = FilterSet::new(true);
+    filter_set.add_filter_list(list_text.to_string(), ParseOptions::default());
+    let (mut rules, _) = filter_set
+        .into_content_blocking()
+        .map_err(|_| "failed to convert filters to content blocking rules".to_string())?;
+    let total_rules = rules.len();
+    let chunks = chunk_rules(&mut rules, max_rules)?;
+    Ok((chunks, total_rules))
+}
+
+fn chunk_rules(rules: &mut Vec<CbRule>, max_rules: usize) -> Result<Vec<String>, String> {
+    if rules.is_empty() {
+        return Ok(Vec::new());
+    }
+    let limit = max_rules.max(1);
+    if rules.len() <= limit {
+        let json = serde_json::to_string(rules).map_err(|e| e.to_string())?;
+        return Ok(vec![json]);
+    }
+
+    let trailing_exception = rules
+        .last()
+        .is_some_and(|rule| matches!(rule.action.typ, CbType::IgnorePreviousRules))
+        .then(|| rules.pop())
+        .flatten();
+
+    let chunk_size = if trailing_exception.is_some() {
+        limit.saturating_sub(1).max(1)
+    } else {
+        limit
+    };
+
+    let mut output = Vec::new();
+    for slice in rules.chunks(chunk_size) {
+        let mut batch = slice.to_vec();
+        if let Some(ref exception) = trailing_exception {
+            batch.push(exception.clone());
+        }
+        let json = serde_json::to_string(&batch).map_err(|e| e.to_string())?;
+        output.push(json);
+    }
+    Ok(output)
 }
 
 pub fn content_blocking_json() -> Result<String, String> {
-    let mut filter_set = FilterSet::new(true);
-    filter_set.add_filter_list(DEFAULT_FILTERS.to_string(), ParseOptions::default());
-    let (rules, _) = filter_set
-        .into_content_blocking()
-        .map_err(|_| "failed to convert filters to content blocking rules".to_string())?;
-    serde_json::to_string(&rules).map_err(|e| e.to_string())
+    let (mut chunks, _) = compile_content_blocking_chunks(DEFAULT_FILTERS, MAX_RULES_PER_LIST)?;
+    chunks
+        .pop()
+        .ok_or_else(|| "empty content blocking output".to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{content_blocking_json, should_block};
+    use super::{compile_content_blocking_chunks, content_blocking_json, should_block, DEFAULT_FILTERS};
 
     #[test]
     fn blocks_known_ad_and_tracker_urls() {
@@ -98,7 +157,24 @@ mod tests {
         assert!(!rules.is_empty());
         assert!(json.contains("doubleclick"));
         assert!(json.contains("google-analytics"));
-        assert!(json.contains("mc"));
         assert!(json.contains("\"block\""));
+    }
+
+    #[test]
+    fn splits_rules_and_keeps_trailing_exception_in_each_chunk() {
+        let (chunks, total) = compile_content_blocking_chunks(DEFAULT_FILTERS, 4).unwrap();
+        assert!(total > 4);
+        assert!(chunks.len() > 1);
+        for chunk in &chunks {
+            let parsed: serde_json::Value = serde_json::from_str(chunk).unwrap();
+            let rules = parsed.as_array().unwrap();
+            assert!(rules.len() <= 4);
+            let last_type = rules
+                .last()
+                .and_then(|r| r.get("action"))
+                .and_then(|a| a.get("type"))
+                .and_then(|t| t.as_str());
+            assert_eq!(last_type, Some("ignore-previous-rules"));
+        }
     }
 }

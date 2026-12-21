@@ -1,5 +1,8 @@
 pub mod adblock;
 pub mod content_blocker;
+pub mod filter_lists;
+
+use std::sync::RwLock;
 
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
@@ -13,6 +16,8 @@ const UI_LABEL: &str = "ui";
 const CONTENT_LABEL: &str = "content";
 const TOOLBAR_HEIGHT: f64 = 48.0;
 const BG_COLOR: Color = Color(0x10, 0x15, 0x1B, 0xFF);
+
+struct FilterState(RwLock<Vec<String>>);
 
 #[derive(Clone, Serialize)]
 struct NavState {
@@ -97,6 +102,53 @@ fn emit_nav_state(app: &AppHandle, url: String, loading: bool) {
     let _ = app.emit_to(UI_LABEL, "nav-state", state);
 }
 
+fn apply_filter_text(app: &AppHandle, filter_dir: &std::path::Path, list_text: &str) {
+    adblock::replace_engine(list_text);
+    match adblock::compile_content_blocking_chunks(list_text, adblock::MAX_RULES_PER_LIST) {
+        Ok((chunks, total_rules)) => {
+            let total_bytes: usize = chunks.iter().map(String::len).sum();
+            eprintln!(
+                "adblock compiled {total_rules} rules into {} chunk(s) ({total_bytes} bytes)",
+                chunks.len()
+            );
+            if let Ok(mut guard) = app.state::<FilterState>().0.write() {
+                *guard = chunks.clone();
+            }
+            if let Some(content) = app.get_webview(CONTENT_LABEL) {
+                if let Err(err) = content_blocker::attach_chunks(&content, filter_dir, &chunks) {
+                    eprintln!("adblock content blocker error: {err}");
+                }
+            }
+        }
+        Err(err) => eprintln!("adblock compile error: {err}"),
+    }
+}
+
+fn start_filter_sync(app: AppHandle) {
+    std::thread::spawn(move || {
+        let cache_root = match app.path().app_cache_dir() {
+            Ok(dir) => dir,
+            Err(err) => {
+                eprintln!("adblock cache dir error: {err}");
+                return;
+            }
+        };
+        let lists_dir = cache_root.join("filter-lists");
+        let filter_dir = cache_root.join("content-filters");
+
+        if let Some(cached) = filter_lists::read_cached(&lists_dir) {
+            apply_filter_text(&app, &filter_dir, &cached);
+        }
+
+        if filter_lists::needs_refresh(&lists_dir) {
+            match filter_lists::refresh_cache(&lists_dir) {
+                Ok(updated) => apply_filter_text(&app, &filter_dir, &updated),
+                Err(err) => eprintln!("adblock filter sync fallback: {err}"),
+            }
+        }
+    });
+}
+
 #[tauri::command]
 fn navigate(app: AppHandle, url: String) -> Result<(), String> {
     let target = resolve_target_url(&url).ok_or_else(|| "invalid url".to_string())?;
@@ -142,15 +194,20 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
 
-    match (app.path().app_cache_dir(), adblock::content_blocking_json()) {
-        (Ok(cache_dir), Ok(rules_json)) => {
-            let filter_dir = cache_dir.join("content-filters");
-            if let Err(err) = content_blocker::attach(&content_webview, &filter_dir, &rules_json) {
+    if let Ok(cache_dir) = app.path().app_cache_dir() {
+        let filter_dir = cache_dir.join("content-filters");
+        let chunks = app
+            .state::<FilterState>()
+            .0
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        if !chunks.is_empty() {
+            if let Err(err) = content_blocker::attach_chunks(&content_webview, &filter_dir, &chunks)
+            {
                 eprintln!("adblock content blocker error: {err}");
             }
         }
-        (Err(err), _) => eprintln!("adblock content blocker error: {err}"),
-        (_, Err(err)) => eprintln!("adblock content blocker error: {err}"),
     }
 
     emit_nav_state(&app, target.to_string(), true);
@@ -212,7 +269,15 @@ fn reload(app: AppHandle) -> Result<(), String> {
 }
 
 pub fn run() {
+    let default_chunks = adblock::compile_content_blocking_chunks(
+        adblock::DEFAULT_FILTERS,
+        adblock::MAX_RULES_PER_LIST,
+    )
+    .map(|(chunks, _)| chunks)
+    .unwrap_or_default();
+
     tauri::Builder::default()
+        .manage(FilterState(RwLock::new(default_chunks)))
         .setup(|app| {
             let window = WindowBuilder::new(app, WINDOW_LABEL)
                 .title("Mirlum")
@@ -241,6 +306,8 @@ pub fn run() {
                     sync_layout(&win);
                 }
             });
+
+            start_filter_sync(app.handle().clone());
 
             Ok(())
         })

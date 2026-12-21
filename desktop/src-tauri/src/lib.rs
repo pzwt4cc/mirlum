@@ -1,4 +1,5 @@
 pub mod adblock;
+pub mod content_blocker;
 
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
@@ -133,13 +134,24 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
             emit_nav_state(&load_app, payload.url().to_string(), loading);
         });
 
-    window
+    let content_webview = window
         .add_child(
             content_builder,
             LogicalPosition::new(0.0, ui_height),
             LogicalSize::new(width, content_height),
         )
         .map_err(|e| e.to_string())?;
+
+    match (app.path().app_cache_dir(), adblock::content_blocking_json()) {
+        (Ok(cache_dir), Ok(rules_json)) => {
+            let filter_dir = cache_dir.join("content-filters");
+            if let Err(err) = content_blocker::attach(&content_webview, &filter_dir, &rules_json) {
+                eprintln!("adblock content blocker error: {err}");
+            }
+        }
+        (Err(err), _) => eprintln!("adblock content blocker error: {err}"),
+        (_, Err(err)) => eprintln!("adblock content blocker error: {err}"),
+    }
 
     emit_nav_state(&app, target.to_string(), true);
     Ok(())

@@ -1710,10 +1710,16 @@ name = "mirlum"
 version = "0.1.0"
 dependencies = [
  "adblock",
+ "gio-sys",
+ "glib",
+ "glib-sys",
+ "gobject-sys",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "webkit2gtk",
+ "webkit2gtk-sys",
 ]
 
 [[package]]

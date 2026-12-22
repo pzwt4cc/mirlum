@@ -36,46 +36,25 @@ const WM_SESSION_VARS: &[&str] = &[
 const TILING_WMS: &[&str] = &[
     "hyprland", "sway", "i3", "bspwm", "awesome", "dwm", "river", "niri", "umbriel",
 ];
-const FULL_CONTROL_DES: &[&str] = &[
-    "gnome", "kde", "plasma", "xfce", "cinnamon", "mate", "budgie", "lxqt", "cosmic",
-];
-
-fn detect_window_controls_mode_with_reason(
-    is_windows: bool,
-    envs: &[(&str, &str)],
-) -> (&'static str, String) {
+fn detect_window_controls_mode(is_windows: bool, envs: &[(&str, &str)]) -> &'static str {
     if is_windows {
-        return ("full", "windows".to_string());
+        return "full";
     }
     for (k, v) in envs {
         if WM_SOCKET_VARS.contains(k) && !v.trim().is_empty() {
-            return ("close-only", format!("socket:{k}"));
+            return "close-only";
         }
     }
-    let mut matched_de: Option<String> = None;
     for (k, v) in envs {
         if !WM_SESSION_VARS.contains(k) {
             continue;
         }
         let lower = v.to_ascii_lowercase();
-        if let Some(wm) = TILING_WMS.iter().find(|wm| lower.contains(*wm)) {
-            return ("close-only", format!("wm:{k}:{wm}"));
-        }
-        if matched_de.is_none() {
-            if let Some(de) = FULL_CONTROL_DES.iter().find(|de| lower.contains(*de)) {
-                matched_de = Some(format!("de:{k}:{de}"));
-            }
+        if TILING_WMS.iter().any(|wm| lower.contains(*wm)) {
+            return "close-only";
         }
     }
-    if let Some(reason) = matched_de {
-        return ("full", reason);
-    }
-    ("full", "default".to_string())
-}
-
-#[cfg(test)]
-fn detect_window_controls_mode(is_windows: bool, envs: &[(&str, &str)]) -> &'static str {
-    detect_window_controls_mode_with_reason(is_windows, envs).0
+    "full"
 }
 
 #[tauri::command]
@@ -87,17 +66,7 @@ pub(crate) fn get_window_controls_mode() -> &'static str {
         .filter_map(|&k| std::env::var(k).ok().map(|v| (k, v)))
         .collect();
     let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let (mode, reason) = detect_window_controls_mode_with_reason(is_windows, &refs);
-    let env_summary = if refs.is_empty() {
-        "<none>".to_string()
-    } else {
-        refs.iter()
-            .map(|(k, v)| format!("{k}={v:?}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    eprintln!("window controls mode: {mode} (reason: {reason}, env: {env_summary})");
-    mode
+    detect_window_controls_mode(is_windows, &refs)
 }
 
 #[tauri::command]

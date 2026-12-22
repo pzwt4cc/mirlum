@@ -24,6 +24,7 @@
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
     MENU_OVERLAY_HEIGHT,
+    ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
     internalPageForUrl,
     isBlankUrl,
@@ -44,6 +45,9 @@
   let escapeHandledAt = 0;
   let suggestOverlayHeight = 0;
   let menuOpen = $state(false);
+  let zoomPopupOpen = $state(false);
+  let wheelAccum = 0;
+  let wheelLastAt = 0;
 
   let tabs = $derived($tabsStore);
   let folders = $derived($foldersStore);
@@ -89,6 +93,8 @@
       height = suggestOverlayHeight;
     } else if (menuOpen && settings.tab_position === "top") {
       height = MENU_OVERLAY_HEIGHT;
+    } else if (zoomPopupOpen) {
+      height = ZOOM_POPUP_OVERLAY_HEIGHT;
     } else if (findOpen) {
       height = FIND_BAR_HEIGHT;
     }
@@ -215,6 +221,9 @@
     if (settingsRef?.handleEscape()) return true;
     if (newTabRef?.handleEscape()) return true;
     if (tabBarRef?.handleEscape()) return true;
+    if (toolbarRef?.closeZoomPopup()) {
+      return true;
+    }
     if (toolbarRef?.isSuggestionsOpen() || newTabRef?.isSuggestionsOpen()) {
       hideAllSuggestions();
       return true;
@@ -277,13 +286,13 @@
     } else if (ctrl && !event.shiftKey && event.key >= "1" && event.key <= "9") {
       event.preventDefault();
       invoke("tab_select_index", { index: Number(event.key) - 1 }).catch(() => {});
-    } else if (ctrl && (event.key === "+" || event.key === "=")) {
+    } else if (ctrl && (event.key === "+" || event.key === "=" || event.code === "NumpadAdd")) {
       event.preventDefault();
       invoke("zoom_adjust", { delta: 1 }).catch(() => {});
-    } else if (ctrl && event.key === "-") {
+    } else if (ctrl && (event.key === "-" || event.code === "NumpadSubtract")) {
       event.preventDefault();
       invoke("zoom_adjust", { delta: -1 }).catch(() => {});
-    } else if (ctrl && !event.shiftKey && event.key === "0") {
+    } else if (ctrl && !event.shiftKey && (event.key === "0" || event.code === "Numpad0")) {
       event.preventDefault();
       invoke("zoom_adjust", { delta: 0 }).catch(() => {});
     }
@@ -292,7 +301,18 @@
   function onGlobalWheel(event) {
     if (!event.ctrlKey || event.altKey || event.deltaY === 0) return;
     event.preventDefault();
-    invoke("zoom_adjust", { delta: event.deltaY < 0 ? 1 : -1 }).catch(() => {});
+    const now = Date.now();
+    if (now - wheelLastAt > 180) wheelAccum = 0;
+    wheelLastAt = now;
+    if ((wheelAccum > 0 && event.deltaY < 0) || (wheelAccum < 0 && event.deltaY > 0)) {
+      wheelAccum = 0;
+    }
+    wheelAccum += event.deltaY;
+    if (Math.abs(wheelAccum) >= 40) {
+      const delta = wheelAccum < 0 ? 1 : -1;
+      wheelAccum = 0;
+      invoke("zoom_adjust", { delta }).catch(() => {});
+    }
   }
 
   function onGlobalClick(event) {
@@ -372,6 +392,7 @@
     {downloads}
     {settings}
     {activeInternalPage}
+    {activeTabId}
     bind:this={toolbarRef}
     onOpenUrl={openUrl}
     onOpenInternal={openInternalTab}
@@ -384,10 +405,17 @@
         .then(applyLibraryState)
         .catch(() => {});
     }}
+    onZoomStep={(delta) => {
+      invoke("zoom_adjust", { delta }).catch(() => {});
+    }}
     onResetZoom={() => {
       if (activeTabId !== null) {
         invoke("tab_reset_zoom", { tabId: activeTabId }).catch(() => {});
       }
+    }}
+    onZoomPopupChange={(open) => {
+      zoomPopupOpen = open;
+      syncOverlayHeight();
     }}
     onSuggestionsState={(st) => {
       suggestOverlayHeight = st.height;

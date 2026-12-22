@@ -1051,21 +1051,43 @@ pub(crate) fn create_tab_webview(
                 None
             });
             let app_for_scroll = create_app.clone();
+            let smooth_acc = std::cell::Cell::new(0.0_f64);
+            let smooth_last = std::cell::Cell::new(std::time::Instant::now());
             view.connect_scroll_event(move |_wv, event| {
                 if !event.state().contains(gdk::ModifierType::CONTROL_MASK) {
                     return glib::Propagation::Proceed;
                 }
                 let dir = match event.direction() {
-                    gdk::ScrollDirection::Up => 1,
-                    gdk::ScrollDirection::Down => -1,
+                    gdk::ScrollDirection::Up => {
+                        smooth_acc.set(0.0);
+                        1
+                    }
+                    gdk::ScrollDirection::Down => {
+                        smooth_acc.set(0.0);
+                        -1
+                    }
                     gdk::ScrollDirection::Smooth => {
                         let (_, dy) = event.delta();
-                        if dy < 0.0 {
+                        let now = std::time::Instant::now();
+                        let mut acc = if now.duration_since(smooth_last.get()) > Duration::from_millis(180) {
+                            0.0
+                        } else {
+                            smooth_acc.get()
+                        };
+                        smooth_last.set(now);
+                        if (acc > 0.0 && dy < 0.0) || (acc < 0.0 && dy > 0.0) {
+                            acc = 0.0;
+                        }
+                        acc += dy;
+                        if acc <= -0.8 {
+                            smooth_acc.set(0.0);
                             1
-                        } else if dy > 0.0 {
+                        } else if acc >= 0.8 {
+                            smooth_acc.set(0.0);
                             -1
                         } else {
-                            0
+                            smooth_acc.set(acc);
+                            return glib::Propagation::Stop;
                         }
                     }
                     _ => 0,

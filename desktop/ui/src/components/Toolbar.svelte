@@ -1,4 +1,5 @@
 <script>
+  import { onMount, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
@@ -19,26 +20,36 @@
     downloads = [],
     settings = { tab_position: "top", adblock_enabled: true, address_suggestions_mode: "full" },
     activeInternalPage = "",
+    activeTabId = null,
     onOpenUrl = () => {},
     onOpenInternal = () => {},
     onNewFolder = () => {},
     onToggleTabPosition = () => {},
     onToggleAdblock = () => {},
     onToggleBookmark = () => {},
+    onZoomStep = () => {},
     onResetZoom = () => {},
+    onZoomPopupChange = () => {},
     onSuggestionsState = () => {},
   } = $props();
 
   let addressInputEl = $state(null);
   let addressWrapEl = $state(null);
+  let zoomControlEl = $state(null);
   let suggestRef = $state(null);
   let inputValue = $state("");
   let focused = $state(false);
   let suggestOpen = $state(false);
+  let zoomPopupOpen = $state(false);
+  let zoomFlash = $state(false);
+  let prevTabId = null;
+  let prevZoom = null;
+  let flashTimer = null;
 
   let isInternal = $derived(internalPageForUrl(nav.url) !== "" || isBlankUrl(nav.url));
   let zoomPercent = $derived(Math.round((nav.zoom ?? 1) * 100));
-  let showZoomBadge = $derived(Math.abs((nav.zoom ?? 1) - 1) > 0.005);
+  let zoomChanged = $derived(Math.abs((nav.zoom ?? 1) - 1) > 0.005);
+  let showZoomBadge = $derived(zoomChanged || zoomFlash || zoomPopupOpen);
   let canBookmark = $derived(isHttpUrl(nav.url));
   let bookmarked = $derived(canBookmark && bookmarks.some((b) => b.url === nav.url));
   let hasActiveDownload = $derived(downloads.some((d) => d.status === "downloading"));
@@ -47,11 +58,52 @@
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let isLeft = $derived(settings.tab_position === "left");
 
+  function clearFlashTimer() {
+    if (flashTimer !== null) {
+      clearTimeout(flashTimer);
+      flashTimer = null;
+    }
+  }
+
+  function setZoomPopupOpen(open) {
+    if (zoomPopupOpen === open) return;
+    zoomPopupOpen = open;
+    onZoomPopupChange(open);
+  }
+
   $effect(() => {
     if (!focused) {
       inputValue = nav.url || "";
     }
   });
+
+  $effect(() => {
+    const z = nav.zoom ?? 1;
+    const tid = activeTabId;
+    untrack(() => {
+      if (prevTabId !== tid) {
+        clearFlashTimer();
+        zoomFlash = false;
+        setZoomPopupOpen(false);
+        prevTabId = tid;
+        prevZoom = z;
+        return;
+      }
+      if (prevZoom !== null && Math.abs(z - prevZoom) > 0.001) {
+        prevZoom = z;
+        zoomFlash = true;
+        clearFlashTimer();
+        flashTimer = setTimeout(() => {
+          flashTimer = null;
+          zoomFlash = false;
+        }, 1000);
+      } else {
+        prevZoom = z;
+      }
+    });
+  });
+
+  onMount(() => () => clearFlashTimer());
 
   export function focus() {
     addressInputEl?.focus();
@@ -67,9 +119,18 @@
     return Boolean(suggestRef?.isOpen());
   }
 
+  export function closeZoomPopup() {
+    if (!zoomPopupOpen) return false;
+    setZoomPopupOpen(false);
+    return true;
+  }
+
   export function handleOutsideClick(target) {
     if (suggestRef?.isOpen() && addressWrapEl && !addressWrapEl.contains(target)) {
       suggestRef.hide();
+    }
+    if (zoomPopupOpen && zoomControlEl && !zoomControlEl.contains(target)) {
+      setZoomPopupOpen(false);
     }
   }
 
@@ -150,15 +211,50 @@
         }}
       />
       {#if showZoomBadge}
-        <button
-          id="zoom-badge"
-          class="zoom-badge"
-          type="button"
-          title="Reset page zoom to 100%"
-          aria-label={`Page zoom ${zoomPercent}%, click to reset`}
-          onmousedown={(event) => event.preventDefault()}
-          onclick={() => onResetZoom()}
-        >{zoomPercent}%</button>
+        <div class="zoom-control" bind:this={zoomControlEl}>
+          <button
+            id="zoom-badge"
+            class="zoom-badge"
+            class:active={zoomPopupOpen}
+            type="button"
+            title="Page zoom controls"
+            aria-label={`Page zoom ${zoomPercent}%`}
+            aria-expanded={zoomPopupOpen}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => setZoomPopupOpen(!zoomPopupOpen)}
+          >{zoomPercent}%</button>
+          {#if zoomPopupOpen}
+            <div id="zoom-popup" class="zoom-popup" role="dialog" aria-label="Zoom controls">
+              <button
+                id="zoom-out-btn"
+                class="zoom-popup-btn"
+                type="button"
+                title="Zoom out"
+                aria-label="Zoom out"
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => onZoomStep(-1)}
+              >&minus;</button>
+              <button
+                id="zoom-reset-btn"
+                class="zoom-popup-value"
+                type="button"
+                title="Reset zoom to 100%"
+                aria-label={`Reset zoom from ${zoomPercent}% to 100%`}
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => onResetZoom()}
+              >{zoomPercent}%</button>
+              <button
+                id="zoom-in-btn"
+                class="zoom-popup-btn"
+                type="button"
+                title="Zoom in"
+                aria-label="Zoom in"
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => onZoomStep(1)}
+              >+</button>
+            </div>
+          {/if}
+        </div>
       {/if}
       <Suggestions
         id="suggestions"

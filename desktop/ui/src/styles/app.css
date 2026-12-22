@@ -2029,8 +2029,8 @@ svg * {
 .ctx-item {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 28px;
+    gap: 10px;
+    height: 32px;
     padding: 0 10px;
     border: 1px solid transparent;
     border-radius: var(--radius-xs);
@@ -2992,13 +2992,14 @@ svg * {
     flex-shrink: 0;
 }
 
+.ctx-icon-slot,
 .ctx-check {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 14px;
-    height: 14px;
-    flex: 0 0 14px;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
 }
 
 .ctx-check svg {

@@ -6,6 +6,11 @@
   let menuEl = $state(null);
   let left = $state(8);
   let top = $state(8);
+  let hasIconCol = $derived(
+    contextMenuState.items.some(
+      (it) => it.type !== "separator" && it.type !== "label" && (it.icon || it.checked !== undefined)
+    )
+  );
 
   $effect(() => {
     if (!contextMenuState.open) return;
@@ -78,14 +83,14 @@
             action?.();
           }}
         >
-          {#if item.checked !== undefined}
-            <span class="ctx-check">
-              {#if item.checked}
+          {#if hasIconCol}
+            <span class={item.checked !== undefined ? "ctx-icon-slot ctx-check" : "ctx-icon-slot"}>
+              {#if item.checked === true}
                 <Icon name="check" />
+              {:else if item.checked === undefined && item.icon}
+                <Icon name={item.icon} />
               {/if}
             </span>
-          {:else if item.icon}
-            <Icon name={item.icon} />
           {/if}
           <span class="ctx-item-label">{item.label}</span>
         </button>

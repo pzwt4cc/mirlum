@@ -128,4 +128,13 @@ export const ICONS = {
     { tag: "path", d: "m13 6 6 6-6 6" },
   ],
   check: [{ tag: "path", d: "m5 12 5 5L20 7" }],
+  copy: [
+    { tag: "rect", x: "9", y: "9", width: "13", height: "13", rx: "2" },
+    { tag: "path", d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" },
+  ],
+  pin: [
+    { tag: "path", d: "M12 17v5" },
+    { tag: "path", d: "M8 4h8" },
+    { tag: "path", d: "M9 4l-.5 6L6 13v2h12v-2l-2.5-3L15 4" },
+  ],
 };

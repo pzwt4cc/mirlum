@@ -286,27 +286,21 @@
     const inFolder = tab.folder_id !== null;
     const items = [];
     if (inFolder) {
-      items.push({
-        id: "ctx-dup",
-        label: t("duplicateTab", lang),
-        action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
-      });
-    } else {
       items.push(
-        {
-          id: "ctx-pin",
-          label: tab.pinned ? t("unpinTab", lang) : t("pinTab", lang),
-          action: () => invoke("tab_toggle_pin", { id: tab.id }).catch(() => {}),
-        },
         {
           id: "ctx-dup",
           label: t("duplicateTab", lang),
+          icon: "copy",
           action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
+        },
+        {
+          id: "ctx-unfolder",
+          label: t("removeFromFolder", lang),
+          icon: "arrowRight",
+          action: () =>
+            invoke("tab_move_to_folder", { tabId: tab.id, folderId: null }).catch(() => {}),
         }
       );
-    }
-    if (!tab.pinned && (folders.length > 0 || inFolder)) {
-      items.push({ type: "label", label: t("folder", lang) });
       for (const folder of folders) {
         if (folder.id !== tab.folder_id) {
           items.push({
@@ -317,32 +311,52 @@
           });
         }
       }
-      if (inFolder) {
-        items.push({
-          label: t("removeFromFolder", lang),
-          icon: "arrowRight",
-          action: () =>
-            invoke("tab_move_to_folder", { tabId: tab.id, folderId: null }).catch(() => {}),
-        });
-      }
-    }
-    items.push({ type: "separator" });
-    if (inFolder) {
-      items.push({
-        id: "ctx-remove-folder-tab",
-        label: t("deleteFromFolder", lang),
-        icon: "trash",
-        danger: true,
-        action: () => invoke("tab_remove", { id: tab.id }).catch(() => {}),
-      });
+      items.push(
+        { type: "separator" },
+        {
+          id: "ctx-remove-folder-tab",
+          label: t("deleteFromFolder", lang),
+          icon: "trash",
+          danger: true,
+          action: () => invoke("tab_remove", { id: tab.id }).catch(() => {}),
+        }
+      );
     } else {
-      items.push({
-        id: "ctx-close",
-        label: t("closeTab", lang),
-        disabled: Boolean(tab.pinned),
-        danger: !tab.pinned,
-        action: () => invoke("tab_close", { id: tab.id }).catch(() => {}),
-      });
+      items.push(
+        {
+          id: "ctx-pin",
+          label: tab.pinned ? t("unpinTab", lang) : t("pinTab", lang),
+          icon: "pin",
+          action: () => invoke("tab_toggle_pin", { id: tab.id }).catch(() => {}),
+        },
+        {
+          id: "ctx-dup",
+          label: t("duplicateTab", lang),
+          icon: "copy",
+          action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
+        }
+      );
+      if (!tab.pinned) {
+        for (const folder of folders) {
+          items.push({
+            label: folder.name,
+            icon: "folder",
+            action: () =>
+              invoke("tab_move_to_folder", { tabId: tab.id, folderId: folder.id }).catch(() => {}),
+          });
+        }
+      }
+      items.push(
+        { type: "separator" },
+        {
+          id: "ctx-close",
+          label: t("closeTab", lang),
+          icon: "close",
+          disabled: Boolean(tab.pinned),
+          danger: !tab.pinned,
+          action: () => invoke("tab_close", { id: tab.id }).catch(() => {}),
+        }
+      );
     }
     openContextMenu(event, items, { needsOverlay: tabPosition === "top" });
   }

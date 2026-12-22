@@ -149,7 +149,7 @@ menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled label {
 }
 menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item {
     padding: 0 10px;
-    min-height: 28px;
+    min-height: 32px;
     border-radius: 5px;
     font-size: 12px;
     color: #eaeaea;
@@ -315,7 +315,7 @@ menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled label {
 }
 menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item {
     padding: 0 10px;
-    min-height: 28px;
+    min-height: 32px;
     border-radius: 5px;
     font-size: 12px;
     color: #1a1a1a;
@@ -1054,6 +1054,8 @@ fn named_icon_body(name: &str) -> Option<&'static str> {
         "trash" => r#"<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>"#,
         "arrowRight" => r#"<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>"#,
         "check" => r#"<path d="m5 12 5 5L20 7"/>"#,
+        "copy" => r#"<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>"#,
+        "pin" => r#"<path d="M12 17v5"/><path d="M8 4h8"/><path d="M9 4l-.5 6L6 13v2h12v-2l-2.5-3L15 4"/>"#,
         "settings" => r#"<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>"#,
         "download" => r#"<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>"#,
         "clock" => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#,
@@ -1119,7 +1121,7 @@ pub(crate) fn show_context_menu(
                     let disabled = entry.disabled.unwrap_or(false);
                     item.set_sensitive(!disabled);
 
-                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
                     let icon_name = if let Some(checked) = entry.checked {
                         if checked { Some("check") } else { None }
                     } else {
@@ -1127,7 +1129,7 @@ pub(crate) fn show_context_menu(
                     };
                     if has_checks || has_icons {
                         let icon_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-                        icon_slot.set_size_request(14, 14);
+                        icon_slot.set_size_request(16, 16);
                         icon_slot.set_valign(gtk::Align::Center);
                         if let Some(name) = icon_name {
                             if let Some(body) = named_icon_body(name) {

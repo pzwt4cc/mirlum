@@ -5,7 +5,8 @@ pub mod storage;
 pub mod tabs;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -79,6 +80,15 @@ struct LibraryState(Mutex<storage::LibraryStore>);
 #[derive(Default)]
 struct UiOverlay(Mutex<f64>);
 
+#[derive(Default)]
+struct FilterSyncBusy(AtomicBool);
+
+#[derive(Clone, Serialize)]
+struct FilterStatus {
+    busy: bool,
+    message: String,
+}
+
 #[derive(Clone, Serialize)]
 struct NavState {
     url: String,
@@ -87,7 +97,7 @@ struct NavState {
     can_go_forward: bool,
 }
 
-fn resolve_target_url(raw: &str) -> Option<Url> {
+fn resolve_target_url(raw: &str, engine: storage::SearchEngine) -> Option<Url> {
     let input = raw.trim();
     if input.is_empty() {
         return None;
@@ -106,7 +116,7 @@ fn resolve_target_url(raw: &str) -> Option<Url> {
     if looks_like_domain {
         Url::parse(&format!("https://{input}")).ok()
     } else {
-        Url::parse_with_params("https://duckduckgo.com/", &[("q", input)]).ok()
+        Url::parse_with_params(engine.search_url(), &[("q", input)]).ok()
     }
 }
 
@@ -163,6 +173,33 @@ fn tab_position(app: &AppHandle) -> storage::TabPosition {
         .lock()
         .map(|store| store.tab_position())
         .unwrap_or_default()
+}
+
+fn search_engine(app: &AppHandle) -> storage::SearchEngine {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.search_engine())
+        .unwrap_or_default()
+}
+
+fn filter_dirs(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    let cache_root = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    Ok((
+        cache_root.join("filter-lists"),
+        cache_root.join("content-filters"),
+    ))
+}
+
+fn emit_filter_status(app: &AppHandle, busy: bool, message: impl Into<String>) {
+    let _ = app.emit_to(
+        UI_LABEL,
+        "filters-status",
+        FilterStatus {
+            busy,
+            message: message.into(),
+        },
+    );
 }
 
 fn overlay_height(app: &AppHandle) -> f64 {
@@ -578,8 +615,8 @@ fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[filter_lists:
 
 fn start_filter_sync(app: AppHandle) {
     std::thread::spawn(move || {
-        let cache_root = match app.path().app_cache_dir() {
-            Ok(dir) => dir,
+        let (lists_dir, filter_dir) = match filter_dirs(&app) {
+            Ok(dirs) => dirs,
             Err(err) => {
                 eprintln!("adblock cache dir error: {err}");
                 if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
@@ -589,8 +626,6 @@ fn start_filter_sync(app: AppHandle) {
                 return;
             }
         };
-        let lists_dir = cache_root.join("filter-lists");
-        let filter_dir = cache_root.join("content-filters");
 
         let cached = filter_lists::read_cached(&lists_dir);
         if !cached.is_empty() {
@@ -793,6 +828,88 @@ fn active_tab_id(app: &AppHandle) -> Option<u64> {
         .lock()
         .ok()
         .map(|store| store.active_id())
+}
+
+#[tauri::command]
+fn get_settings(app: AppHandle) -> Result<storage::AppSettings, String> {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.settings())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_search_engine(
+    app: AppHandle,
+    engine: storage::SearchEngine,
+) -> Result<storage::AppSettings, String> {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| store.set_search_engine(engine))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn refresh_filters(app: AppHandle) -> Result<(), String> {
+    if app
+        .state::<FilterSyncBusy>()
+        .0
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        emit_filter_status(&app, true, "Already refreshing...");
+        return Ok(());
+    }
+    let (lists_dir, filter_dir) = match filter_dirs(&app) {
+        Ok(dirs) => dirs,
+        Err(err) => {
+            app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
+            return Err(err);
+        }
+    };
+    emit_filter_status(&app, true, "Refreshing filter lists...");
+    std::thread::spawn(move || {
+        match filter_lists::refresh_cache_force(&lists_dir, true) {
+            Ok(updated) => {
+                let count = updated.len();
+                apply_filter_lists(&app, &filter_dir, &updated);
+                emit_filter_status(&app, false, format!("Updated ({count} lists)"));
+            }
+            Err(err) => emit_filter_status(&app, false, format!("Refresh failed: {err}")),
+        }
+        app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn get_custom_filters(app: AppHandle) -> Result<String, String> {
+    let (lists_dir, _) = filter_dirs(&app)?;
+    Ok(filter_lists::read_custom_list(&lists_dir))
+}
+
+#[tauri::command]
+fn save_custom_filters(app: AppHandle, content: String) -> Result<(), String> {
+    let (lists_dir, filter_dir) = filter_dirs(&app)?;
+    filter_lists::write_custom_list(&lists_dir, &content)?;
+    emit_filter_status(&app, true, "Applying custom rules...");
+    std::thread::spawn(move || {
+        let cached = filter_lists::read_cached(&lists_dir);
+        if !cached.is_empty() {
+            apply_filter_lists(&app, &filter_dir, &cached);
+        } else {
+            let defaults = default_filter_spec();
+            if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
+                guard.specs = defaults.clone();
+                guard.pending_manifest.clear();
+            }
+            attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), None);
+        }
+        emit_filter_status(&app, false, "Custom rules saved and applied");
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -1102,7 +1219,8 @@ fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
 
 #[tauri::command]
 fn navigate(app: AppHandle, url: String) -> Result<(), String> {
-    let target = resolve_target_url(&url).ok_or_else(|| "invalid url".to_string())?;
+    let target = resolve_target_url(&url, search_engine(&app))
+        .ok_or_else(|| "invalid url".to_string())?;
     let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
     let label = tabs::TabStore::webview_label(tab_id);
 
@@ -1208,6 +1326,7 @@ pub fn run() {
         .manage(TabsState::default())
         .manage(LibraryState::default())
         .manage(UiOverlay::default())
+        .manage(FilterSyncBusy::default())
         .setup(|app| {
             if let Ok(data_dir) = app.path().app_data_dir() {
                 if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
@@ -1249,6 +1368,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_settings,
+            set_search_engine,
+            refresh_filters,
+            get_custom_filters,
+            save_custom_filters,
             get_tab_position,
             set_tab_position,
             set_ui_overlay,
@@ -1273,9 +1397,22 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_layout, InitialNavGate, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH, TOOLBAR_HEIGHT};
-    use crate::storage::TabPosition;
+    use super::{
+        compute_layout, resolve_target_url, InitialNavGate, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH,
+        TOOLBAR_HEIGHT,
+    };
+    use crate::storage::{SearchEngine, TabPosition};
     use tauri::Url;
+
+    #[test]
+    fn resolves_search_queries_with_selected_engine() {
+        let ddg = resolve_target_url("rust lang", SearchEngine::DuckDuckGo).unwrap();
+        assert_eq!(ddg.host_str(), Some("duckduckgo.com"));
+        let brave = resolve_target_url("rust lang", SearchEngine::Brave).unwrap();
+        assert_eq!(brave.host_str(), Some("search.brave.com"));
+        let domain = resolve_target_url("example.com", SearchEngine::Google).unwrap();
+        assert_eq!(domain.as_str(), "https://example.com/");
+    }
 
     #[test]
     fn computes_top_and_left_tab_layouts() {

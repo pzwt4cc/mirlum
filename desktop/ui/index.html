@@ -58,6 +58,12 @@
               <path d="M4 18h10" />
             </svg>
           </button>
+          <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="settings-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
         </div>
       </header>
       <div class="progress-track">
@@ -82,6 +88,49 @@
         </div>
         <div id="library-list" class="library-list" role="list"></div>
         <p id="library-empty" class="library-empty" hidden></p>
+      </section>
+      <section id="settings-panel" class="settings-panel" aria-label="Settings" hidden>
+        <div class="library-header">
+          <span class="settings-title">Settings</span>
+          <button id="settings-close-btn" class="icon-btn library-close-btn" type="button" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12" />
+              <path d="M18 6l-12 12" />
+            </svg>
+          </button>
+        </div>
+        <div class="settings-body">
+          <div class="settings-row">
+            <span class="settings-label">Tab position</span>
+            <div class="segmented">
+              <button id="settings-tab-top" class="library-tab active" type="button">Top</button>
+              <button id="settings-tab-left" class="library-tab" type="button">Left</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <label class="settings-label" for="search-engine-select">Search engine</label>
+            <select id="search-engine-select" class="settings-select">
+              <option value="duckduckgo">DuckDuckGo</option>
+              <option value="brave">Brave</option>
+              <option value="google">Google</option>
+              <option value="startpage">Startpage</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Filter lists</span>
+            <div class="settings-inline">
+              <button id="refresh-filters-btn" class="text-btn" type="button">Refresh lists</button>
+              <span id="filters-status" class="settings-status"></span>
+            </div>
+          </div>
+          <div class="settings-block">
+            <div class="settings-row">
+              <label class="settings-label" for="custom-filters-input">Custom filters (custom.txt)</label>
+              <button id="save-custom-btn" class="text-btn" type="button">Save &amp; apply</button>
+            </div>
+            <textarea id="custom-filters-input" class="settings-textarea" rows="5" spellcheck="false" placeholder="||example.com^"></textarea>
+          </div>
+        </div>
       </section>
     </div>
     <script src="app.js"></script>

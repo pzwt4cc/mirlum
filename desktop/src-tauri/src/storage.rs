@@ -38,10 +38,32 @@ pub enum TabPosition {
     Left,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchEngine {
+    #[default]
+    DuckDuckGo,
+    Brave,
+    Google,
+    Startpage,
+}
+
+impl SearchEngine {
+    pub fn search_url(self) -> &'static str {
+        match self {
+            Self::DuckDuckGo => "https://duckduckgo.com/",
+            Self::Brave => "https://search.brave.com/search",
+            Self::Google => "https://www.google.com/search",
+            Self::Startpage => "https://www.startpage.com/sp/search",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
     pub tab_position: TabPosition,
+    pub search_engine: SearchEngine,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -140,6 +162,10 @@ impl LibraryStore {
         }
     }
 
+    pub fn settings(&self) -> AppSettings {
+        self.settings.clone()
+    }
+
     pub fn tab_position(&self) -> TabPosition {
         self.settings.tab_position
     }
@@ -148,6 +174,16 @@ impl LibraryStore {
         self.settings.tab_position = position;
         self.save_settings();
         position
+    }
+
+    pub fn search_engine(&self) -> SearchEngine {
+        self.settings.search_engine
+    }
+
+    pub fn set_search_engine(&mut self, engine: SearchEngine) -> AppSettings {
+        self.settings.search_engine = engine;
+        self.save_settings();
+        self.settings.clone()
     }
 
     pub fn record_visit(&mut self, url: &str, title: &str) -> bool {
@@ -324,9 +360,12 @@ mod tests {
         assert!(reloaded.snapshot().history.is_empty());
 
         assert_eq!(reloaded.tab_position(), super::TabPosition::Top);
+        assert_eq!(reloaded.search_engine(), super::SearchEngine::DuckDuckGo);
         reloaded.set_tab_position(super::TabPosition::Left);
+        reloaded.set_search_engine(super::SearchEngine::Brave);
         let reopened = LibraryStore::load(dir.clone());
         assert_eq!(reopened.tab_position(), super::TabPosition::Left);
+        assert_eq!(reopened.search_engine(), super::SearchEngine::Brave);
 
         let _ = fs::remove_dir_all(&dir);
     }

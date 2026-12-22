@@ -2,6 +2,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const LIBRARY_OVERLAY_HEIGHT = 340;
+const SETTINGS_OVERLAY_HEIGHT = 340;
 const SUGGESTION_ROW_HEIGHT = 42;
 const SUGGESTION_MAX_HEIGHT = 268;
 
@@ -25,12 +26,23 @@ const historyClearBtn = document.getElementById("history-clear-btn");
 const libraryCloseBtn = document.getElementById("library-close-btn");
 const libraryList = document.getElementById("library-list");
 const libraryEmpty = document.getElementById("library-empty");
+const settingsBtn = document.getElementById("settings-btn");
+const settingsPanel = document.getElementById("settings-panel");
+const settingsCloseBtn = document.getElementById("settings-close-btn");
+const settingsTabTop = document.getElementById("settings-tab-top");
+const settingsTabLeft = document.getElementById("settings-tab-left");
+const searchEngineSelect = document.getElementById("search-engine-select");
+const refreshFiltersBtn = document.getElementById("refresh-filters-btn");
+const filtersStatus = document.getElementById("filters-status");
+const customFiltersInput = document.getElementById("custom-filters-input");
+const saveCustomBtn = document.getElementById("save-custom-btn");
 
 let currentUrl = "";
 let activeTabId = null;
 let activeTabTitle = "";
 let library = { history: [], bookmarks: [] };
 let libraryOpen = false;
+let settingsOpen = false;
 let activeLibraryTab = "bookmarks";
 let suggestions = [];
 let selectedSuggestion = -1;
@@ -73,21 +85,46 @@ function applyTabPosition(position) {
   tabPositionBtn.setAttribute("aria-pressed", String(isLeft));
   tabPositionBtn.setAttribute("aria-label", isLeft ? "Switch to top tabs" : "Switch to sidebar tabs");
   tabPositionBtn.title = isLeft ? "Top tabs" : "Sidebar tabs";
+  settingsTabTop.classList.toggle("active", !isLeft);
+  settingsTabLeft.classList.toggle("active", isLeft);
+}
+
+function applySettings(settings) {
+  if (!settings) {
+    return;
+  }
+  if (settings.tab_position) {
+    applyTabPosition(settings.tab_position);
+  }
+  if (settings.search_engine) {
+    searchEngineSelect.value = settings.search_engine;
+  }
+}
+
+function applyFilterStatus(status) {
+  if (!status) {
+    return;
+  }
+  const busy = Boolean(status.busy);
+  refreshFiltersBtn.disabled = busy;
+  saveCustomBtn.disabled = busy;
+  filtersStatus.textContent = status.message || "";
 }
 
 function syncOverlayHeight() {
   let height = 0;
-  if (libraryOpen) {
+  libraryPanel.style.height = "";
+  settingsPanel.style.height = "";
+  suggestionsBox.style.height = "";
+  if (settingsOpen) {
+    height = SETTINGS_OVERLAY_HEIGHT;
+    settingsPanel.style.height = `${height}px`;
+  } else if (libraryOpen) {
     height = LIBRARY_OVERLAY_HEIGHT;
     libraryPanel.style.height = `${height}px`;
-    suggestionsBox.style.height = "";
   } else if (suggestions.length > 0) {
     height = Math.min(SUGGESTION_MAX_HEIGHT, suggestions.length * SUGGESTION_ROW_HEIGHT + 12);
     suggestionsBox.style.height = `${height}px`;
-    libraryPanel.style.height = "";
-  } else {
-    libraryPanel.style.height = "";
-    suggestionsBox.style.height = "";
   }
   if (height !== lastOverlayHeight) {
     lastOverlayHeight = height;
@@ -266,6 +303,7 @@ function openLibrary(section) {
   if (section) {
     activeLibraryTab = section;
   }
+  closeSettings();
   hideSuggestions();
   libraryOpen = true;
   libraryPanel.hidden = false;
@@ -283,6 +321,32 @@ function closeLibrary() {
   libraryPanel.hidden = true;
   libraryBtn.classList.remove("active");
   libraryBtn.setAttribute("aria-expanded", "false");
+  syncOverlayHeight();
+}
+
+function openSettings() {
+  closeLibrary();
+  hideSuggestions();
+  settingsOpen = true;
+  settingsPanel.hidden = false;
+  settingsBtn.classList.add("active");
+  settingsBtn.setAttribute("aria-expanded", "true");
+  syncOverlayHeight();
+  invoke("get_custom_filters")
+    .then((text) => {
+      customFiltersInput.value = typeof text === "string" ? text : "";
+    })
+    .catch(() => {});
+}
+
+function closeSettings() {
+  if (!settingsOpen) {
+    return;
+  }
+  settingsOpen = false;
+  settingsPanel.hidden = true;
+  settingsBtn.classList.remove("active");
+  settingsBtn.setAttribute("aria-expanded", "false");
   syncOverlayHeight();
 }
 
@@ -364,6 +428,7 @@ function applyLibraryState(snapshot) {
 function openUrl(url, inNewTab) {
   hideSuggestions();
   closeLibrary();
+  closeSettings();
   input.blur();
   if (inNewTab) {
     invoke("tab_create", { url }).catch(() => {});
@@ -375,6 +440,7 @@ function openUrl(url, inNewTab) {
 
 function focusAddress() {
   closeLibrary();
+  closeSettings();
   input.focus();
   input.select();
 }
@@ -395,6 +461,10 @@ listen("tab-position", ({ payload }) => {
   applyTabPosition(payload);
 });
 
+listen("filters-status", ({ payload }) => {
+  applyFilterStatus(payload);
+});
+
 listen("focus-address", () => {
   focusAddress();
 });
@@ -405,7 +475,10 @@ document.addEventListener("keydown", (event) => {
   const alt = event.altKey && !event.ctrlKey && !event.shiftKey;
 
   if (event.key === "Escape") {
-    if (libraryOpen) {
+    if (settingsOpen) {
+      event.preventDefault();
+      closeSettings();
+    } else if (libraryOpen) {
       event.preventDefault();
       closeLibrary();
     } else if (suggestions.length > 0) {
@@ -421,6 +494,7 @@ document.addEventListener("keydown", (event) => {
   } else if (ctrl && !event.shiftKey && (key === "t" || key === "е")) {
     event.preventDefault();
     closeLibrary();
+    closeSettings();
     invoke("tab_create", { url: null }).then(() => {
       input.focus();
       input.select();
@@ -452,6 +526,7 @@ document.addEventListener("keydown", (event) => {
 
 newTabBtn.addEventListener("click", () => {
   closeLibrary();
+  closeSettings();
   invoke("tab_create", { url: null })
     .then(() => {
       input.focus();
@@ -487,6 +562,48 @@ libraryCloseBtn.addEventListener("click", () => {
   closeLibrary();
 });
 
+settingsBtn.addEventListener("click", () => {
+  if (settingsOpen) {
+    closeSettings();
+  } else {
+    openSettings();
+  }
+});
+
+settingsCloseBtn.addEventListener("click", () => {
+  closeSettings();
+});
+
+settingsTabTop.addEventListener("click", () => {
+  invoke("set_tab_position", { position: "top" })
+    .then(applyTabPosition)
+    .catch(() => {});
+});
+
+settingsTabLeft.addEventListener("click", () => {
+  invoke("set_tab_position", { position: "left" })
+    .then(applyTabPosition)
+    .catch(() => {});
+});
+
+searchEngineSelect.addEventListener("change", () => {
+  invoke("set_search_engine", { engine: searchEngineSelect.value })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+refreshFiltersBtn.addEventListener("click", () => {
+  invoke("refresh_filters").catch((err) => {
+    applyFilterStatus({ busy: false, message: String(err) });
+  });
+});
+
+saveCustomBtn.addEventListener("click", () => {
+  invoke("save_custom_filters", { content: customFiltersInput.value }).catch((err) => {
+    applyFilterStatus({ busy: false, message: String(err) });
+  });
+});
+
 libraryTabBookmarks.addEventListener("click", () => {
   activeLibraryTab = "bookmarks";
   renderLibrary();
@@ -506,6 +623,9 @@ historyClearBtn.addEventListener("click", () => {
 input.addEventListener("input", () => {
   if (libraryOpen) {
     closeLibrary();
+  }
+  if (settingsOpen) {
+    closeSettings();
   }
   const query = input.value.trim();
   if (!query) {
@@ -586,8 +706,8 @@ invoke("set_ui_overlay", { height: 0 }).catch(() => {});
 invoke("get_tabs_state")
   .then(renderTabs)
   .catch(() => {});
-invoke("get_tab_position")
-  .then(applyTabPosition)
+invoke("get_settings")
+  .then(applySettings)
   .catch(() => {});
 invoke("get_library_state")
   .then(applyLibraryState)

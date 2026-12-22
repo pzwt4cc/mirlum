@@ -172,6 +172,15 @@ pub fn read_cached(cache_dir: &Path) -> Vec<FilterList> {
     lists
 }
 
+pub fn read_custom_list(cache_dir: &Path) -> String {
+    fs::read_to_string(cache_dir.join(CUSTOM_LIST_FILE)).unwrap_or_default()
+}
+
+pub fn write_custom_list(cache_dir: &Path, content: &str) -> Result<(), String> {
+    fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
+    write_atomic(&cache_dir.join(CUSTOM_LIST_FILE), content)
+}
+
 fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, content).map_err(|e| e.to_string())?;
@@ -227,12 +236,16 @@ where
 }
 
 pub fn refresh_cache(cache_dir: &Path) -> Result<Vec<FilterList>, String> {
+    refresh_cache_force(cache_dir, false)
+}
+
+pub fn refresh_cache_force(cache_dir: &Path, force: bool) -> Result<Vec<FilterList>, String> {
     fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
     let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
     let mut updated_any = false;
     for source in SOURCES {
         let path = cache_dir.join(source.name);
-        if is_fresh(&path, CACHE_TTL) {
+        if !force && is_fresh(&path, CACHE_TTL) {
             continue;
         }
         match fetch_with_retry(source.name, source.urls, MAX_ATTEMPTS, RETRY_DELAY, |url| {
@@ -270,7 +283,8 @@ pub fn refresh_cache(cache_dir: &Path) -> Result<Vec<FilterList>, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        fetch_with_retry, file_stamp, is_fresh, read_cached, read_manifest, write_atomic,
+        fetch_with_retry, file_stamp, is_fresh, read_cached, read_custom_list, read_manifest,
+        write_atomic, write_custom_list,
         write_manifest, ManifestEntry, CACHE_TTL,
     };
     use std::collections::HashMap;
@@ -318,6 +332,9 @@ mod tests {
         assert_eq!(lists[0].name, "custom");
         assert!(lists[0].content.contains("||custom-ad.example^"));
         assert!(lists[0].stamp.is_some());
+
+        write_custom_list(&dir, "||updated.example^\n").unwrap();
+        assert_eq!(read_custom_list(&dir), "||updated.example^\n");
 
         let _ = fs::remove_dir_all(&dir);
     }

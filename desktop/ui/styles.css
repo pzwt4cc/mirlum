@@ -114,7 +114,8 @@ body {
 }
 
 .chrome[data-tab-position="left"] .suggestions,
-.chrome[data-tab-position="left"] .library-panel {
+.chrome[data-tab-position="left"] .library-panel,
+.chrome[data-tab-position="left"] .settings-panel {
     grid-column: 2;
     grid-row: 3;
     align-self: start;
@@ -212,6 +213,7 @@ body {
     display: flex;
     align-items: center;
     gap: 4px;
+    min-width: 124px;
 }
 
 .toolbar-actions {
@@ -219,7 +221,7 @@ body {
     align-items: center;
     justify-content: flex-end;
     gap: 4px;
-    min-width: 92px;
+    min-width: 124px;
 }
 
 .icon-btn {
@@ -328,6 +330,7 @@ body {
 
 .suggestions[hidden],
 .library-panel[hidden],
+.settings-panel[hidden],
 .library-empty[hidden],
 .text-btn[hidden] {
     display: none;
@@ -519,4 +522,108 @@ body {
     color: var(--muted);
     font-size: 13px;
     text-align: center;
+}
+
+.settings-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100%;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.settings-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    padding-left: 2px;
+}
+
+.settings-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto;
+}
+
+.settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.settings-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.settings-label {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.segmented {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.settings-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.settings-status {
+    font-size: 12px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-select,
+.settings-textarea {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    outline: none;
+}
+
+.settings-select {
+    height: 28px;
+    padding: 0 8px;
+}
+
+.settings-textarea {
+    width: 100%;
+    padding: 8px 10px;
+    font-family: ui-monospace, monospace;
+    line-height: 1.4;
+    resize: vertical;
+    min-height: 92px;
+}
+
+.settings-select:focus,
+.settings-textarea:focus {
+    border-color: var(--accent);
+}
+
+.text-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
 }

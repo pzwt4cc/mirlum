@@ -1,5 +1,5 @@
 <script>
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { fade, fly } from "svelte/transition";
   import { createOverlayHold, easeOutExpo, motionDuration, pinForOutro, popover, unpinForIntro } from "./lib/motion.js";
@@ -45,6 +45,7 @@
     isHttpUrl,
     isZoomModified,
     matchesHistoryQuery,
+    normalizeBookmarksBarMode,
   } from "./lib/utils.js";
 
   let tabBarRef = $state(null);
@@ -135,11 +136,7 @@
   let lang = $derived(normalizeLang(settings.language));
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
   let findBarPosition = $derived(settings.find_bar_position === "bottom" ? "bottom" : "top");
-  let bookmarksBarMode = $derived(
-    settings.bookmarks_bar_mode === "new_tab" || settings.bookmarks_bar_mode === "hidden"
-      ? settings.bookmarks_bar_mode
-      : "always"
-  );
+  let bookmarksBarMode = $derived(normalizeBookmarksBarMode(settings.bookmarks_bar_mode));
   let showBookmarksBar = $derived(
     bookmarksBarMode === "always" || (bookmarksBarMode === "new_tab" && isNewTab)
   );
@@ -158,9 +155,6 @@
     return source.filter((entry) => matchesHistoryQuery(entry, needle));
   });
 
-  let libraryTotalCount = $derived(
-    activeLibraryTab === "bookmarks" ? library.bookmarks.length : library.history.length
-  );
   let hasFinishedDownloads = $derived(downloads.some((d) => d.status !== "downloading"));
 
   function downloadStatusLabel(dl) {
@@ -178,9 +172,8 @@
   });
 
   $effect(() => {
-    const _open = contextMenuState.open;
-    const _h = contextMenuState.overlayHeight;
-    syncOverlayHeight();
+    void contextMenuState.overlayHeight;
+    untrack(syncOverlayHeight);
   });
 
   function handleZoomPopupChange(open, h = ZOOM_POPUP_OVERLAY_HEIGHT) {
@@ -486,7 +479,7 @@
     if (urlbarRef?.closeZoomPopup()) {
       return true;
     }
-    if (urlbarRef?.isSuggestionsOpen() || newTabRef?.isSuggestionsOpen()) {
+    if (urlbarRef?.isSuggestionsOpen()) {
       hideAllSuggestions();
       return true;
     }
@@ -691,8 +684,8 @@
     }
     if (el.id === "address-input" && customizingToolbar) return;
     event.stopPropagation();
-    toolbarRef?.closeZoomPopup();
-    toolbarRef?.hideSuggestions();
+    urlbarRef?.closeZoomPopup();
+    hideAllSuggestions();
     toolbarRef?.closeHistoryPopup();
     toolbarRef?.closeDownloadsPopup();
     tabBarRef?.hideMenus();
@@ -775,9 +768,15 @@
   }
 
   onMount(() => {
+    let disposed = false;
     const unlisteners = [];
     const sub = (name, fn) => {
-      listen(name, fn).then((un) => unlisteners.push(un)).catch(() => {});
+      listen(name, fn)
+        .then((un) => {
+          if (disposed) un();
+          else unlisteners.push(un);
+        })
+        .catch(() => {});
     };
 
     sub("tabs-state", ({ payload }) => applyTabsSnapshot(payload));
@@ -821,6 +820,7 @@
     invoke("get_downloads").then((list) => downloadsStore.set(Array.isArray(list) ? list : [])).catch(() => {});
 
     return () => {
+      disposed = true;
       document.removeEventListener("keydown", onGlobalKeydown);
       document.removeEventListener("mousedown", onGlobalMousedownCapture, true);
       document.removeEventListener("click", onGlobalClick);
@@ -854,7 +854,6 @@
     {windowControlsMode}
     {lang}
     {nav}
-    history={library.history}
     bookmarks={library.bookmarks}
     {downloads}
     {settings}
@@ -1088,7 +1087,7 @@
       </div>
       <div class="library-header-actions">
         <input id="library-search" class="library-search" type="search" placeholder={t("searchPlaceholder", lang)} spellcheck="false" aria-label={t("filterLibrary", lang)} bind:value={librarySearch} />
-        {#if activeLibraryTab !== "bookmarks" && libraryTotalCount > 0}
+        {#if activeLibraryTab !== "bookmarks" && library.history.length > 0}
         <button
           id="history-clear-today-btn"
           class="text-btn"

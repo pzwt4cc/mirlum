@@ -14,7 +14,6 @@
     INTERNAL_SETTINGS,
     POPUP_GAP,
     ZOOM_POPUP_OVERLAY_HEIGHT,
-    internalPageForUrl,
     isBlankUrl,
     isHttpUrl,
     isZoomModified,
@@ -29,7 +28,6 @@
     zone = "toolbar",
     nav = { url: "", loading: false, can_go_back: false, can_go_forward: false, zoom: 1 },
     tabs = [],
-    history = [],
     bookmarks = [],
     downloads = [],
     settings = {
@@ -86,7 +84,7 @@
   let prevZoom = null;
   let flashTimer = null;
 
-  let isInternal = $derived(internalPageForUrl(nav.url) !== "" || isBlankUrl(nav.url));
+  let isInternal = $derived(activeInternalPage !== "" || isBlankUrl(nav.url));
   let zoomPercent = $derived(Math.round((nav.zoom ?? 1) * 100));
   let zoomChanged = $derived(isZoomModified(nav.zoom));
   let showZoomBadge = $derived(zoomChanged || zoomFlash || zoomPopupOpen);
@@ -280,10 +278,16 @@
   });
 
   onMount(() => {
+    let disposed = false;
     const unlisteners = [];
     if (itemKey === "urlbar") {
       const sub = (name, fn) => {
-        listen(name, fn).then((un) => unlisteners.push(un)).catch(() => {});
+        listen(name, fn)
+          .then((un) => {
+            if (disposed) un();
+            else unlisteners.push(un);
+          })
+          .catch(() => {});
       };
       sub("zoom-popup-action", ({ payload }) => {
         if (!payload) return;
@@ -305,6 +309,7 @@
       });
     }
     return () => {
+      disposed = true;
       clearFlashTimer();
       if (itemKey === "urlbar") hideNativeZoomPopup();
       for (const un of unlisteners) un();
@@ -480,13 +485,11 @@
         id="suggestions"
         cardId="suggestions-card"
         {tabs}
-        {history}
         enabled={!customizing}
-        requireQuery={true}
         compact={settings.address_suggestions_mode === "compact"}
         isOverlay={true}
         {isLeft}
-        theme={settings.theme === "light" ? "light" : "dark"}
+        {theme}
         anchorEl={addressWrapEl}
         {lang}
         bind:this={suggestRef}

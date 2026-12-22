@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window};
 
 use crate::{
-    active_tab_is_internal, bookmarks_bar_visible, clamp_zoom, hide_all_tabs, overlay_heights,
-    settings, tab_position, toolbar_collapsed, SettingsState, TabsState, ToolbarCustomizing,
+    clamp_zoom, hide_all_tabs, overlay_heights, settings, SettingsState, TabsState,
+    ToolbarCustomizing,
     UiOverlay, UI_LABEL,
 };
 #[cfg(target_os = "linux")]
@@ -314,33 +314,19 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
         if width >= 1.0 && height >= 1.0 {
             let maybe_state = (|| {
                 let settings_state = app.state::<SettingsState>();
-                let current_settings = settings_state.0.try_lock().ok()?.get();
-                let position = current_settings.tab_position;
+                let settings_guard = settings_state.0.try_lock().ok()?;
                 let customizing = app
                     .state::<ToolbarCustomizing>()
                     .0
                     .load(std::sync::atomic::Ordering::Acquire);
-                let collapsed_toolbar = position == settings::TabPosition::Top
-                    && !customizing
-                    && current_settings.toolbar_layout.is_empty();
                 let overlay_state = app.state::<UiOverlay>();
                 let (overlay, bottom_overlay) = *overlay_state.0.try_lock().ok()?;
                 let tabs_state = app.state::<TabsState>();
                 let tabs_guard = tabs_state.0.try_lock().ok()?;
                 let active_id = tabs_guard.active_id();
-                let active_blank = tabs_guard
-                    .active()
-                    .map(|tab| is_blank_url(&tab.url))
-                    .unwrap_or(false);
-                let full_ui = tabs_guard
-                    .active()
-                    .map(|tab| is_internal_url(&tab.url) || is_blank_url(&tab.url))
-                    .unwrap_or(false);
-                let bookmarks_bar = match current_settings.bookmarks_bar_mode {
-                    settings::BookmarksBarMode::Always => true,
-                    settings::BookmarksBarMode::NewTab => active_blank,
-                    settings::BookmarksBarMode::Hidden => false,
-                };
+                let active_url = tabs_guard.active().map(|tab| tab.url.as_str());
+                let (position, full_ui, collapsed_toolbar, bookmarks_bar) =
+                    layout_inputs(settings_guard.settings(), customizing, active_url);
                 Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar))
             })();
             if let Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar)) = maybe_state {
@@ -428,33 +414,79 @@ fn current_container_size(window: &Window) -> (f64, f64) {
     (size.width, size.height)
 }
 
+fn layout_inputs(
+    current: &settings::AppSettings,
+    customizing: bool,
+    active_url: Option<&str>,
+) -> (settings::TabPosition, bool, bool, bool) {
+    let position = current.tab_position;
+    let active_blank = active_url.map(is_blank_url).unwrap_or(false);
+    let full_ui = active_url
+        .map(|url| is_internal_url(url) || is_blank_url(url))
+        .unwrap_or(false);
+    let collapsed_toolbar =
+        position == settings::TabPosition::Top && !customizing && current.toolbar_layout.is_empty();
+    let bookmarks_bar = match current.bookmarks_bar_mode {
+        settings::BookmarksBarMode::Always => true,
+        settings::BookmarksBarMode::NewTab => active_blank,
+        settings::BookmarksBarMode::Hidden => false,
+    };
+    (position, full_ui, collapsed_toolbar, bookmarks_bar)
+}
+
+fn snapshot_layout_state(app: &AppHandle) -> (settings::TabPosition, bool, bool, bool, Option<u64>) {
+    let customizing = app
+        .state::<ToolbarCustomizing>()
+        .0
+        .load(std::sync::atomic::Ordering::Acquire);
+    let (active_id, active_url) = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| (Some(store.active_id()), store.active().map(|t| t.url.clone())))
+        .unwrap_or((None, None));
+    let (position, full_ui, collapsed_toolbar, bookmarks_bar) = app
+        .state::<SettingsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| layout_inputs(store.settings(), customizing, active_url.as_deref()))
+        .unwrap_or_else(|| {
+            let defaults = settings::AppSettings::default();
+            layout_inputs(&defaults, customizing, active_url.as_deref())
+        });
+    (position, full_ui, collapsed_toolbar, bookmarks_bar, active_id)
+}
+
 pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
     let (width, height) = current_container_size(window);
     let (top_overlay, bottom_overlay) = overlay_heights(app);
+    let (position, full_ui, collapsed_toolbar, bookmarks_bar, _) = snapshot_layout_state(app);
     compute_layout(
         width,
         height,
-        tab_position(app),
+        position,
         top_overlay,
         bottom_overlay,
-        active_tab_is_internal(app),
-        toolbar_collapsed(app),
-        bookmarks_bar_visible(app),
+        full_ui,
+        collapsed_toolbar,
+        bookmarks_bar,
     )
 }
 
 pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
-    let full_ui = active_tab_is_internal(app);
     let (top_overlay, bottom_overlay) = overlay_heights(app);
+    let (position, full_ui, collapsed_toolbar, bookmarks_bar, active_id) = snapshot_layout_state(app);
     let layout = compute_layout(
         width,
         height,
-        tab_position(app),
+        position,
         top_overlay,
         bottom_overlay,
         full_ui,
-        toolbar_collapsed(app),
-        bookmarks_bar_visible(app),
+        collapsed_toolbar,
+        bookmarks_bar,
     );
     if let Some(ui) = window.get_webview(UI_LABEL) {
         apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
@@ -463,12 +495,6 @@ pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height
         hide_all_tabs(app, window);
         return;
     }
-    let active_id = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .ok()
-        .map(|store| store.active_id());
     if let Some(id) = active_id {
         let label = crate::tabs::TabStore::webview_label(id);
         if let Some(content) = window.get_webview(&label) {

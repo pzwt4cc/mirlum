@@ -5,6 +5,7 @@
   import { flip } from "svelte/animate";
   import { fade } from "svelte/transition";
   import { easeOutExpo, motionDuration, popover } from "../lib/motion.js";
+  import { formatDownloadStatus } from "../lib/utils.js";
   import type { DownloadItem, Language } from "../lib/types.js";
 
   interface Props {
@@ -33,31 +34,8 @@
 
   let recentDownloads = $derived(downloads.slice(0, 8));
 
-  function formatBytes(bytes: number): string {
-    if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-    if (bytes < 1024) return `${Math.round(bytes)} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  }
-
   function statusLine(dl: DownloadItem): string {
-    if (dl.status === "downloading") {
-      const pct = `${Math.round(Math.max(0, Math.min(1, dl.progress || 0)) * 100)}%`;
-      if (dl.total > 0) return `${pct} · ${formatBytes(dl.received)} / ${formatBytes(dl.total)}`;
-      if (dl.received > 0) return `${pct} · ${formatBytes(dl.received)}`;
-      return pct;
-    }
-    const base =
-      dl.status === "done"
-        ? t("dlDone", lang)
-        : dl.status === "canceled"
-          ? t("dlCanceled", lang)
-          : dl.status === "failed"
-            ? t("dlFailed", lang)
-            : dl.status;
-    if (dl.status === "done" && dl.total > 0) return `${base} · ${formatBytes(dl.total)}`;
-    return base;
+    return formatDownloadStatus(dl, (key: string) => t(key, lang));
   }
 </script>
 

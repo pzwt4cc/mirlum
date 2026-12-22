@@ -26,9 +26,7 @@
     cardId = "suggestions-card",
     extraClass = "",
     tabs = [],
-    history = [],
     enabled = true,
-    requireQuery = false,
     compact = false,
     isOverlay = false,
     isLeft = false,
@@ -211,6 +209,13 @@
 
   function matchTabSuggestions(needle) {
     const matches = [];
+    const labels = {
+      newTab: t("newTab", lang),
+      settings: t("settings", lang),
+      downloads: t("downloads", lang),
+      history: t("history", lang),
+      bookmarks: t("bookmarks", lang),
+    };
     for (const tab of tabs) {
       if (!tab.url && !tab.title) continue;
       const hay = `${tab.title || ""} ${tab.url || ""}`.toLowerCase();
@@ -218,7 +223,7 @@
         matches.push({
           kind: "tab",
           tabId: tab.id,
-          title: tabLabel(tab, { newTab: t("newTab", lang), settings: t("settings", lang), downloads: t("downloads", lang), history: t("history", lang), bookmarks: t("bookmarks", lang) }),
+          title: tabLabel(tab, labels),
           url: tab.url || "",
           is_bookmark: false,
         });
@@ -249,27 +254,11 @@
     }
     clearDebounce();
     const query = (rawQuery || "").trim();
-    if (!query && requireQuery) {
+    if (!query) {
       hide();
       return;
     }
     const tabMatches = matchTabSuggestions(query.toLowerCase());
-    if (!query) {
-      const seen = new Set(tabMatches.map((m) => m.url).filter(Boolean));
-      const extras = [];
-      for (const h of history) {
-        if (tabMatches.length + extras.length >= 6) break;
-        if (!seen.has(h.url)) {
-          seen.add(h.url);
-          extras.push({ kind: "history", title: h.title, url: h.url, is_bookmark: false });
-        }
-      }
-      items = [...tabMatches, ...extras];
-      selected = -1;
-      visible = items.length > 0;
-      notify();
-      return;
-    }
 
     const currentRequest = requestId + 1;
     requestId = currentRequest;
@@ -356,6 +345,7 @@
   });
 
   onMount(() => {
+    let disposed = false;
     let unlistenPick = null;
     if (isOverlay) {
       listen("suggestions-popup-pick", ({ payload }) => {
@@ -368,11 +358,13 @@
         onPick(chosen, newTab);
       })
         .then((fn) => {
-          unlistenPick = fn;
+          if (disposed) fn();
+          else unlistenPick = fn;
         })
         .catch(() => {});
     }
     return () => {
+      disposed = true;
       clearDebounce();
       overlayHold.cancel();
       hideNativePopup();

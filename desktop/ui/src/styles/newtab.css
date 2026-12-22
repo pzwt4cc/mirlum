@@ -1,0 +1,508 @@
+.newtab-page {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg-canvas);
+    overflow: hidden;
+}
+
+.newtab-main {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    padding: 32px 24px 56px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.newtab-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    width: 100%;
+    max-width: 560px;
+}
+
+.newtab-brand {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--text-primary);
+    user-select: none;
+}
+
+.newtab-search-form {
+    position: relative;
+    z-index: 5;
+    width: 100%;
+}
+
+.newtab-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+}
+
+.newtab-search-wrap .address-icon {
+    left: 14px;
+}
+
+.newtab-search-input {
+    height: 42px;
+    padding: 0 16px 0 38px;
+    border-radius: var(--radius-md);
+    font-size: 14px;
+}
+
+.newtab-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(76px, 84px));
+    gap: 14px 10px;
+    width: 100%;
+    justify-content: center;
+    justify-items: center;
+}
+
+.newtab-tile-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: 84px;
+}
+
+.newtab-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-family: var(--font-ui);
+    transition: color var(--t-fast) var(--ease);
+}
+
+.newtab-tile-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+    color: var(--accent);
+    font-size: 20px;
+    font-weight: 500;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.newtab-tile-box svg {
+    width: 18px;
+    height: 18px;
+}
+
+.newtab-tile-box img {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-xs);
+    object-fit: contain;
+    display: block;
+    flex-shrink: 0;
+}
+
+.newtab-tile:hover .newtab-tile-box {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+    transform: translateY(-2px);
+}
+
+.newtab-tile:active .newtab-tile-box {
+    transform: translateY(0) scale(0.93);
+    transition-duration: 100ms;
+}
+
+.newtab-tile:hover {
+    color: var(--text-primary);
+}
+
+.newtab-tile-label {
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.newtab-tile-remove {
+    position: absolute;
+    top: -6px;
+    right: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    opacity: 0;
+    cursor: pointer;
+    transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.newtab-tile-remove svg {
+    width: 14px;
+    height: 14px;
+}
+
+.newtab-tile-wrap:hover .newtab-tile-remove,
+.newtab-tile-remove:focus-visible {
+    opacity: 1;
+}
+
+.newtab-tile-remove:hover {
+    background: var(--bg-active);
+    color: var(--text-primary);
+}
+
+.shortcut-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 340px;
+    padding: 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-popover);
+}
+
+.shortcut-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.newtab-customize-btn {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.newtab-customize-btn:active {
+    transform: scale(0.93);
+    transition-duration: 100ms;
+}
+
+.newtab-customize-btn svg {
+    width: 15px;
+    height: 15px;
+}
+
+.newtab-customize-btn:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.newtab-customize-btn:focus-visible {
+    outline: 1px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.newtab-customize-drawer {
+    position: fixed;
+    top: 80px;
+    right: 0;
+    bottom: 0;
+    z-index: 18;
+    display: flex;
+    flex-direction: column;
+    width: 300px;
+    max-width: calc(100% - 48px);
+    min-height: 0;
+    border-left: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-popover);
+}
+
+.chrome[data-toolbar-empty="true"] .newtab-customize-drawer {
+    top: 36px;
+}
+
+.chrome[data-tab-position="left"] .newtab-customize-drawer {
+    top: 44px;
+    max-width: calc(100% - 252px);
+}
+
+.newtab-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 14px 14px 12px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.newtab-drawer-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.newtab-drawer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.newtab-customize-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.newtab-drawer-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.newtab-customize-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.newtab-mode-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.newtab-mode-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.newtab-mode-option:active {
+    transform: scale(0.93);
+    transition-duration: 100ms;
+}
+
+.newtab-mode-option:hover {
+    background: var(--bg-surface-hover);
+    color: var(--text-primary);
+}
+
+.newtab-mode-option.active {
+    background: var(--bg-active);
+    border-color: var(--border-focus);
+    color: var(--text-primary);
+}
+
+.newtab-mode-option svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.newtab-customize-drawer .segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    width: 100%;
+}
+
+.newtab-customize-drawer .segmented-btn {
+    padding: 0 8px;
+    text-align: center;
+}
+
+.newtab-drawer-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.newtab-drawer-add-btn:active {
+    transform: scale(0.93);
+    transition-duration: 100ms;
+}
+
+.newtab-drawer-add-btn:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-focus);
+    color: var(--text-primary);
+}
+
+.newtab-drawer-add-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.newtab-drawer-form {
+    max-width: none;
+    padding: 10px;
+    background: var(--bg-surface);
+    border-color: var(--border-subtle);
+    box-shadow: none;
+}
+
+.newtab-shortcut-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.newtab-shortcut-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 6px 6px 8px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+}
+
+.newtab-shortcut-monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-active);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.newtab-shortcut-monogram svg {
+    width: 13px;
+    height: 13px;
+}
+
+.newtab-shortcut-meta {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 1px;
+}
+
+.newtab-shortcut-name {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.newtab-shortcut-url {
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.newtab-shortcut-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.newtab-shortcut-actions .icon-btn {
+    width: 24px;
+    height: 24px;
+}
+
+.newtab-shortcut-actions .icon-btn svg {
+    width: 13px;
+    height: 13px;
+}
+
+.newtab-drawer-empty {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}

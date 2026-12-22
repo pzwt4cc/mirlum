@@ -654,6 +654,10 @@ impl SettingsStore {
         }
     }
 
+    pub fn settings(&self) -> &AppSettings {
+        &self.settings
+    }
+
     pub fn get(&self) -> AppSettings {
         self.settings.clone()
     }

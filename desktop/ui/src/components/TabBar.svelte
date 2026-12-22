@@ -38,7 +38,6 @@
     windowControlsMode = "full",
     lang = "en",
     nav = { url: "", loading: false, can_go_back: false, can_go_forward: false, zoom: 1 },
-    history = [],
     bookmarks = [],
     downloads = [],
     settings = {
@@ -135,7 +134,6 @@
   let chromeItemProps = $derived({
     nav,
     tabs,
-    history,
     bookmarks,
     downloads,
     settings,

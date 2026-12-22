@@ -115,9 +115,6 @@ pub fn read_manifest(path: &Path) -> HashMap<String, ManifestEntry> {
 }
 
 pub fn write_manifest(path: &Path, entries: &HashMap<String, ManifestEntry>) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
     let mut keys: Vec<&String> = entries.keys().collect();
     keys.sort();
     let mut out = String::new();
@@ -128,7 +125,7 @@ pub fn write_manifest(path: &Path, entries: &HashMap<String, ManifestEntry>) -> 
             entry.chunk_count, entry.stamp.len, entry.stamp.mtime_secs
         ));
     }
-    write_atomic(path, &out)
+    crate::persist::write_str_atomic(path, &out)
 }
 
 pub fn is_fresh(path: &Path, ttl: Duration) -> bool {
@@ -183,8 +180,7 @@ pub fn read_custom_list(cache_dir: &Path) -> String {
 }
 
 pub fn write_custom_list(cache_dir: &Path, content: &str) -> Result<(), String> {
-    fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
-    write_atomic(&cache_dir.join(CUSTOM_LIST_FILE), content)
+    crate::persist::write_str_atomic(&cache_dir.join(CUSTOM_LIST_FILE), content)
 }
 
 pub fn list_cached_info(cache_dir: &Path) -> Vec<FilterListInfo> {
@@ -222,15 +218,6 @@ pub fn clear_downloaded_cache(cache_dir: &Path) -> Result<usize, String> {
         }
     }
     Ok(removed)
-}
-
-fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })
 }
 
 fn download(agent: &ureq::Agent, url: &str) -> Result<String, String> {
@@ -291,7 +278,7 @@ pub fn refresh_cache_force(cache_dir: &Path, force: bool) -> Result<Vec<FilterLi
             download(&agent, url)
         }) {
             Ok(body) => {
-                if let Err(err) = write_atomic(&path, &body) {
+                if let Err(err) = crate::persist::write_str_atomic(&path, &body) {
                     eprintln!("adblock filter cache write error ({}): {err}", source.name);
                 } else {
                     updated_any = true;
@@ -319,9 +306,9 @@ mod tests {
     use super::{
         clear_downloaded_cache, fetch_with_retry, file_stamp, is_fresh, list_cached_info,
         read_cached, read_custom_list, read_manifest,
-        write_atomic, write_custom_list,
-        write_manifest, ManifestEntry, CACHE_TTL,
+        write_custom_list, write_manifest, ManifestEntry, CACHE_TTL,
     };
+    use crate::persist::write_str_atomic as write_atomic;
     use std::collections::HashMap;
     use std::fs;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};

@@ -33,14 +33,16 @@ mod linux {
         }
     }
 
+    type DoneCallback = Box<dyn FnOnce(Vec<String>) + Send>;
+
     struct Completion {
         remaining: AtomicUsize,
         failed_lists: Mutex<Vec<String>>,
-        on_done: Mutex<Option<Box<dyn FnOnce(Vec<String>) + Send>>>,
+        on_done: Mutex<Option<DoneCallback>>,
     }
 
     impl Completion {
-        fn new(total: usize, on_done: Option<Box<dyn FnOnce(Vec<String>) + Send>>) -> Arc<Self> {
+        fn new(total: usize, on_done: Option<DoneCallback>) -> Arc<Self> {
             Arc::new(Self {
                 remaining: AtomicUsize::new(total),
                 failed_lists: Mutex::new(Vec::new()),

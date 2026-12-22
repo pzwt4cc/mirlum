@@ -10,6 +10,7 @@
     SEARCH_ENGINES,
     clampNewTabShortcutsLimit,
     isZoomModified,
+    normalizeBookmarksBarMode,
     normalizeNewTabShortcutsMode,
   } from "../lib/utils.js";
 
@@ -45,11 +46,7 @@
 
   let lang = $derived(settings.language || "en");
   let startupMode = $derived(settings.startup_mode === "restore" ? "restore" : "clean");
-  let bookmarksBarMode = $derived(
-    settings.bookmarks_bar_mode === "new_tab" || settings.bookmarks_bar_mode === "hidden"
-      ? settings.bookmarks_bar_mode
-      : "always"
-  );
+  let bookmarksBarMode = $derived(normalizeBookmarksBarMode(settings.bookmarks_bar_mode));
   let shortcutsMode = $derived(normalizeNewTabShortcutsMode(settings.new_tab_shortcuts_mode));
   let shortcutsLimit = $derived(clampNewTabShortcutsLimit(settings.new_tab_shortcuts_limit));
   let categories = $derived([

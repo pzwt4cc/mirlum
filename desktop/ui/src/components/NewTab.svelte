@@ -70,10 +70,6 @@
     suggestRef?.hide();
   }
 
-  export function isSuggestionsOpen() {
-    return Boolean(suggestRef?.isOpen());
-  }
-
   export function handleEscape() {
     if (isContextMenuOpen()) {
       return false;
@@ -284,9 +280,7 @@
           cardId="newtab-suggestions-card"
           extraClass="newtab-suggestions"
           {tabs}
-          history={library.history}
           enabled={suggestionsEnabled && visible}
-          requireQuery={true}
           compact={false}
           isOverlay={false}
           {lang}

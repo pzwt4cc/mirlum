@@ -3,8 +3,6 @@ use tauri::{AppHandle, Manager};
 
 #[cfg(target_os = "linux")]
 use crate::settings::{Language, Theme};
-#[cfg(target_os = "linux")]
-use crate::SettingsState;
 
 #[cfg(target_os = "linux")]
 const MENU_CSS_DARK: &[u8] = br#"
@@ -545,13 +543,7 @@ pub(crate) fn apply_theme(theme: Theme) {
 
 #[cfg(target_os = "linux")]
 fn current_lang_theme(app: &AppHandle) -> (Language, Theme) {
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| {
-            let s = store.get();
-            (s.language, s.theme)
-        })
+    crate::read_settings(app, |s| (s.language, s.theme))
         .unwrap_or((Language::En, Theme::Dark))
 }
 

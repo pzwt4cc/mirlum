@@ -9,7 +9,7 @@ export type Theme = "dark" | "light";
 export type DownloadsButtonMode = "always" | "auto";
 export type HistoryOpenMode = "tab" | "popup";
 export type NewTabShortcutsMode = "custom" | "recent" | "mixed";
-export type WindowControlsMode = "windows" | "gnome" | "none" | string;
+export type WindowControlsMode = "full" | "close-only";
 
 export interface Tab {
   id: number;
@@ -406,6 +406,7 @@ export interface IpcEventMap {
   "history-popup-closed": number;
   "zoom-popup-action": { action: "out" | "reset" | "in" };
   "zoom-popup-closed": number;
+  "suggestions-popup-pick": { index: number; new_tab: boolean };
   "find-count": FindCountPayload;
   "hover-url": string;
   "focus-address": void;

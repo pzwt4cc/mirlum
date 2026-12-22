@@ -355,30 +355,27 @@ pub(crate) fn resolve_target_url(raw: &str, engine: settings::SearchEngine) -> O
 
 
 
-pub(crate) fn tab_position(app: &AppHandle) -> settings::TabPosition {
+pub(crate) fn read_settings<R>(
+    app: &AppHandle,
+    f: impl FnOnce(&settings::AppSettings) -> R,
+) -> Option<R> {
     app.state::<SettingsState>()
         .0
         .lock()
-        .map(|store| store.get().tab_position)
-        .unwrap_or_default()
+        .ok()
+        .map(|store| f(store.settings()))
 }
 
-
+pub(crate) fn tab_position(app: &AppHandle) -> settings::TabPosition {
+    read_settings(app, |s| s.tab_position).unwrap_or_default()
+}
 
 pub(crate) fn search_engine(app: &AppHandle) -> settings::SearchEngine {
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| store.get().search_engine)
-        .unwrap_or_default()
+    read_settings(app, |s| s.search_engine).unwrap_or_default()
 }
 
 pub(crate) fn adblock_enabled(app: &AppHandle) -> bool {
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| store.get().adblock_enabled)
-        .unwrap_or(true)
+    read_settings(app, |s| s.adblock_enabled).unwrap_or(true)
 }
 
 pub(crate) fn filter_dirs(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
@@ -417,33 +414,7 @@ pub(crate) fn active_tab_is_blank(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn toolbar_collapsed(app: &AppHandle) -> bool {
-    if app.state::<ToolbarCustomizing>().0.load(std::sync::atomic::Ordering::Acquire) {
-        return false;
-    }
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| {
-            let s = store.get();
-            s.tab_position == settings::TabPosition::Top && s.toolbar_layout.is_empty()
-        })
-        .unwrap_or(false)
-}
 
-pub(crate) fn bookmarks_bar_visible(app: &AppHandle) -> bool {
-    let mode = app
-        .state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| store.get().bookmarks_bar_mode)
-        .unwrap_or_default();
-    match mode {
-        settings::BookmarksBarMode::Always => true,
-        settings::BookmarksBarMode::NewTab => active_tab_is_blank(app),
-        settings::BookmarksBarMode::Hidden => false,
-    }
-}
 
 
 
@@ -947,6 +918,7 @@ pub(crate) fn attach_to_all_tabs(
     release_tab_id: Option<u64>,
 ) {
     let ids = existing_tab_ids(app);
+    let adblock_on = adblock_enabled(app);
     for (idx, tab_id) in ids.into_iter().enumerate() {
         let label = tabs::TabStore::webview_label(tab_id);
         let Some(webview) = app.get_webview(&label) else {
@@ -966,7 +938,7 @@ pub(crate) fn attach_to_all_tabs(
         } else {
             None
         };
-        if adblock_enabled(app) {
+        if adblock_on {
             attach_specs(app, &webview, filter_dir, specs, saved, after_done);
             if !is_release_target {
                 if let Ok(current_url) = webview.url() {
@@ -1495,21 +1467,22 @@ pub(crate) fn active_tab_id(app: &AppHandle) -> Option<u64> {
 }
 
 
-pub(crate) fn focus_address(app: &AppHandle) {
+fn focus_ui_and_emit(app: &AppHandle, event: &str) {
     if let Some(ui) = app.get_webview(UI_LABEL) {
         let _ = ui.set_focus();
     }
-    let _ = app.emit_to(UI_LABEL, "focus-address", ());
+    let _ = app.emit_to(UI_LABEL, event, ());
+}
+
+pub(crate) fn focus_address(app: &AppHandle) {
+    focus_ui_and_emit(app, "focus-address");
 }
 
 pub(crate) fn focus_find(app: &AppHandle) {
     if active_tab_is_internal(app) {
         return;
     }
-    if let Some(ui) = app.get_webview(UI_LABEL) {
-        let _ = ui.set_focus();
-    }
-    let _ = app.emit_to(UI_LABEL, "focus-find", ());
+    focus_ui_and_emit(app, "focus-find");
 }
 
 
@@ -1627,9 +1600,7 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
         let app_handle = app.clone();
         match action {
             ShortcutAction::NewTab => {
-                if tab_create(app_handle.clone(), None, None).is_ok() {
-                    focus_address(&app_handle);
-                }
+                let _ = tab_create(app_handle, None, None);
             }
             ShortcutAction::CloseTab => {
                 if let Some(id) = active_tab_id(&app_handle) {

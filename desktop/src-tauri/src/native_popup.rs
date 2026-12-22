@@ -9,7 +9,7 @@ use tauri::{Emitter, Manager};
 #[cfg(target_os = "linux")]
 use crate::settings::Theme;
 #[cfg(target_os = "linux")]
-use crate::{SettingsState, UI_LABEL};
+use crate::UI_LABEL;
 
 pub(crate) const POPOVER_TAIL_OFFSET: i32 = 10;
 pub(crate) const POPOVER_CHROME_X: i32 = 14;
@@ -511,12 +511,7 @@ pub(crate) fn resolve_theme(app: &AppHandle, theme: Option<&str>) -> Theme {
     match theme {
         Some("light") => Theme::Light,
         Some("dark") => Theme::Dark,
-        _ => app
-            .state::<SettingsState>()
-            .0
-            .lock()
-            .map(|store| store.get().theme)
-            .unwrap_or(Theme::Dark),
+        _ => crate::read_settings(app, |s| s.theme).unwrap_or(Theme::Dark),
     }
 }
 
@@ -1396,7 +1391,6 @@ struct ZoomPopupState {
     out_btn: gtk::Button,
     reset_btn: gtk::Button,
     in_btn: gtk::Button,
-    last_rect: (i32, i32, i32),
     lifecycle: PopupLifecycle,
 }
 
@@ -1492,7 +1486,6 @@ pub(crate) fn show_zoom_popup(
                     out_btn,
                     reset_btn,
                     in_btn,
-                    last_rect: (0, 0, 0),
                     lifecycle,
                 });
             }
@@ -1505,10 +1498,7 @@ pub(crate) fn show_zoom_popup(
             state.reset_btn.set_tooltip_text(Some(&labels.reset));
             state.in_btn.set_tooltip_text(Some(&labels.zoom_in));
 
-            let rect_tuple = set_popover_anchor(&state.popover, &ui_view, x, y, width, 120);
-            if state.last_rect != rect_tuple {
-                state.last_rect = rect_tuple;
-            }
+            let _ = set_popover_anchor(&state.popover, &ui_view, x, y, width, 120);
             let was_visible = state.popover.is_visible();
             state.lifecycle.mark_open(popup_gen, !was_visible);
             if !was_visible {

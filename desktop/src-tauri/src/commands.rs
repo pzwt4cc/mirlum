@@ -9,7 +9,7 @@ use crate::layout::{apply_webview_zoom, apply_window_bg, remove_native_webview, 
 use crate::{
     active_tab_id, active_tab_is_internal, apply_filter_lists, apply_smooth_scrolling, attach_to_all_tabs, clamp_zoom,
     content_blocker, create_tab_webview, default_filter_spec, downloads, downloads_dir,
-    emit_filter_status, emit_library_snapshot, emit_tabs_snapshot,
+    emit_filter_status, emit_tabs_snapshot,
     filter_dirs, filter_lists, hide_all_tabs, internal_tab_title, is_blank_url,
     is_initial_nav_released, normalize_internal_url, persist_zoom, resolve_target_url, saved_zoom,
     search_engine, set_tab_loading, settings,
@@ -174,6 +174,20 @@ pub(crate) fn get_filter_lists_info(app: AppHandle) -> Result<Vec<filter_lists::
     Ok(filter_lists::list_cached_info(&lists_dir))
 }
 
+fn apply_cached_or_default_filters(app: &AppHandle, lists_dir: &std::path::Path, filter_dir: &std::path::Path) {
+    let cached = filter_lists::read_cached(lists_dir);
+    if !cached.is_empty() {
+        apply_filter_lists(app, filter_dir, &cached);
+    } else {
+        let defaults = default_filter_spec();
+        if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
+            guard.specs = defaults.clone();
+            guard.pending_manifest.clear();
+        }
+        attach_to_all_tabs(app, filter_dir, &defaults, HashMap::new(), None);
+    }
+}
+
 #[tauri::command]
 pub(crate) fn clear_filter_cache(app: AppHandle) -> Result<(), String> {
     let (lists_dir, filter_dir) = filter_dirs(&app)?;
@@ -182,17 +196,7 @@ pub(crate) fn clear_filter_cache(app: AppHandle) -> Result<(), String> {
     if manifest.exists() {
         let _ = std::fs::remove_file(&manifest);
     }
-    let cached = filter_lists::read_cached(&lists_dir);
-    if !cached.is_empty() {
-        apply_filter_lists(&app, &filter_dir, &cached);
-    } else {
-        let defaults = default_filter_spec();
-        if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-            guard.specs = defaults.clone();
-            guard.pending_manifest.clear();
-        }
-        attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), None);
-    }
+    apply_cached_or_default_filters(&app, &lists_dir, &filter_dir);
     emit_filter_status(&app, false, format!("Cleared cache ({removed} lists)"));
     Ok(())
 }
@@ -221,17 +225,7 @@ pub(crate) fn save_custom_filters(app: AppHandle, content: String) -> Result<(),
     }
     emit_filter_status(&app, true, "Applying custom rules...");
     std::thread::spawn(move || {
-        let cached = filter_lists::read_cached(&lists_dir);
-        if !cached.is_empty() {
-            apply_filter_lists(&app, &filter_dir, &cached);
-        } else {
-            let defaults = default_filter_spec();
-            if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-                guard.specs = defaults.clone();
-                guard.pending_manifest.clear();
-            }
-            attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), None);
-        }
+        apply_cached_or_default_filters(&app, &lists_dir, &filter_dir);
         emit_filter_status(&app, false, "Custom rules saved and applied");
         app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
     });
@@ -374,7 +368,7 @@ pub(crate) fn download_reveal(app: AppHandle, id: u64) -> Result<(), String> {
         .parent()
         .filter(|p| p.exists())
         .map(std::path::PathBuf::from)
-        .unwrap_or(downloads_dir(&app)?);
+        .map_or_else(|| downloads_dir(&app), Ok)?;
     let _ = std::fs::create_dir_all(&dir);
     open_path_with_os(&dir)
 }
@@ -418,38 +412,41 @@ pub(crate) fn get_suggestions(app: AppHandle, query: String) -> Result<Vec<stora
         .map_err(|e| e.to_string())
 }
 
+fn mutate_library(
+    app: &AppHandle,
+    f: impl FnOnce(&mut storage::LibraryStore) -> Result<(), String>,
+) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map_err(|e| e.to_string())
+        .and_then(|mut store| {
+            f(&mut store)?;
+            Ok(store.snapshot())
+        })?;
+    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
+    Ok(snapshot)
+}
+
 #[tauri::command]
 pub(crate) fn bookmark_toggle(
     app: AppHandle,
     url: String,
     title: String,
 ) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.toggle_bookmark(&url, &title);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
+    mutate_library(&app, |store| {
+        store.toggle_bookmark(&url, &title);
+        Ok(())
+    })
 }
 
 #[tauri::command]
 pub(crate) fn bookmark_remove(app: AppHandle, url: String) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.remove_bookmark(&url);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
+    mutate_library(&app, |store| {
+        store.remove_bookmark(&url);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -458,17 +455,10 @@ pub(crate) fn bookmark_rename(
     url: String,
     title: String,
 ) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.rename_bookmark(&url, &title);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
+    mutate_library(&app, |store| {
+        store.rename_bookmark(&url, &title);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -486,17 +476,10 @@ pub(crate) fn history_list(
 
 #[tauri::command]
 pub(crate) fn history_delete(app: AppHandle, url: String) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.delete_history(&url);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
+    mutate_library(&app, |store| {
+        store.delete_history(&url);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -510,37 +493,19 @@ pub(crate) fn bookmark_list(app: AppHandle) -> Result<Vec<storage::BookmarkEntry
 
 #[tauri::command]
 pub(crate) fn history_clear(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.clear_history();
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
+    mutate_library(&app, |store| {
+        store.clear_history();
+        Ok(())
+    })
 }
 
 #[tauri::command]
 pub(crate) fn history_clear_today(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let since = now.saturating_sub(24 * 60 * 60);
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.clear_history_since(since);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
+    let since = storage::now_secs().saturating_sub(24 * 60 * 60);
+    mutate_library(&app, |store| {
+        store.clear_history_since(since);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -658,9 +623,7 @@ pub(crate) fn toggle_devtools(app: AppHandle) -> Result<(), String> {
     let target = if active_tab_is_internal(&app) {
         app.get_webview(UI_LABEL)
     } else {
-        active_tab_id(&app)
-            .and_then(|id| app.get_webview(&tabs::TabStore::webview_label(id)))
-            .or_else(|| app.get_webview(UI_LABEL))
+        active_tab_webview(&app).or_else(|| app.get_webview(UI_LABEL))
     };
     let Some(webview) = target else {
         return Ok(());
@@ -730,73 +693,64 @@ pub(crate) fn find_in_page(app: AppHandle, query: String) -> Result<(), String> 
     Ok(())
 }
 
-#[tauri::command]
-pub(crate) fn find_next(app: AppHandle) -> Result<(), String> {
-    let Some(content) = active_tab_webview(&app) else {
+#[cfg(target_os = "linux")]
+fn with_active_find_controller(
+    app: &AppHandle,
+    f: impl FnOnce(&webkit2gtk::FindController) + Send + 'static,
+) -> Result<(), String> {
+    let Some(content) = active_tab_webview(app) else {
         return Ok(());
     };
+    content
+        .with_webview(move |platform| {
+            use webkit2gtk::WebViewExt;
+            if let Some(controller) = platform.inner().find_controller() {
+                f(&controller);
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn find_next(app: AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::{FindControllerExt, WebViewExt};
-                if let Some(controller) = platform.inner().find_controller() {
-                    controller.search_next();
-                }
-            })
-            .map_err(|e| e.to_string())?;
+        use webkit2gtk::FindControllerExt;
+        return with_active_find_controller(&app, |c| c.search_next());
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = content;
+        let _ = app;
+        Ok(())
     }
-    Ok(())
 }
 
 #[tauri::command]
 pub(crate) fn find_previous(app: AppHandle) -> Result<(), String> {
-    let Some(content) = active_tab_webview(&app) else {
-        return Ok(());
-    };
     #[cfg(target_os = "linux")]
     {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::{FindControllerExt, WebViewExt};
-                if let Some(controller) = platform.inner().find_controller() {
-                    controller.search_previous();
-                }
-            })
-            .map_err(|e| e.to_string())?;
+        use webkit2gtk::FindControllerExt;
+        return with_active_find_controller(&app, |c| c.search_previous());
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = content;
+        let _ = app;
+        Ok(())
     }
-    Ok(())
 }
 
 #[tauri::command]
 pub(crate) fn find_finish(app: AppHandle) -> Result<(), String> {
-    let Some(content) = active_tab_webview(&app) else {
-        return Ok(());
-    };
     #[cfg(target_os = "linux")]
     {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::{FindControllerExt, WebViewExt};
-                if let Some(controller) = platform.inner().find_controller() {
-                    controller.search_finish();
-                }
-            })
-            .map_err(|e| e.to_string())?;
+        use webkit2gtk::FindControllerExt;
+        return with_active_find_controller(&app, |c| c.search_finish());
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = content;
+        let _ = app;
+        Ok(())
     }
-    Ok(())
 }
 
 #[tauri::command]
@@ -1128,17 +1082,7 @@ pub(crate) fn shortcut_add(
     title: String,
     url: String,
 ) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.add_shortcut(&title, &url)?;
-            Ok::<_, String>(store.snapshot())
-        })
-        .map_err(|e| e.to_string())??;
-    emit_library_snapshot(&app);
-    Ok(snapshot)
+    mutate_library(&app, |store| store.add_shortcut(&title, &url).map(|_| ()))
 }
 
 #[tauri::command]
@@ -1148,32 +1092,15 @@ pub(crate) fn shortcut_update(
     title: String,
     url: String,
 ) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.update_shortcut(id, &title, &url)?;
-            Ok::<_, String>(store.snapshot())
-        })
-        .map_err(|e| e.to_string())??;
-    emit_library_snapshot(&app);
-    Ok(snapshot)
+    mutate_library(&app, |store| store.update_shortcut(id, &title, &url).map(|_| ()))
 }
 
 #[tauri::command]
 pub(crate) fn shortcut_remove(app: AppHandle, id: u64) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.remove_shortcut(id);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    emit_library_snapshot(&app);
-    Ok(snapshot)
+    mutate_library(&app, |store| {
+        store.remove_shortcut(id);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -1236,10 +1163,11 @@ fn destroy_tab_webview(app: &AppHandle, id: u64, had_webview: bool) {
         guard.gate.clear_if_tab(id);
     }
     let label = tabs::TabStore::webview_label(id);
-    if had_webview || app.get_webview(&label).is_some() {
+    let webview = app.get_webview(&label);
+    if had_webview || webview.is_some() {
         content_blocker::remove_webview(&label);
         remove_native_webview(&label);
-        if let Some(webview) = app.get_webview(&label) {
+        if let Some(webview) = webview {
             let _ = webview.close();
         }
     }
@@ -1339,7 +1267,6 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
             }
         }
         if let Some(window) = app.get_window(WINDOW_LABEL) {
-            hide_all_tabs(&app, &window);
             sync_layout(&app, &window);
         }
         emit_tabs_snapshot(&app);
@@ -1415,14 +1342,12 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
             }
         }
     }
-    if was_internal {
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            sync_layout(&app, &window);
-        }
-    }
     let window = app
         .get_window(WINDOW_LABEL)
         .ok_or_else(|| "window not found".to_string())?;
+    if was_internal {
+        sync_layout(&app, &window);
+    }
     create_tab_webview(&app, &window, tab_id, target)
 }
 

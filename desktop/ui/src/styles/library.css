@@ -1,0 +1,187 @@
+.library-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    background: var(--bg-canvas);
+}
+
+.library-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 24px 28px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+}
+
+.library-header .settings-title {
+    padding: 0;
+}
+
+.library-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.library-tab {
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.library-tab:active {
+    transform: scale(0.93);
+    transition-duration: 100ms;
+}
+
+.library-tab:hover {
+    background: var(--bg-surface-hover);
+    color: var(--text-secondary);
+}
+
+.library-tab.active {
+    background: var(--bg-active);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+}
+
+.library-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.library-search {
+    height: 32px;
+    width: 244px;
+    padding: 0 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xs);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+    outline: none;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.library-search::placeholder {
+    color: var(--text-muted);
+}
+
+.library-search:focus {
+    background: var(--bg-elevated);
+    border-color: var(--border-focus);
+}
+
+.text-btn {
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xs);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.text-btn:hover:not(:disabled) {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.text-btn:active:not(:disabled) {
+    background: var(--bg-active);
+    transform: scale(0.93);
+    transition-duration: 100ms;
+}
+
+.text-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.primary-btn {
+    background: var(--bg-active);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.library-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 100%;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 14px 28px 28px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.library-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.library-row:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-subtle);
+}
+
+.row-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.row-action-btn {
+    width: 24px;
+    height: 24px;
+}
+
+.row-action-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.library-empty {
+    margin: 0;
+    padding: 28px 14px;
+    color: var(--text-muted);
+    font-size: 14px;
+    text-align: center;
+}
+
+.library-panel .text-btn,
+.settings-panel .text-btn {
+    height: 32px;
+    padding: 0 14px;
+    font-size: 13.5px;
+}

@@ -24,16 +24,19 @@
   onMount(() => {
     syncMaximized();
 
+    let disposed = false;
     let unlisten = null;
     listen("window-maximized", ({ payload }) => {
       maximized = Boolean(payload);
     })
       .then((fn) => {
-        unlisten = fn;
+        if (disposed) fn();
+        else unlisten = fn;
       })
       .catch(() => {});
 
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
     };
   });

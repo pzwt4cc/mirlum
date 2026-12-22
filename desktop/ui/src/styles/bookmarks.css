@@ -1,0 +1,161 @@
+.bookmarks-bar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    margin: 0;
+    box-sizing: border-box;
+    background: var(--bg-chrome);
+    border-bottom: 1px solid var(--border-subtle);
+    flex: 0 0 auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+.bookmarks-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.bookmark-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    min-width: 0;
+    height: 24px;
+    max-width: 168px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1.35;
+    cursor: pointer;
+    flex: 0 0 auto;
+    transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.bookmark-chip:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+}
+
+.bookmark-chip:active {
+    transform: scale(0.96);
+    transition-duration: 100ms;
+}
+
+.bookmark-chip:focus-visible {
+    outline: none;
+    border-color: var(--border-focus);
+}
+
+.bookmark-chip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    color: var(--text-muted);
+}
+
+.bookmark-chip-icon svg {
+    width: 13px;
+    height: 13px;
+}
+
+.bookmark-favicon {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    object-fit: contain;
+    display: block;
+}
+
+.bookmark-chip-icon .tab-monogram {
+    width: 14px;
+    height: 14px;
+    font-size: 9px;
+}
+
+.bookmark-chip-title {
+    min-width: 0;
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bookmark-chip.renaming {
+    max-width: 220px;
+    padding: 0 4px 0 6px;
+    background: var(--bg-surface);
+    border-color: var(--border-focus);
+    cursor: text;
+}
+
+.bookmark-chip.renaming:active {
+    transform: none;
+}
+
+.bookmark-rename-wrap {
+    display: inline-grid;
+    align-items: center;
+    min-width: 48px;
+    max-width: 186px;
+}
+
+.bookmark-rename-sizer {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    white-space: pre;
+    padding: 0 4px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: hidden;
+    max-width: 186px;
+}
+
+.bookmark-rename-input {
+    grid-area: 1 / 1;
+    width: 100%;
+    min-width: 0;
+    height: 20px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1.35;
+    outline: none;
+}
+
+.bookmarks-bar-empty {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.bookmarks-bar-empty svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0.75;
+}

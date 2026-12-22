@@ -788,10 +788,13 @@
     {tabs}
     {library}
     suggestionsEnabled={settings.newtab_suggestions_enabled}
+    shortcutsMode={settings.new_tab_shortcuts_mode}
+    shortcutsLimit={settings.new_tab_shortcuts_limit}
     {lang}
     bind:this={newTabRef}
     onOpenUrl={openUrl}
     onLibraryUpdate={applyLibraryState}
+    onUpdateSetting={updateSetting}
   />
 
   <section id="library-panel" class="library-panel" aria-label={t("historyAndBookmarks", lang)} hidden={!isLibrary} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>

@@ -956,6 +956,26 @@ pub(crate) fn shortcut_add(
 }
 
 #[tauri::command]
+pub(crate) fn shortcut_update(
+    app: AppHandle,
+    id: u64,
+    title: String,
+    url: String,
+) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.update_shortcut(id, &title, &url)?;
+            Ok::<_, String>(store.snapshot())
+        })
+        .map_err(|e| e.to_string())??;
+    emit_library_snapshot(&app);
+    Ok(snapshot)
+}
+
+#[tauri::command]
 pub(crate) fn shortcut_remove(app: AppHandle, id: u64) -> Result<storage::LibrarySnapshot, String> {
     let snapshot = app
         .state::<LibraryState>()

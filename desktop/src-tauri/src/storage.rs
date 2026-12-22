@@ -5,6 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::persist;
+use crate::settings::{clamp_new_tab_shortcuts_limit, NewTabShortcutsMode};
 
 const MAX_HISTORY: usize = 2000;
 const HISTORY_FILE: &str = "history.json";
@@ -51,6 +52,14 @@ pub struct Suggestion {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct NewTabTile {
+    pub id: Option<u64>,
+    pub title: String,
+    pub url: String,
+    pub is_custom: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LibrarySnapshot {
     pub history: Vec<HistoryEntry>,
     pub bookmarks: Vec<BookmarkEntry>,
@@ -81,6 +90,125 @@ fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn normalize_shortcut_url(url: &str) -> Result<String, String> {
+    let raw = url.trim();
+    if raw.is_empty() {
+        return Err("URL is required".to_string());
+    }
+    let normalized = if raw.contains("://") {
+        raw.to_string()
+    } else if let Some((prefix, rest)) = raw.split_once(':') {
+        let has_scheme = !prefix.is_empty()
+            && prefix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
+            && !prefix.contains('/')
+            && !rest.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if has_scheme {
+            return Err("Only http:// and https:// URLs are supported".to_string());
+        }
+        format!("https://{raw}")
+    } else {
+        format!("https://{raw}")
+    };
+    if !is_http_url(&normalized) {
+        return Err("Only http:// and https:// URLs are supported".to_string());
+    }
+    Ok(normalized)
+}
+
+fn shortcut_title(title: &str, normalized_url: &str) -> String {
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        normalized_url
+            .split("://")
+            .nth(1)
+            .unwrap_or(normalized_url)
+            .split('/')
+            .next()
+            .unwrap_or(normalized_url)
+            .to_string()
+    } else {
+        clean_title.chars().take(40).collect()
+    }
+}
+
+pub fn normalize_tile_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let (scheme_host, rest) = if let Some((scheme, after_scheme)) = trimmed.split_once("://") {
+        let lower_scheme = scheme.to_ascii_lowercase();
+        let end = after_scheme
+            .find(['/', '?', '#'])
+            .unwrap_or(after_scheme.len());
+        let host = after_scheme[..end].to_ascii_lowercase();
+        (format!("{lower_scheme}://{host}"), &after_scheme[end..])
+    } else {
+        (String::new(), trimmed)
+    };
+    let (path, suffix) = match rest.find(['?', '#']) {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let clean_path = path.trim_end_matches('/');
+    format!("{scheme_host}{clean_path}{suffix}")
+}
+
+pub fn build_new_tab_tiles(
+    shortcuts: &[ShortcutEntry],
+    history: &[HistoryEntry],
+    mode: NewTabShortcutsMode,
+    limit: u32,
+) -> Vec<NewTabTile> {
+    let cap = clamp_new_tab_shortcuts_limit(limit) as usize;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(cap);
+
+    if matches!(mode, NewTabShortcutsMode::Custom | NewTabShortcutsMode::Mixed) {
+        for s in shortcuts {
+            if out.len() >= cap {
+                break;
+            }
+            let key = normalize_tile_url(&s.url);
+            if !key.is_empty() && seen.insert(key) {
+                out.push(NewTabTile {
+                    id: Some(s.id),
+                    title: s.title.clone(),
+                    url: s.url.clone(),
+                    is_custom: true,
+                });
+            }
+        }
+    }
+
+    if matches!(mode, NewTabShortcutsMode::Recent | NewTabShortcutsMode::Mixed) && out.len() < cap {
+        let mut sorted: Vec<&HistoryEntry> = history.iter().collect();
+        sorted.sort_by(|a, b| {
+            b.visit_count
+                .cmp(&a.visit_count)
+                .then_with(|| b.visited_at.cmp(&a.visited_at))
+        });
+        for h in sorted {
+            if out.len() >= cap {
+                break;
+            }
+            let key = normalize_tile_url(&h.url);
+            if !key.is_empty() && seen.insert(key) {
+                out.push(NewTabTile {
+                    id: None,
+                    title: h.title.clone(),
+                    url: h.url.clone(),
+                    is_custom: false,
+                });
+            }
+        }
+    }
+
+    out
 }
 
 impl LibraryStore {
@@ -153,51 +281,39 @@ impl LibraryStore {
     }
 
     pub fn add_shortcut(&mut self, title: &str, url: &str) -> Result<bool, String> {
-        let raw = url.trim();
-        if raw.is_empty() {
-            return Err("URL is required".to_string());
-        }
-        let normalized = if raw.contains("://") {
-            raw.to_string()
-        } else if let Some((prefix, rest)) = raw.split_once(':') {
-            let has_scheme = !prefix.is_empty()
-                && prefix
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
-                && !prefix.contains('/')
-                && !rest.chars().next().is_some_and(|c| c.is_ascii_digit());
-            if has_scheme {
-                return Err("Only http:// and https:// URLs are supported".to_string());
-            }
-            format!("https://{raw}")
-        } else {
-            format!("https://{raw}")
-        };
-        if !is_http_url(&normalized) {
-            return Err("Only http:// and https:// URLs are supported".to_string());
-        }
-        if self.shortcuts.iter().any(|s| s.url == normalized) {
+        let normalized = normalize_shortcut_url(url)?;
+        let key = normalize_tile_url(&normalized);
+        if self.shortcuts.iter().any(|s| normalize_tile_url(&s.url) == key) {
             return Ok(false);
         }
-        let clean_title = title.trim();
-        let final_title = if clean_title.is_empty() {
-            normalized
-                .split("://")
-                .nth(1)
-                .unwrap_or(&normalized)
-                .split('/')
-                .next()
-                .unwrap_or(&normalized)
-                .to_string()
-        } else {
-            clean_title.chars().take(40).collect()
-        };
+        let final_title = shortcut_title(title, &normalized);
         let next_id = self.shortcuts.iter().map(|s| s.id).max().unwrap_or(0) + 1;
         self.shortcuts.push(ShortcutEntry {
             id: next_id,
             title: final_title,
             url: normalized,
         });
+        self.save_shortcuts();
+        Ok(true)
+    }
+
+    pub fn update_shortcut(&mut self, id: u64, title: &str, url: &str) -> Result<bool, String> {
+        let Some(idx) = self.shortcuts.iter().position(|s| s.id == id) else {
+            return Ok(false);
+        };
+        let normalized = normalize_shortcut_url(url)?;
+        let key = normalize_tile_url(&normalized);
+        if self
+            .shortcuts
+            .iter()
+            .enumerate()
+            .any(|(i, s)| i != idx && normalize_tile_url(&s.url) == key)
+        {
+            return Ok(false);
+        }
+        let final_title = shortcut_title(title, &normalized);
+        self.shortcuts[idx].title = final_title;
+        self.shortcuts[idx].url = normalized;
         self.save_shortcuts();
         Ok(true)
     }
@@ -447,7 +563,15 @@ mod tests {
         assert!(reloaded.add_shortcut("Bad", "javascript:alert(1)").is_err());
         let saved_id = reloaded.snapshot().shortcuts[0].id;
         assert_eq!(reloaded.snapshot().shortcuts[0].url, "https://docs.rs");
-        assert_eq!(LibraryStore::load(dir.clone()).snapshot().shortcuts.len(), 1);
+        assert!(reloaded.update_shortcut(saved_id, "Rust Docs", "https://docs.rs/").unwrap());
+        assert!(reloaded.update_shortcut(saved_id, "Bad", "javascript:alert(1)").is_err());
+        assert_eq!(reloaded.snapshot().shortcuts[0].title, "Rust Docs");
+        assert_eq!(reloaded.snapshot().shortcuts[0].url, "https://docs.rs/");
+        assert!(reloaded.add_shortcut("Example", "https://example.com").unwrap());
+        assert!(!reloaded.update_shortcut(saved_id, "Dup", "https://EXAMPLE.COM/").unwrap());
+        assert_eq!(LibraryStore::load(dir.clone()).snapshot().shortcuts.len(), 2);
+        let other_id = reloaded.snapshot().shortcuts[1].id;
+        assert!(reloaded.remove_shortcut(other_id));
         assert!(reloaded.remove_shortcut(saved_id));
         assert!(reloaded.snapshot().shortcuts.is_empty());
 
@@ -490,5 +614,50 @@ mod tests {
         assert_eq!(store.clear_history_since(150), 2);
         assert_eq!(store.list_history("", 10).len(), 1);
         assert_eq!(store.list_history("", 10)[0].url, "https://freq-old.example/");
+    }
+
+    #[test]
+    fn builds_new_tab_tiles_for_all_modes_and_deduplicates() {
+        use super::{build_new_tab_tiles, normalize_tile_url, HistoryEntry, ShortcutEntry};
+        use crate::settings::NewTabShortcutsMode;
+
+        assert_eq!(normalize_tile_url("HTTPS://Example.COM/"), "https://example.com");
+        assert_eq!(normalize_tile_url("https://example.com/a/?x=1"), "https://example.com/a?x=1");
+
+        let shortcuts = vec![
+            ShortcutEntry { id: 1, title: "Docs".to_string(), url: "https://docs.rs/".to_string() },
+            ShortcutEntry { id: 2, title: "Rust".to_string(), url: "https://rust-lang.org".to_string() },
+        ];
+        let history = vec![
+            HistoryEntry { url: "https://DOCS.RS".to_string(), title: "Docs Dup".to_string(), visited_at: 300, visit_count: 10 },
+            HistoryEntry { url: "https://a.example/".to_string(), title: "A".to_string(), visited_at: 100, visit_count: 5 },
+            HistoryEntry { url: "https://b.example/".to_string(), title: "B".to_string(), visited_at: 200, visit_count: 5 },
+            HistoryEntry { url: "https://c.example/".to_string(), title: "C".to_string(), visited_at: 250, visit_count: 2 },
+            HistoryEntry { url: "https://d.example/".to_string(), title: "D".to_string(), visited_at: 260, visit_count: 1 },
+        ];
+
+        let custom = build_new_tab_tiles(&shortcuts, &history, NewTabShortcutsMode::Custom, 8);
+        assert_eq!(custom.len(), 2);
+        assert!(custom.iter().all(|t| t.is_custom));
+        assert_eq!(custom[0].id, Some(1));
+        assert_eq!(custom[1].id, Some(2));
+
+        let recent = build_new_tab_tiles(&shortcuts, &history, NewTabShortcutsMode::Recent, 4);
+        assert_eq!(recent.len(), 4);
+        assert!(recent.iter().all(|t| !t.is_custom));
+        assert_eq!(recent[0].url, "https://DOCS.RS");
+        assert_eq!(recent[1].url, "https://b.example/");
+        assert_eq!(recent[2].url, "https://a.example/");
+        assert_eq!(recent[3].url, "https://c.example/");
+
+        let mixed = build_new_tab_tiles(&shortcuts, &history, NewTabShortcutsMode::Mixed, 4);
+        assert_eq!(mixed.len(), 4);
+        assert!(mixed[0].is_custom && mixed[0].url == "https://docs.rs/");
+        assert!(mixed[1].is_custom && mixed[1].url == "https://rust-lang.org");
+        assert!(!mixed[2].is_custom && mixed[2].url == "https://b.example/");
+        assert!(!mixed[3].is_custom && mixed[3].url == "https://a.example/");
+
+        let clamped = build_new_tab_tiles(&shortcuts, &history, NewTabShortcutsMode::Recent, 1);
+        assert_eq!(clamped.len(), 4);
     }
 }

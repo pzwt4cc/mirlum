@@ -1765,6 +1765,7 @@ pub fn run() {
             commands::folder_delete,
             commands::tab_move_to_folder,
             commands::shortcut_add,
+            commands::shortcut_update,
             commands::shortcut_remove,
             commands::tab_toggle_pin,
             commands::tab_duplicate,

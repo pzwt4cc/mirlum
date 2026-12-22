@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 const SETTINGS_FILE: &str = "settings.json";
 
 const MAX_LAYOUT_SPACERS: usize = 8;
+pub const DEFAULT_NEW_TAB_SHORTCUTS_LIMIT: u32 = 8;
+pub const MIN_NEW_TAB_SHORTCUTS_LIMIT: u32 = 4;
+pub const MAX_NEW_TAB_SHORTCUTS_LIMIT: u32 = 12;
 
 pub const DEFAULT_TAB_BAR_LAYOUT: &[&str] = &["tabs", "new-tab"];
 
@@ -288,6 +291,15 @@ pub enum HistoryOpenMode {
     Popup,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NewTabShortcutsMode {
+    Custom,
+    Recent,
+    #[default]
+    Mixed,
+}
+
 fn deserialize_language<'de, D>(deserializer: D) -> Result<Language, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -343,6 +355,46 @@ where
     })
 }
 
+fn deserialize_new_tab_shortcuts_mode<'de, D>(
+    deserializer: D,
+) -> Result<NewTabShortcutsMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("custom") => NewTabShortcutsMode::Custom,
+        Some("recent") => NewTabShortcutsMode::Recent,
+        _ => NewTabShortcutsMode::Mixed,
+    })
+}
+
+fn default_new_tab_shortcuts_limit() -> u32 {
+    DEFAULT_NEW_TAB_SHORTCUTS_LIMIT
+}
+
+pub fn clamp_new_tab_shortcuts_limit(limit: u32) -> u32 {
+    limit.clamp(MIN_NEW_TAB_SHORTCUTS_LIMIT, MAX_NEW_TAB_SHORTCUTS_LIMIT)
+}
+
+fn deserialize_new_tab_shortcuts_limit<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let Some(num) = value.as_u64() else {
+        return Ok(DEFAULT_NEW_TAB_SHORTCUTS_LIMIT);
+    };
+    let clamped = num
+        .max(u64::from(MIN_NEW_TAB_SHORTCUTS_LIMIT))
+        .min(u64::from(MAX_NEW_TAB_SHORTCUTS_LIMIT));
+    Ok(clamped as u32)
+}
+
 impl SearchEngine {
     pub fn search_url(self) -> &'static str {
         match self {
@@ -394,6 +446,13 @@ pub struct AppSettings {
     pub downloads_button_mode: DownloadsButtonMode,
     #[serde(default, deserialize_with = "deserialize_history_open_mode")]
     pub history_open_mode: HistoryOpenMode,
+    #[serde(default, deserialize_with = "deserialize_new_tab_shortcuts_mode")]
+    pub new_tab_shortcuts_mode: NewTabShortcutsMode,
+    #[serde(
+        default = "default_new_tab_shortcuts_limit",
+        deserialize_with = "deserialize_new_tab_shortcuts_limit"
+    )]
+    pub new_tab_shortcuts_limit: u32,
 }
 
 impl Default for AppSettings {
@@ -413,6 +472,8 @@ impl Default for AppSettings {
             toolbar_layout: default_toolbar_layout(),
             downloads_button_mode: DownloadsButtonMode::Always,
             history_open_mode: HistoryOpenMode::Tab,
+            new_tab_shortcuts_mode: NewTabShortcutsMode::Mixed,
+            new_tab_shortcuts_limit: DEFAULT_NEW_TAB_SHORTCUTS_LIMIT,
         }
     }
 }
@@ -437,6 +498,8 @@ pub struct SettingsPatch {
     pub toolbar_layout: Option<Vec<String>>,
     pub downloads_button_mode: Option<DownloadsButtonMode>,
     pub history_open_mode: Option<HistoryOpenMode>,
+    pub new_tab_shortcuts_mode: Option<NewTabShortcutsMode>,
+    pub new_tab_shortcuts_limit: Option<u32>,
 }
 
 fn deserialize_opt_layout<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -581,6 +644,12 @@ impl SettingsStore {
         if let Some(mode) = patch.history_open_mode {
             self.settings.history_open_mode = mode;
         }
+        if let Some(mode) = patch.new_tab_shortcuts_mode {
+            self.settings.new_tab_shortcuts_mode = mode;
+        }
+        if let Some(limit) = patch.new_tab_shortcuts_limit {
+            self.settings.new_tab_shortcuts_limit = clamp_new_tab_shortcuts_limit(limit);
+        }
         self.save();
         self.settings.clone()
     }
@@ -591,8 +660,8 @@ mod tests {
     use super::{
         default_tab_bar_layout, default_tab_bar_right_layout, default_toolbar_layout,
         reconcile_chrome_layouts, AddressSuggestionsMode, AppSettings, DownloadsButtonMode,
-        HistoryOpenMode, Language, LayoutPriority, SearchEngine, SettingsPatch, SettingsStore,
-        TabPosition, Theme,
+        HistoryOpenMode, Language, LayoutPriority, NewTabShortcutsMode, SearchEngine,
+        SettingsPatch, SettingsStore, TabPosition, Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -640,6 +709,8 @@ mod tests {
             ]),
             downloads_button_mode: Some(DownloadsButtonMode::Auto),
             history_open_mode: Some(HistoryOpenMode::Popup),
+            new_tab_shortcuts_mode: Some(NewTabShortcutsMode::Custom),
+            new_tab_shortcuts_limit: Some(12),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -658,6 +729,8 @@ mod tests {
         assert_eq!(got.toolbar_layout, vec!["urlbar", "spacer", "settings"]);
         assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Auto);
         assert_eq!(got.history_open_mode, HistoryOpenMode::Popup);
+        assert_eq!(got.new_tab_shortcuts_mode, NewTabShortcutsMode::Custom);
+        assert_eq!(got.new_tab_shortcuts_limit, 12);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -689,6 +762,8 @@ mod tests {
         assert_eq!(loaded.toolbar_layout, default_toolbar_layout());
         assert_eq!(loaded.downloads_button_mode, DownloadsButtonMode::Always);
         assert_eq!(loaded.history_open_mode, HistoryOpenMode::Tab);
+        assert_eq!(loaded.new_tab_shortcuts_mode, NewTabShortcutsMode::Mixed);
+        assert_eq!(loaded.new_tab_shortcuts_limit, 8);
 
         let legacy_newtab = r#"{
             "toolbar_layout": ["back", "urlbar", "new-tab"]
@@ -867,6 +942,48 @@ mod tests {
         let got = SettingsStore::load(dir.clone()).get();
         assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Always);
         assert_eq!(got.history_open_mode, HistoryOpenMode::Tab);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_new_tab_shortcuts_mode_and_limit() {
+        let dir = temp_dir("settings-newtab");
+
+        let valid = r#"{"new_tab_shortcuts_mode": " Recent ", "new_tab_shortcuts_limit": 6}"#;
+        fs::write(dir.join("settings.json"), valid).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.new_tab_shortcuts_mode, NewTabShortcutsMode::Recent);
+        assert_eq!(got.new_tab_shortcuts_limit, 6);
+
+        let unknown = r#"{"new_tab_shortcuts_mode": "bookmarks", "new_tab_shortcuts_limit": 99}"#;
+        fs::write(dir.join("settings.json"), unknown).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.new_tab_shortcuts_mode, NewTabShortcutsMode::Mixed);
+        assert_eq!(got.new_tab_shortcuts_limit, 12);
+
+        let low = r#"{"new_tab_shortcuts_limit": 0}"#;
+        fs::write(dir.join("settings.json"), low).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.new_tab_shortcuts_limit, 4);
+
+        let wrong_type = r#"{"new_tab_shortcuts_mode": 42, "new_tab_shortcuts_limit": "many"}"#;
+        fs::write(dir.join("settings.json"), wrong_type).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.new_tab_shortcuts_mode, NewTabShortcutsMode::Mixed);
+        assert_eq!(got.new_tab_shortcuts_limit, 8);
+
+        let mut store = SettingsStore::load(dir.clone());
+        let clamped_low = store.update(SettingsPatch {
+            new_tab_shortcuts_limit: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(clamped_low.new_tab_shortcuts_limit, 4);
+        let clamped_high = store.update(SettingsPatch {
+            new_tab_shortcuts_limit: Some(25),
+            ..Default::default()
+        });
+        assert_eq!(clamped_high.new_tab_shortcuts_limit, 12);
 
         let _ = fs::remove_dir_all(&dir);
     }

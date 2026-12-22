@@ -1,11 +1,19 @@
 <script>
-  import {tick, untrack} from "svelte";
+  import { tick, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
   import { openContextMenu } from "../lib/contextMenu.svelte.ts";
-  import { MAX_NEWTAB_TILES, entryTitle, monogramChar } from "../lib/utils.js";
+  import {
+    NEWTAB_SHORTCUTS_PRESETS,
+    buildNewTabTiles,
+    clampNewTabShortcutsLimit,
+    entryTitle,
+    monogramChar,
+    normalizeNewTabShortcutsMode,
+    normalizeTileUrl,
+  } from "../lib/utils.js";
 
   let {
     visible = false,
@@ -13,9 +21,12 @@
     tabs = [],
     library = { history: [], bookmarks: [], shortcuts: [] },
     suggestionsEnabled = true,
+    shortcutsMode = "mixed",
+    shortcutsLimit = 8,
     lang = "en",
     onOpenUrl = () => {},
     onLibraryUpdate = () => {},
+    onUpdateSetting = () => {},
   } = $props();
 
   let searchValue = $state("");
@@ -23,46 +34,36 @@
   let suggestRef = $state(null);
   let suggestOpen = $state(false);
   let showForm = $state(false);
+  let editingShortcutId = $state(null);
   let shortcutTitle = $state("");
   let shortcutUrl = $state("");
   let shortcutTitleEl = $state(null);
+  let showCustomize = $state(false);
+  let customizeWrapEl = $state(null);
 
-  let tiles = $derived.by(() => {
-    const out = [];
-    const seen = new Set();
-    for (const s of Array.isArray(library.shortcuts) ? library.shortcuts : []) {
-      if (out.length >= MAX_NEWTAB_TILES) break;
-      if (!seen.has(s.url)) {
-        seen.add(s.url);
-        out.push({ entry: s, removable: true });
-      }
-    }
-    for (const b of Array.isArray(library.bookmarks) ? library.bookmarks : []) {
-      if (out.length >= MAX_NEWTAB_TILES) break;
-      if (!seen.has(b.url)) {
-        seen.add(b.url);
-        out.push({ entry: b, removable: false });
-      }
-    }
-    const sorted = [...(Array.isArray(library.history) ? library.history : [])].sort(
-      (a, b) => (b.visit_count || 1) - (a.visit_count || 1)
-    );
-    for (const h of sorted) {
-      if (out.length >= MAX_NEWTAB_TILES) break;
-      if (!seen.has(h.url)) {
-        seen.add(h.url);
-        out.push({ entry: h, removable: false });
-      }
-    }
-    return out;
-  });
+  let effectiveMode = $derived(normalizeNewTabShortcutsMode(shortcutsMode));
+  let effectiveLimit = $derived(clampNewTabShortcutsLimit(shortcutsLimit));
+  let showAddTile = $derived(effectiveMode !== "recent");
+  let tiles = $derived(
+    buildNewTabTiles(library.shortcuts, library.history, effectiveMode, effectiveLimit)
+  );
 
   $effect(() => {
     if (!visible) {
       showForm = false;
+      showCustomize = false;
+      editingShortcutId = null;
       shortcutTitle = "";
       shortcutUrl = "";
       untrack(() => suggestRef?.hide());
+    }
+  });
+
+  $effect(() => {
+    if (effectiveMode === "recent" && showForm && editingShortcutId === null) {
+      showForm = false;
+      shortcutTitle = "";
+      shortcutUrl = "";
     }
   });
 
@@ -75,10 +76,12 @@
   }
 
   export function handleEscape() {
+    if (showCustomize) {
+      showCustomize = false;
+      return true;
+    }
     if (showForm) {
-      showForm = false;
-      shortcutTitle = "";
-      shortcutUrl = "";
+      hideShortcutForm();
       return true;
     }
     if (suggestRef?.isOpen()) {
@@ -92,6 +95,9 @@
     if (suggestRef?.isOpen() && searchWrapEl && !searchWrapEl.contains(target)) {
       suggestRef.hide();
     }
+    if (showCustomize && customizeWrapEl && !customizeWrapEl.contains(target)) {
+      showCustomize = false;
+    }
   }
 
   function handlePick(item, inNewTab) {
@@ -103,7 +109,17 @@
     onOpenUrl(item.url, inNewTab);
   }
 
-  async function openShortcutForm() {
+  async function openShortcutForm(shortcut = null) {
+    showCustomize = false;
+    if (shortcut && typeof shortcut.id === "number") {
+      editingShortcutId = shortcut.id;
+      shortcutTitle = shortcut.title || "";
+      shortcutUrl = shortcut.url || "";
+    } else {
+      editingShortcutId = null;
+      shortcutTitle = "";
+      shortcutUrl = "";
+    }
     showForm = true;
     await tick();
     shortcutTitleEl?.focus();
@@ -111,8 +127,56 @@
 
   function hideShortcutForm() {
     showForm = false;
+    editingShortcutId = null;
     shortcutTitle = "";
     shortcutUrl = "";
+  }
+
+  function openTileContextMenu(event, tile) {
+    const items = [
+      {
+        label: t("openInNewTab", lang),
+        icon: "external",
+        action: () => onOpenUrl(tile.entry.url, true),
+      },
+    ];
+    if (tile.isCustom && typeof tile.entry.id === "number") {
+      items.push(
+        {
+          label: t("editShortcut", lang),
+          icon: "pencil",
+          action: () => openShortcutForm(tile.entry),
+        },
+        {
+          label: t("removeShortcut", lang),
+          icon: "trash",
+          danger: true,
+          action: () => invoke("shortcut_remove", { id: tile.entry.id }).catch(() => {}),
+        }
+      );
+    } else {
+      items.push(
+        {
+          label: t("pinToCustom", lang),
+          icon: "star",
+          action: () => {
+            invoke("shortcut_add", {
+              title: entryTitle(tile.entry),
+              url: tile.entry.url,
+            })
+              .then((snap) => onLibraryUpdate(snap))
+              .catch(() => {});
+          },
+        },
+        {
+          label: t("removeFromRecent", lang),
+          icon: "trash",
+          danger: true,
+          action: () => invoke("history_delete", { url: tile.entry.url }).catch(() => {}),
+        }
+      );
+    }
+    openContextMenu(event, items, { needsOverlay: false });
   }
 </script>
 
@@ -172,29 +236,14 @@
     </form>
 
     <div id="newtab-grid" class="newtab-grid">
-      {#each tiles as tile (tile.entry.url)}
+      {#each tiles as tile (normalizeTileUrl(tile.entry.url))}
         <div class="newtab-tile-wrap">
           <button
             class="newtab-tile"
             type="button"
             title={tile.entry.url}
             onclick={(event) => onOpenUrl(tile.entry.url, event.ctrlKey || event.metaKey)}
-            oncontextmenu={(event) => {
-              if (tile.removable && typeof tile.entry.id === "number") {
-                openContextMenu(
-                  event,
-                  [
-                    {
-                      label: t("removeShortcut", lang),
-                      icon: "trash",
-                      danger: true,
-                      action: () => invoke("shortcut_remove", { id: tile.entry.id }).catch(() => {}),
-                    },
-                  ],
-                  { needsOverlay: false }
-                );
-              }
-            }}
+            oncontextmenu={(event) => openTileContextMenu(event, tile)}
           >
             <span class="newtab-tile-box">
               {#if monogramChar(tile.entry.url)}
@@ -205,7 +254,7 @@
             </span>
             <span class="newtab-tile-label">{entryTitle(tile.entry)}</span>
           </button>
-          {#if tile.removable && typeof tile.entry.id === "number"}
+          {#if tile.isCustom && typeof tile.entry.id === "number"}
             <button
               class="newtab-tile-remove"
               type="button"
@@ -222,14 +271,16 @@
         </div>
       {/each}
 
-      <div class="newtab-tile-wrap">
-        <button class="newtab-tile" type="button" aria-label={t("addShortcut", lang)} onclick={openShortcutForm}>
-          <span class="newtab-tile-box">
-            <Icon name="plus" />
-          </span>
-          <span class="newtab-tile-label">{t("add", lang)}</span>
-        </button>
-      </div>
+      {#if showAddTile}
+        <div class="newtab-tile-wrap">
+          <button class="newtab-tile" type="button" aria-label={t("addShortcut", lang)} onclick={() => openShortcutForm()}>
+            <span class="newtab-tile-box">
+              <Icon name="plus" />
+            </span>
+            <span class="newtab-tile-label">{t("add", lang)}</span>
+          </button>
+        </div>
+      {/if}
     </div>
 
     {#if showForm}
@@ -241,7 +292,15 @@
           event.preventDefault();
           const url = shortcutUrl.trim();
           if (!url) return;
-          invoke("shortcut_add", { title: shortcutTitle.trim(), url })
+          const req =
+            editingShortcutId !== null
+              ? invoke("shortcut_update", {
+                  id: editingShortcutId,
+                  title: shortcutTitle.trim(),
+                  url,
+                })
+              : invoke("shortcut_add", { title: shortcutTitle.trim(), url });
+          req
             .then((snap) => {
               onLibraryUpdate(snap);
               hideShortcutForm();
@@ -270,9 +329,69 @@
         />
         <div class="shortcut-form-actions">
           <button id="shortcut-cancel-btn" class="text-btn" type="button" onclick={hideShortcutForm}>{t("cancel", lang)}</button>
-          <button class="text-btn primary-btn" type="submit">{t("add", lang)}</button>
+          <button class="text-btn primary-btn" type="submit">{editingShortcutId !== null ? t("save", lang) : t("add", lang)}</button>
         </div>
       </form>
     {/if}
+  </div>
+
+  <div class="newtab-customize-wrap" bind:this={customizeWrapEl}>
+    {#if showCustomize}
+      <div
+        id="newtab-customize-popover"
+        class="newtab-customize-popover"
+        role="dialog"
+        aria-label={t("customizeNewTab", lang)}
+      >
+        <div class="newtab-customize-group">
+          <span class="newtab-customize-label">{t("shortcutsSource", lang)}</span>
+          <div class="segmented" role="group" aria-label={t("shortcutsSource", lang)}>
+            <button
+              class={["segmented-btn", effectiveMode === "custom" && "active"]}
+              type="button"
+              aria-pressed={effectiveMode === "custom"}
+              onclick={() => onUpdateSetting({ new_tab_shortcuts_mode: "custom" })}
+            >{t("modeCustom", lang)}</button>
+            <button
+              class={["segmented-btn", effectiveMode === "recent" && "active"]}
+              type="button"
+              aria-pressed={effectiveMode === "recent"}
+              onclick={() => onUpdateSetting({ new_tab_shortcuts_mode: "recent" })}
+            >{t("modeRecent", lang)}</button>
+            <button
+              class={["segmented-btn", effectiveMode === "mixed" && "active"]}
+              type="button"
+              aria-pressed={effectiveMode === "mixed"}
+              onclick={() => onUpdateSetting({ new_tab_shortcuts_mode: "mixed" })}
+            >{t("modeMixed", lang)}</button>
+          </div>
+        </div>
+        <div class="newtab-customize-group">
+          <span class="newtab-customize-label">{t("shortcutsCount", lang)}</span>
+          <div class="segmented" role="group" aria-label={t("shortcutsCount", lang)}>
+            {#each NEWTAB_SHORTCUTS_PRESETS as count (count)}
+              <button
+                class={["segmented-btn", effectiveLimit === count && "active"]}
+                type="button"
+                aria-pressed={effectiveLimit === count}
+                onclick={() => onUpdateSetting({ new_tab_shortcuts_limit: count })}
+              >{count}</button>
+            {/each}
+          </div>
+        </div>
+      </div>
+    {/if}
+    <button
+      id="newtab-customize-btn"
+      class="newtab-customize-btn"
+      type="button"
+      title={t("customizeNewTab", lang)}
+      aria-label={t("customizeNewTab", lang)}
+      aria-expanded={showCustomize}
+      aria-controls="newtab-customize-popover"
+      onclick={() => (showCustomize = !showCustomize)}
+    >
+      <Icon name="pencil" />
+    </button>
   </div>
 </section>

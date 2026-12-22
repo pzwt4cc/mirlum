@@ -1921,14 +1921,16 @@ svg * {
 }
 
 .newtab-page {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     flex: 1 1 auto;
     min-height: 0;
-    padding: 32px 24px;
+    padding: 32px 24px 56px;
     background: var(--bg-canvas);
     overflow-y: auto;
+    overflow-x: hidden;
 }
 
 .newtab-inner {
@@ -1976,9 +1978,10 @@ svg * {
 
 .newtab-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(76px, 84px));
     gap: 14px 10px;
     width: 100%;
+    justify-content: center;
     justify-items: center;
 }
 
@@ -1987,7 +1990,8 @@ svg * {
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: 84px;
+    width: 100%;
+    max-width: 84px;
 }
 
 .newtab-tile {
@@ -2106,6 +2110,85 @@ svg * {
     display: flex;
     justify-content: flex-end;
     gap: 6px;
+}
+
+.newtab-customize-wrap {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    z-index: 10;
+}
+
+.newtab-customize-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.newtab-customize-btn svg {
+    width: 15px;
+    height: 15px;
+}
+
+.newtab-customize-btn:hover,
+.newtab-customize-btn[aria-expanded="true"] {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.newtab-customize-btn:focus-visible {
+    outline: 1px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.newtab-customize-popover {
+    position: absolute;
+    right: 0;
+    bottom: 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 248px;
+    padding: 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-popover);
+    animation: popover-in 140ms var(--ease);
+}
+
+.newtab-customize-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.newtab-customize-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.newtab-customize-popover .segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    width: 100%;
+}
+
+.newtab-customize-popover .segmented-btn {
+    padding: 0 8px;
+    text-align: center;
 }
 
 .titlebar-drag {

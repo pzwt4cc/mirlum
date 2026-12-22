@@ -444,7 +444,79 @@ export function buildChromeContextMenu({
   return items;
 }
 
-export const MAX_NEWTAB_TILES = 8;
+export const DEFAULT_NEWTAB_SHORTCUTS_LIMIT = 8;
+export const MIN_NEWTAB_SHORTCUTS_LIMIT = 4;
+export const MAX_NEWTAB_SHORTCUTS_LIMIT = 12;
+export const NEWTAB_SHORTCUTS_PRESETS = [4, 6, 8, 12];
+
+export function normalizeNewTabShortcutsMode(raw) {
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (value === "custom" || value === "recent" || value === "mixed") return value;
+  return "mixed";
+}
+
+export function clampNewTabShortcutsLimit(raw) {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return DEFAULT_NEWTAB_SHORTCUTS_LIMIT;
+  return Math.max(MIN_NEWTAB_SHORTCUTS_LIMIT, Math.min(MAX_NEWTAB_SHORTCUTS_LIMIT, Math.trunc(num)));
+}
+
+export function normalizeTileUrl(url) {
+  const trimmed = typeof url === "string" ? url.trim() : "";
+  if (!trimmed) return "";
+  let schemeHost = "";
+  let rest = trimmed;
+  const schemeIdx = trimmed.indexOf("://");
+  if (schemeIdx >= 0) {
+    const scheme = trimmed.slice(0, schemeIdx).toLowerCase();
+    const after = trimmed.slice(schemeIdx + 3);
+    const endMatch = after.search(/[/?#]/);
+    const hostEnd = endMatch >= 0 ? endMatch : after.length;
+    const host = after.slice(0, hostEnd).toLowerCase();
+    schemeHost = `${scheme}://${host}`;
+    rest = after.slice(hostEnd);
+  }
+  const suffixIdx = rest.search(/[?#]/);
+  const path = suffixIdx >= 0 ? rest.slice(0, suffixIdx) : rest;
+  const suffix = suffixIdx >= 0 ? rest.slice(suffixIdx) : "";
+  return `${schemeHost}${path.replace(/\/+$/, "")}${suffix}`;
+}
+
+export function buildNewTabTiles(shortcuts, history, mode, limit) {
+  const activeMode = normalizeNewTabShortcutsMode(mode);
+  const cap = clampNewTabShortcutsLimit(limit);
+  const seen = new Set();
+  const out = [];
+
+  if (activeMode === "custom" || activeMode === "mixed") {
+    for (const s of Array.isArray(shortcuts) ? shortcuts : []) {
+      if (out.length >= cap) break;
+      const key = normalizeTileUrl(s?.url);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        out.push({ entry: s, isCustom: true });
+      }
+    }
+  }
+
+  if ((activeMode === "recent" || activeMode === "mixed") && out.length < cap) {
+    const sorted = [...(Array.isArray(history) ? history : [])].sort((a, b) => {
+      const freqDiff = (b.visit_count || 1) - (a.visit_count || 1);
+      if (freqDiff !== 0) return freqDiff;
+      return (b.visited_at || 0) - (a.visited_at || 0);
+    });
+    for (const h of sorted) {
+      if (out.length >= cap) break;
+      const key = normalizeTileUrl(h?.url);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        out.push({ entry: h, isCustom: false });
+      }
+    }
+  }
+
+  return out;
+}
 
 export const SEARCH_ENGINES = [
   { value: "duckduckgo", label: "DuckDuckGo" },

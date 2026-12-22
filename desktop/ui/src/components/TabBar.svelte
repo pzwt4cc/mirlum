@@ -328,7 +328,7 @@
     {/each}
   </div>
 
-  <div id="tab-list" class="tab-list" role="tablist">
+  <div id="tab-list" class="tab-list" role="tablist" data-tauri-drag-region={tabPosition === "top" ? "" : undefined}>
     {#if tabPosition === "left"}
       {#each folders as folder (folder.id)}
         {@const memberTabs = tabs.filter((t) => t.folder_id === folder.id)}

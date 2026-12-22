@@ -16,41 +16,41 @@ window.mirlum-context-menu decoration {
     box-shadow: none;
 }
 menu.mirlum-context-menu {
-    background-color: #141414;
+    background-color: #1e1e1e;
     background-image: none;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
     padding: 5px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 .mirlum-context-menu menuitem {
-    border-radius: 5px;
-    padding: 6px 12px;
-    margin: 1px 0;
-    font-size: 13px;
-    color: #e6e6e6;
+    border-radius: 3px;
+    padding: 5px 10px;
+    margin: 0;
+    font-size: 12px;
+    color: #eaeaea;
     background-color: transparent;
     background-image: none;
     border: none;
     box-shadow: none;
-    min-height: 0;
+    min-height: 18px;
 }
 .mirlum-context-menu menuitem:hover {
-    background-color: rgba(255, 255, 255, 0.08);
-    color: #ffffff;
+    background-color: #242424;
+    color: #eaeaea;
 }
 .mirlum-context-menu menuitem:disabled,
 .mirlum-context-menu menuitem:disabled label {
-    color: #6f6f6f;
+    color: #6e6e6e;
 }
 .mirlum-context-menu menuitem label {
     color: inherit;
-    font-size: 13px;
+    font-size: 12px;
 }
 .mirlum-context-menu separator {
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.07);
     min-height: 1px;
-    margin: 4px 8px;
+    margin: 4px 6px;
 }
 "#;
 
@@ -64,41 +64,41 @@ window.mirlum-context-menu decoration {
     box-shadow: none;
 }
 menu.mirlum-context-menu {
-    background-color: #f4f4f2;
+    background-color: #f7f7f5;
     background-image: none;
-    border: 1px solid rgba(0, 0, 0, 0.11);
-    border-radius: 8px;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    border-radius: 6px;
     padding: 5px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
 }
 .mirlum-context-menu menuitem {
-    border-radius: 5px;
-    padding: 6px 12px;
-    margin: 1px 0;
-    font-size: 13px;
-    color: #1e1e1e;
+    border-radius: 3px;
+    padding: 5px 10px;
+    margin: 0;
+    font-size: 12px;
+    color: #1a1a1a;
     background-color: transparent;
     background-image: none;
     border: none;
     box-shadow: none;
-    min-height: 0;
+    min-height: 18px;
 }
 .mirlum-context-menu menuitem:hover {
-    background-color: rgba(0, 0, 0, 0.06);
-    color: #111111;
+    background-color: #dcdcd8;
+    color: #1a1a1a;
 }
 .mirlum-context-menu menuitem:disabled,
 .mirlum-context-menu menuitem:disabled label {
-    color: #929292;
+    color: #7a7a7a;
 }
 .mirlum-context-menu menuitem label {
     color: inherit;
-    font-size: 13px;
+    font-size: 12px;
 }
 .mirlum-context-menu separator {
     background-color: rgba(0, 0, 0, 0.08);
     min-height: 1px;
-    margin: 4px 8px;
+    margin: 4px 6px;
 }
 "#;
 

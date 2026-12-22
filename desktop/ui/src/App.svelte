@@ -5,6 +5,8 @@
   import Toolbar from "./components/Toolbar.svelte";
   import NewTab from "./components/NewTab.svelte";
   import SettingsModal from "./components/SettingsModal.svelte";
+  import ContextMenu from "./components/ContextMenu.svelte";
+  import { closeContextMenu, contextMenuState, openContextMenu } from "./lib/contextMenu.svelte.ts";
   import { invoke, listen } from "./lib/api.js";
   import { normalizeLang, t } from "./lib/i18n.js";
   import {
@@ -27,8 +29,6 @@
     MENU_OVERLAY_HEIGHT,
     CUSTOMIZE_OVERLAY_HEIGHT,
     HISTORY_POPUP_OVERLAY_HEIGHT,
-    INPUT_MENU_OVERLAY_HEIGHT,
-    TOOLBAR_MENU_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
     internalPageForUrl,
@@ -41,7 +41,6 @@
   let newTabRef = $state(null);
   let settingsRef = $state(null);
   let findInputEl = $state(null);
-  let inputCtxMenuEl = $state(null);
 
   let findOpen = $state(false);
   let findQuery = $state("");
@@ -53,11 +52,8 @@
   let suggestOverlayHeight = 0;
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
-  let toolbarMenuOpen = $state(false);
-  let toolbarMenuHeight = 0;
   let historyPopupOpen = $state(false);
   let customizingToolbar = $state(false);
-  let inputCtxMenu = $state(null);
   let windowControlsMode = $state("full");
   let wheelAccum = 0;
   let wheelLastAt = 0;
@@ -116,20 +112,23 @@
     document.documentElement.lang = lang;
   });
 
+  $effect(() => {
+    const _open = contextMenuState.open;
+    const _h = contextMenuState.overlayHeight;
+    syncOverlayHeight();
+  });
+
   function syncOverlayHeight() {
     let height = 0;
+    const ctxH = contextMenuState.open ? contextMenuState.overlayHeight : 0;
     if (suggestOverlayHeight > 0) {
       height = suggestOverlayHeight;
-    } else if (inputCtxMenu && (inputCtxMenu.isAddressBar || inputCtxMenu.isFindInput)) {
-      height = INPUT_MENU_OVERLAY_HEIGHT;
     } else if (historyPopupOpen) {
-      height = HISTORY_POPUP_OVERLAY_HEIGHT;
+      height = Math.max(HISTORY_POPUP_OVERLAY_HEIGHT, ctxH);
     } else if (customizingToolbar) {
-      height = toolbarMenuOpen
-        ? Math.max(CUSTOMIZE_OVERLAY_HEIGHT, toolbarMenuHeight)
-        : CUSTOMIZE_OVERLAY_HEIGHT;
-    } else if (toolbarMenuOpen) {
-      height = Math.max(TOOLBAR_MENU_OVERLAY_HEIGHT, toolbarMenuHeight);
+      height = Math.max(CUSTOMIZE_OVERLAY_HEIGHT, ctxH);
+    } else if (ctxH > 0) {
+      height = ctxH;
     } else if (menuOpen && settings.tab_position === "top") {
       height = MENU_OVERLAY_HEIGHT;
     } else if (zoomPopupOpen) {
@@ -264,11 +263,7 @@
     if (settingsRef?.handleEscape()) return true;
     if (newTabRef?.handleEscape()) return true;
     if (tabBarRef?.handleEscape()) return true;
-    if (inputCtxMenu) {
-      closeInputContextMenu();
-      return true;
-    }
-    if (toolbarRef?.closeContextMenu()) {
+    if (closeContextMenu()) {
       return true;
     }
     if (toolbarRef?.closeHistoryPopup()) {
@@ -389,11 +384,7 @@
     }
   }
 
-  function closeInputContextMenu() {
-    if (!inputCtxMenu) return;
-    inputCtxMenu = null;
-    syncOverlayHeight();
-  }
+
 
   async function readClipboardText() {
     try {
@@ -433,9 +424,7 @@
     }
   }
 
-  async function runInputCtxAction(action) {
-    const menu = inputCtxMenu;
-    closeInputContextMenu();
+  async function runInputCtxAction(menu, action) {
     if (!menu || !menu.el?.isConnected) return;
     if (action === "cut") {
       if (!menu.hasSelection || menu.readOnly) return;
@@ -473,13 +462,13 @@
     const el = rawTarget?.closest('input, textarea, [contenteditable="true"]');
     event.preventDefault();
     if (!el || el.disabled) {
-      closeInputContextMenu();
+      closeContextMenu();
       return;
     }
     if (el.id === "address-input" && customizingToolbar) return;
-    toolbarRef?.closeContextMenu();
     toolbarRef?.closeZoomPopup();
     toolbarRef?.hideSuggestions();
+    toolbarRef?.closeHistoryPopup();
     tabBarRef?.hideMenus();
 
     const isEditable = el.getAttribute("contenteditable") === "true";
@@ -496,15 +485,8 @@
       end = el.selectionEnd;
       selectedText = (el.value || "").slice(start, end);
     }
-    const menuH = isAddressBar ? 182 : 150;
-    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 196));
-    const y = Math.max(8, Math.min(event.clientY, window.innerHeight - menuH - 8));
-    inputCtxMenu = {
-      x,
-      y,
+    const meta = {
       el,
-      isAddressBar,
-      isFindInput,
       isEditable,
       readOnly,
       start,
@@ -512,13 +494,48 @@
       selectedText,
       hasSelection: selectedText.length > 0,
     };
-    syncOverlayHeight();
+    const items = [
+      {
+        id: "input-ctx-cut",
+        label: t("cut", lang),
+        disabled: !meta.hasSelection || readOnly,
+        action: () => runInputCtxAction(meta, "cut"),
+      },
+      {
+        id: "input-ctx-copy",
+        label: t("copy", lang),
+        disabled: !meta.hasSelection,
+        action: () => runInputCtxAction(meta, "copy"),
+      },
+      {
+        id: "input-ctx-paste",
+        label: t("paste", lang),
+        disabled: readOnly,
+        action: () => runInputCtxAction(meta, "paste"),
+      },
+    ];
+    if (isAddressBar) {
+      items.push({
+        id: "input-ctx-paste-go",
+        label: t("pasteAndGo", lang),
+        action: () => runInputCtxAction(meta, "paste-go"),
+      });
+    }
+    items.push(
+      { type: "separator" },
+      {
+        id: "input-ctx-select-all",
+        label: t("selectAll", lang),
+        action: () => runInputCtxAction(meta, "select-all"),
+      }
+    );
+    openContextMenu(event, items, {
+      preserveFocus: true,
+      needsOverlay: isAddressBar || isFindInput,
+    });
   }
 
   function onGlobalClick(event) {
-    if (inputCtxMenu && inputCtxMenuEl && !inputCtxMenuEl.contains(event.target)) {
-      closeInputContextMenu();
-    }
     tabBarRef?.handleOutsideClick(event.target);
     settingsRef?.handleOutsideClick(event.target);
     toolbarRef?.handleOutsideClick(event.target);
@@ -558,8 +575,6 @@
     document.addEventListener("click", onGlobalClick);
     document.addEventListener("contextmenu", onGlobalContextmenu);
     window.addEventListener("wheel", onGlobalWheel, { passive: false });
-    window.addEventListener("blur", closeInputContextMenu);
-    window.addEventListener("resize", closeInputContextMenu);
 
     invoke("get_window_controls_mode")
       .then((value) => {
@@ -578,8 +593,6 @@
       document.removeEventListener("click", onGlobalClick);
       document.removeEventListener("contextmenu", onGlobalContextmenu);
       window.removeEventListener("wheel", onGlobalWheel);
-      window.removeEventListener("blur", closeInputContextMenu);
-      window.removeEventListener("resize", closeInputContextMenu);
       for (const un of unlisteners) un();
     };
   });
@@ -644,11 +657,6 @@
     }}
     onSuggestionsState={(st) => {
       suggestOverlayHeight = st.height;
-      syncOverlayHeight();
-    }}
-    onToolbarMenuChange={(open, h = 0) => {
-      toolbarMenuOpen = open;
-      toolbarMenuHeight = open ? h : 0;
       syncOverlayHeight();
     }}
     onCustomizeStart={() => {
@@ -879,58 +887,6 @@
     }}
   />
 
-  {#if inputCtxMenu}
-    <div
-      id="input-ctx-menu"
-      class="popover-menu"
-      role="menu"
-      tabindex="-1"
-      style:left={`${inputCtxMenu.x}px`}
-      style:top={`${inputCtxMenu.y}px`}
-      bind:this={inputCtxMenuEl}
-      onmousedown={(event) => event.preventDefault()}
-    >
-      <button
-        id="input-ctx-cut"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        disabled={!inputCtxMenu.hasSelection || inputCtxMenu.readOnly}
-        onclick={() => runInputCtxAction("cut")}
-      >{t("cut", lang)}</button>
-      <button
-        id="input-ctx-copy"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        disabled={!inputCtxMenu.hasSelection}
-        onclick={() => runInputCtxAction("copy")}
-      >{t("copy", lang)}</button>
-      <button
-        id="input-ctx-paste"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        disabled={inputCtxMenu.readOnly}
-        onclick={() => runInputCtxAction("paste")}
-      >{t("paste", lang)}</button>
-      {#if inputCtxMenu.isAddressBar}
-        <button
-          id="input-ctx-paste-go"
-          class="ctx-item"
-          type="button"
-          role="menuitem"
-          onclick={() => runInputCtxAction("paste-go")}
-        >{t("pasteAndGo", lang)}</button>
-      {/if}
-      <div class="ctx-divider" role="separator"></div>
-      <button
-        id="input-ctx-select-all"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        onclick={() => runInputCtxAction("select-all")}
-      >{t("selectAll", lang)}</button>
-    </div>
-  {/if}
+
+  <ContextMenu />
 </div>

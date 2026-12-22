@@ -4,6 +4,7 @@
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
+  import { openContextMenu } from "../lib/contextMenu.svelte.ts";
   import { MAX_NEWTAB_TILES, entryTitle, monogramChar } from "../lib/utils.js";
 
   let {
@@ -180,8 +181,18 @@
             onclick={(event) => onOpenUrl(tile.entry.url, event.ctrlKey || event.metaKey)}
             oncontextmenu={(event) => {
               if (tile.removable && typeof tile.entry.id === "number") {
-                event.preventDefault();
-                invoke("shortcut_remove", { id: tile.entry.id }).catch(() => {});
+                openContextMenu(
+                  event,
+                  [
+                    {
+                      label: t("removeShortcut", lang),
+                      icon: "trash",
+                      danger: true,
+                      action: () => invoke("shortcut_remove", { id: tile.entry.id }).catch(() => {}),
+                    },
+                  ],
+                  { needsOverlay: false }
+                );
               }
             }}
           >

@@ -5,6 +5,7 @@
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
+  import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     DEFAULT_TOOLBAR_LAYOUT,
     INTERNAL_DOWNLOADS,
@@ -50,7 +51,6 @@
     onResetZoom = () => {},
     onZoomPopupChange = () => {},
     onSuggestionsState = () => {},
-    onToolbarMenuChange = () => {},
     onCustomizeStart = () => {},
     onCustomizeDone = () => {},
     onUpdateLayout = () => {},
@@ -63,7 +63,6 @@
   let zoomControlEl = $state(null);
   let suggestRef = $state(null);
   let toolbarEl = $state(null);
-  let ctxMenuEl = $state(null);
   let historyPopupEl = $state(null);
   let historySearchEl = $state(null);
   let historyBtnEl = $state(null);
@@ -75,7 +74,6 @@
   let suggestOpen = $state(false);
   let zoomPopupOpen = $state(false);
   let zoomFlash = $state(false);
-  let ctxMenu = $state(null);
   let dragFromIndex = $state(null);
   let dragPaletteKey = $state(null);
   let dropIndex = $state(null);
@@ -182,24 +180,7 @@
     return null;
   }
 
-  function menuOverlayHeightFor(menu) {
-    if (!menu) return 0;
-    if (menu.kind === "item" && (menu.key === "downloads" || menu.key === "history")) {
-      return 180;
-    }
-    if (menu.kind === "item" && menu.key !== "urlbar") {
-      return 96;
-    }
-    return menu.customizing ? 96 : 56;
-  }
 
-  function setCtxMenu(next) {
-    const height = menuOverlayHeightFor(next);
-    if (Boolean(ctxMenu) !== Boolean(next) || menuOverlayHeightFor(ctxMenu) !== height) {
-      onToolbarMenuChange(Boolean(next), height);
-    }
-    ctxMenu = next;
-  }
 
   function setHistoryPopupOpen(open) {
     if (historyPopupOpen === open) return;
@@ -214,7 +195,7 @@
     }
     hideSuggestions();
     setZoomPopupOpen(false);
-    setCtxMenu(null);
+    closeContextMenu();
     const rect = historyBtnEl?.getBoundingClientRect();
     const minLeft = isLeft ? 236 : 8;
     const rawLeft = rect ? rect.right - 300 : window.innerWidth - 308;
@@ -371,40 +352,122 @@
     removeItemAt(from);
   }
 
+  function buildItemMenuItems(key, index, isEditing) {
+    const items = [];
+    if (key && key !== "urlbar") {
+      items.push({
+        id: "toolbar-ctx-remove",
+        label: t("removeFromToolbar", lang),
+        icon: "close",
+        action: () => {
+          if (index !== null) removeItemAt(index);
+        },
+      });
+      if (key === "downloads") {
+        items.push(
+          {
+            id: "toolbar-ctx-dl-always",
+            label: t("downloadsAlways", lang),
+            checked: settings.downloads_button_mode !== "auto",
+            action: () => onUpdateSetting({ downloads_button_mode: "always" }),
+          },
+          {
+            id: "toolbar-ctx-dl-auto",
+            label: t("downloadsAuto", lang),
+            checked: settings.downloads_button_mode === "auto",
+            action: () => onUpdateSetting({ downloads_button_mode: "auto" }),
+          }
+        );
+      } else if (key === "history") {
+        items.push(
+          {
+            id: "toolbar-ctx-history-popup",
+            label: t("historyModePopup", lang),
+            checked: settings.history_open_mode === "popup",
+            action: () => onUpdateSetting({ history_open_mode: "popup" }),
+          },
+          {
+            id: "toolbar-ctx-history-tab",
+            label: t("historyModeTab", lang),
+            checked: settings.history_open_mode !== "popup",
+            action: () => onUpdateSetting({ history_open_mode: "tab" }),
+          }
+        );
+      }
+      items.push({ type: "separator" });
+      if (isEditing) {
+        items.push({
+          id: "toolbar-ctx-done",
+          label: t("done", lang),
+          icon: "check",
+          action: () => onCustomizeDone(),
+        });
+      } else {
+        items.push({
+          id: "toolbar-ctx-customize",
+          label: t("customizeToolbar", lang),
+          icon: "pencil",
+          action: () => onCustomizeStart(),
+        });
+      }
+      return items;
+    }
+    if (isEditing) {
+      return [
+        {
+          id: "toolbar-ctx-reset",
+          label: t("resetDefaults", lang),
+          icon: "reload",
+          action: () => commitLayout([...DEFAULT_TOOLBAR_LAYOUT]),
+        },
+        {
+          id: "toolbar-ctx-done",
+          label: t("done", lang),
+          icon: "check",
+          action: () => onCustomizeDone(),
+        },
+      ];
+    }
+    return [
+      {
+        id: "toolbar-ctx-customize",
+        label: t("customizeToolbar", lang),
+        icon: "pencil",
+        action: () => onCustomizeStart(),
+      },
+    ];
+  }
+
   function handleToolbarContextMenu(event) {
     const el = event.target instanceof Element ? event.target : null;
     if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .zoom-popup, .suggestions, .history-popup")) {
       return;
     }
     event.preventDefault();
+    event.stopPropagation();
     hideSuggestions();
     closeZoomPopup();
     setHistoryPopupOpen(false);
-    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 248));
+    const x = event.clientX;
     const y = isLeft ? 42 : 78;
     if (!customizing) {
       const hit = resolveNormalTarget(el);
-      if (hit) {
-        setCtxMenu({ x, y, kind: "item", key: hit.key, index: hit.index, customizing: false });
-      } else {
-        setCtxMenu({ x, y, kind: "empty", key: null, index: null, customizing: false });
-      }
+      openContextMenu({ x, y }, buildItemMenuItems(hit?.key || null, hit?.index ?? null, false), {
+        needsOverlay: true,
+      });
       return;
     }
     const itemEl = el?.closest(".tb-edit-item");
     if (itemEl) {
       const key = itemEl.getAttribute("data-tb-key");
-      const index = Number(itemEl.getAttribute("data-tb-index"));
-      setCtxMenu({
-        x,
-        y,
-        kind: "item",
-        key,
-        index: Number.isFinite(index) ? index : null,
-        customizing: true,
-      });
+      const rawIdx = Number(itemEl.getAttribute("data-tb-index"));
+      openContextMenu(
+        { x, y },
+        buildItemMenuItems(key, Number.isFinite(rawIdx) ? rawIdx : null, true),
+        { needsOverlay: true }
+      );
     } else {
-      setCtxMenu({ x, y, kind: "empty", key: null, index: null, customizing: true });
+      openContextMenu({ x, y }, buildItemMenuItems(null, null, true), { needsOverlay: true });
     }
   }
 
@@ -420,7 +483,7 @@
         suggestRef?.hide();
         setZoomPopupOpen(false);
         setHistoryPopupOpen(false);
-        setCtxMenu(null);
+        closeContextMenu();
       });
     } else {
       untrack(() => clearDragState());
@@ -475,12 +538,6 @@
     return true;
   }
 
-  export function closeContextMenu() {
-    if (!ctxMenu) return false;
-    setCtxMenu(null);
-    return true;
-  }
-
   export function closeHistoryPopup() {
     if (!historyPopupOpen) return false;
     setHistoryPopupOpen(false);
@@ -493,9 +550,6 @@
     }
     if (zoomPopupOpen && zoomControlEl && !zoomControlEl.contains(target)) {
       setZoomPopupOpen(false);
-    }
-    if (ctxMenu && ctxMenuEl && !ctxMenuEl.contains(target)) {
-      setCtxMenu(null);
     }
     if (
       historyPopupOpen &&
@@ -807,164 +861,6 @@
     <div id="progress-bar" class={["progress-bar", nav.loading && "active"]}></div>
   </div>
 </header>
-
-{#if ctxMenu}
-  <div
-    id="toolbar-ctx-menu"
-    class="popover-menu"
-    role="menu"
-    style:left={`${ctxMenu.x}px`}
-    style:top={`${ctxMenu.y}px`}
-    bind:this={ctxMenuEl}
-  >
-    {#if ctxMenu.kind === "item" && ctxMenu.key !== "urlbar"}
-      <button
-        id="toolbar-ctx-remove"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        onclick={() => {
-          const idx = ctxMenu.index;
-          setCtxMenu(null);
-          if (idx !== null) removeItemAt(idx);
-        }}
-      >
-        <Icon name="close" />
-        <span>{t("removeFromToolbar", lang)}</span>
-      </button>
-      {#if ctxMenu.key === "downloads"}
-        <button
-          id="toolbar-ctx-dl-always"
-          class="ctx-item"
-          type="button"
-          role="menuitemradio"
-          aria-checked={settings.downloads_button_mode !== "auto"}
-          onclick={() => {
-            setCtxMenu(null);
-            onUpdateSetting({ downloads_button_mode: "always" });
-          }}
-        >
-          <span class="ctx-check">{#if settings.downloads_button_mode !== "auto"}<Icon name="check" />{/if}</span>
-          <span>{t("downloadsAlways", lang)}</span>
-        </button>
-        <button
-          id="toolbar-ctx-dl-auto"
-          class="ctx-item"
-          type="button"
-          role="menuitemradio"
-          aria-checked={settings.downloads_button_mode === "auto"}
-          onclick={() => {
-            setCtxMenu(null);
-            onUpdateSetting({ downloads_button_mode: "auto" });
-          }}
-        >
-          <span class="ctx-check">{#if settings.downloads_button_mode === "auto"}<Icon name="check" />{/if}</span>
-          <span>{t("downloadsAuto", lang)}</span>
-        </button>
-      {:else if ctxMenu.key === "history"}
-        <button
-          id="toolbar-ctx-history-popup"
-          class="ctx-item"
-          type="button"
-          role="menuitemradio"
-          aria-checked={settings.history_open_mode === "popup"}
-          onclick={() => {
-            setCtxMenu(null);
-            onUpdateSetting({ history_open_mode: "popup" });
-          }}
-        >
-          <span class="ctx-check">{#if settings.history_open_mode === "popup"}<Icon name="check" />{/if}</span>
-          <span>{t("historyModePopup", lang)}</span>
-        </button>
-        <button
-          id="toolbar-ctx-history-tab"
-          class="ctx-item"
-          type="button"
-          role="menuitemradio"
-          aria-checked={settings.history_open_mode !== "popup"}
-          onclick={() => {
-            setCtxMenu(null);
-            onUpdateSetting({ history_open_mode: "tab" });
-          }}
-        >
-          <span class="ctx-check">{#if settings.history_open_mode !== "popup"}<Icon name="check" />{/if}</span>
-          <span>{t("historyModeTab", lang)}</span>
-        </button>
-      {/if}
-      <div class="ctx-divider" role="separator"></div>
-      {#if ctxMenu.customizing}
-        <button
-          id="toolbar-ctx-done"
-          class="ctx-item"
-          type="button"
-          role="menuitem"
-          onclick={() => {
-            setCtxMenu(null);
-            onCustomizeDone();
-          }}
-        >
-          <Icon name="check" />
-          <span>{t("done", lang)}</span>
-        </button>
-      {:else}
-        <button
-          id="toolbar-ctx-customize"
-          class="ctx-item"
-          type="button"
-          role="menuitem"
-          onclick={() => {
-            setCtxMenu(null);
-            onCustomizeStart();
-          }}
-        >
-          <Icon name="pencil" />
-          <span>{t("customizeToolbar", lang)}</span>
-        </button>
-      {/if}
-    {:else if ctxMenu.customizing}
-      <button
-        id="toolbar-ctx-reset"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        onclick={() => {
-          setCtxMenu(null);
-          commitLayout([...DEFAULT_TOOLBAR_LAYOUT]);
-        }}
-      >
-        <Icon name="reload" />
-        <span>{t("resetDefaults", lang)}</span>
-      </button>
-      <button
-        id="toolbar-ctx-done"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        onclick={() => {
-          setCtxMenu(null);
-          onCustomizeDone();
-        }}
-      >
-        <Icon name="check" />
-        <span>{t("done", lang)}</span>
-      </button>
-    {:else}
-      <button
-        id="toolbar-ctx-customize"
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        onclick={() => {
-          setCtxMenu(null);
-          onCustomizeStart();
-        }}
-      >
-        <Icon name="pencil" />
-        <span>{t("customizeToolbar", lang)}</span>
-      </button>
-    {/if}
-  </div>
-{/if}
 
 {#if historyPopupOpen && !customizing}
   <div

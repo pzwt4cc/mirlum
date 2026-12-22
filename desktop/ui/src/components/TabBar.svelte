@@ -4,6 +4,7 @@
   import WindowControls from "./WindowControls.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
+  import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     INTERNAL_BOOKMARKS,
     INTERNAL_DOWNLOADS,
@@ -34,10 +35,6 @@
   let renameValue = $state("");
   let pendingRenameFolderId = $state(null);
   let renameInputEl = $state(null);
-
-  let contextMenuTab = $state(null);
-  let contextMenuPos = $state({ x: 8, y: 36 });
-  let contextMenuEl = $state(null);
 
   let openFolderId = $state(null);
   let folderDropdownPos = $state({ x: 8, y: 36 });
@@ -80,16 +77,16 @@
   });
 
   function updateMenuState() {
-    onMenuChange(contextMenuTab !== null || openFolderId !== null);
+    onMenuChange(openFolderId !== null);
   }
 
   export function hasOpenMenu() {
-    return contextMenuTab !== null || openFolderId !== null;
+    return openFolderId !== null;
   }
 
   export function hideMenus() {
-    const had = contextMenuTab !== null || openFolderId !== null;
-    contextMenuTab = null;
+    closeContextMenu();
+    const had = openFolderId !== null;
     openFolderId = null;
     if (had) updateMenuState();
   }
@@ -104,19 +101,10 @@
       updateMenuState();
       return true;
     }
-    if (contextMenuTab !== null) {
-      contextMenuTab = null;
-      updateMenuState();
-      return true;
-    }
     return false;
   }
 
   export function handleOutsideClick(target) {
-    if (contextMenuTab !== null && contextMenuEl && !contextMenuEl.contains(target)) {
-      contextMenuTab = null;
-      updateMenuState();
-    }
     if (
       openFolderId !== null &&
       folderDropdownEl &&
@@ -170,18 +158,81 @@
     }
   }
 
-  async function openTabContextMenu(tab, x, y) {
-    openFolderId = null;
-    contextMenuTab = tab;
-    contextMenuPos = { x, y };
-    updateMenuState();
-    await tick();
-    const menuW = Math.max(180, contextMenuEl?.offsetWidth || 180);
-    const menuH = Math.max(120, contextMenuEl?.offsetHeight || 160);
-    contextMenuPos = {
-      x: Math.min(x, Math.max(8, window.innerWidth - menuW - 8)),
-      y: Math.min(y, Math.max(8, window.innerHeight - menuH - 8)),
-    };
+  function openTabContextMenu(tab, event) {
+    if (openFolderId !== null) {
+      openFolderId = null;
+      updateMenuState();
+    }
+    const items = [
+      {
+        id: "ctx-pin",
+        label: tab.pinned ? t("unpinTab", lang) : t("pinTab", lang),
+        action: () => invoke("tab_toggle_pin", { id: tab.id }).catch(() => {}),
+      },
+      {
+        id: "ctx-dup",
+        label: t("duplicateTab", lang),
+        action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
+      },
+    ];
+    if (!tab.pinned && (folders.length > 0 || tab.folder_id !== null)) {
+      items.push({ type: "label", label: t("folder", lang) });
+      for (const folder of folders) {
+        if (folder.id !== tab.folder_id) {
+          items.push({
+            label: folder.name,
+            icon: "folder",
+            action: () =>
+              invoke("tab_move_to_folder", { tabId: tab.id, folderId: folder.id }).catch(() => {}),
+          });
+        }
+      }
+      if (tab.folder_id !== null) {
+        items.push({
+          label: t("removeFromFolder", lang),
+          icon: "arrowRight",
+          action: () =>
+            invoke("tab_move_to_folder", { tabId: tab.id, folderId: null }).catch(() => {}),
+        });
+      }
+    }
+    items.push(
+      { type: "separator" },
+      {
+        id: "ctx-close",
+        label: t("closeTab", lang),
+        disabled: Boolean(tab.pinned),
+        danger: !tab.pinned,
+        action: () => invoke("tab_close", { id: tab.id }).catch(() => {}),
+      }
+    );
+    openContextMenu(event, items, { needsOverlay: tabPosition === "top" });
+  }
+
+  function openFolderContextMenu(folder, event) {
+    openContextMenu(
+      event,
+      [
+        {
+          label: t("newTabInFolder", lang),
+          icon: "plus",
+          action: () => createNewTab(folder.id),
+        },
+        {
+          label: t("renameFolder", lang),
+          icon: "pencil",
+          action: () => startFolderRename(folder),
+        },
+        { type: "separator" },
+        {
+          label: t("deleteFolder", lang),
+          icon: "trash",
+          danger: true,
+          action: () => invoke("folder_delete", { id: folder.id }).catch(() => {}),
+        },
+      ],
+      { needsOverlay: false }
+    );
   }
 
   function toggleFolderChip(folder, event) {
@@ -191,7 +242,6 @@
       updateMenuState();
       return;
     }
-    contextMenuTab = null;
     const rect = event.currentTarget.getBoundingClientRect();
     folderDropdownPos = {
       x: Math.max(8, Math.min(rect.left, window.innerWidth - 220)),
@@ -263,10 +313,7 @@
         invoke("tab_close", { id: tab.id }).catch(() => {});
       }
     }}
-    oncontextmenu={(event) => {
-      event.preventDefault();
-      openTabContextMenu(tab, event.clientX, event.clientY);
-    }}
+    oncontextmenu={(event) => openTabContextMenu(tab, event)}
     ondragstart={(event) => onDragStart(tab, event)}
     ondragend={onDragEnd}
   >
@@ -370,6 +417,10 @@
               if (dragOverFolderId === folder.id) dragOverFolderId = null;
             }}
             ondrop={(event) => dropOnFolder(folder.id, event)}
+            oncontextmenu={(event) => {
+              if (renamingFolderId === folder.id) return;
+              openFolderContextMenu(folder, event);
+            }}
           >
             <span class="folder-chevron">
               <Icon name="chevronDown" />
@@ -492,90 +543,6 @@
     <WindowControls mode={windowControlsMode} {lang} />
   {/if}
 </nav>
-
-{#if contextMenuTab}
-  <div
-    id="tab-context-menu"
-    class="popover-menu tab-context-menu"
-    role="menu"
-    bind:this={contextMenuEl}
-    style:left={`${contextMenuPos.x}px`}
-    style:top={`${contextMenuPos.y}px`}
-  >
-    <button
-      id="ctx-pin"
-      class="ctx-item"
-      type="button"
-      role="menuitem"
-      onclick={() => {
-        const id = contextMenuTab.id;
-        hideMenus();
-        invoke("tab_toggle_pin", { id }).catch(() => {});
-      }}
-    >{contextMenuTab.pinned ? t("unpinTab", lang) : t("pinTab", lang)}</button>
-    <button
-      id="ctx-dup"
-      class="ctx-item"
-      type="button"
-      role="menuitem"
-      onclick={() => {
-        const id = contextMenuTab.id;
-        hideMenus();
-        invoke("tab_duplicate", { id }).catch(() => {});
-      }}
-    >{t("duplicateTab", lang)}</button>
-    {#if !contextMenuTab.pinned && (folders.length > 0 || contextMenuTab.folder_id !== null)}
-      <div id="ctx-folders" class="ctx-section">
-        <div class="ctx-label">{t("folder", lang)}</div>
-        {#each folders as folder (folder.id)}
-          {#if folder.id !== contextMenuTab.folder_id}
-            <button
-              class="ctx-item"
-              type="button"
-              role="menuitem"
-              onclick={() => {
-                const targetId = contextMenuTab.id;
-                hideMenus();
-                invoke("tab_move_to_folder", { tabId: targetId, folderId: folder.id }).catch(() => {});
-              }}
-            >
-              <Icon name="folder" />
-              <span class="ctx-item-label">{folder.name}</span>
-            </button>
-          {/if}
-        {/each}
-        {#if contextMenuTab.folder_id !== null}
-          <button
-            class="ctx-item"
-            type="button"
-            role="menuitem"
-            onclick={() => {
-              const targetId = contextMenuTab.id;
-              hideMenus();
-              invoke("tab_move_to_folder", { tabId: targetId, folderId: null }).catch(() => {});
-            }}
-          >
-            <Icon name="arrowRight" />
-            <span class="ctx-item-label">{t("removeFromFolder", lang)}</span>
-          </button>
-        {/if}
-      </div>
-    {/if}
-    <div class="ctx-divider"></div>
-    <button
-      id="ctx-close"
-      class="ctx-item"
-      type="button"
-      role="menuitem"
-      disabled={contextMenuTab.pinned}
-      onclick={() => {
-        const id = contextMenuTab.id;
-        hideMenus();
-        invoke("tab_close", { id }).catch(() => {});
-      }}
-    >{t("closeTab", lang)}</button>
-  </div>
-{/if}
 
 {#if openFolder}
   <div

@@ -44,7 +44,7 @@ body,
 
 html,
 body {
-    background: var(--bg-chrome);
+    background: var(--bg-canvas);
     color: var(--text-primary);
     font-family: var(--font-ui);
 }

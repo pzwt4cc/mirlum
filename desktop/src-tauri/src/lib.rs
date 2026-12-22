@@ -29,7 +29,7 @@ const SIDEBAR_WIDTH: f64 = 228.0;
 const ZOOM_MIN: f64 = 0.3;
 const ZOOM_MAX: f64 = 3.0;
 const ZOOM_STEP: f64 = 0.1;
-const BG_COLOR: Color = Color(0x14, 0x14, 0x14, 0xFF);
+const BG_COLOR: Color = Color(0x0F, 0x0F, 0x0F, 0xFF);
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 const MANIFEST_FILE: &str = "manifest.tsv";
 
@@ -175,6 +175,11 @@ fn persist_session(app: &AppHandle, force: bool) {
     }
 }
 
+fn is_blank_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    trimmed.is_empty() || trimmed.eq_ignore_ascii_case("about:blank")
+}
+
 fn active_tab_is_internal(app: &AppHandle) -> bool {
     app.state::<TabsState>()
         .0
@@ -183,7 +188,7 @@ fn active_tab_is_internal(app: &AppHandle) -> bool {
         .and_then(|store| {
             store
                 .active()
-                .map(|tab| is_internal_url(&tab.url) || (tab.url.is_empty() && !tab.has_webview))
+                .map(|tab| is_internal_url(&tab.url) || is_blank_url(&tab.url))
         })
         .unwrap_or(false)
 }
@@ -337,7 +342,39 @@ thread_local! {
 }
 
 #[cfg(target_os = "linux")]
+fn apply_widget_dark_bg(widget: &impl gtk::prelude::IsA<gtk::Widget>) {
+    use gtk::prelude::{CssProviderExt, StyleContextExt, WidgetExt};
+    let provider = gtk::CssProvider::new();
+    let _ = provider.load_from_data(b"* { background-color: #0f0f0f; background-image: none; }");
+    widget
+        .style_context()
+        .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+}
+
+#[cfg(target_os = "linux")]
+fn apply_window_dark_bg(window: &Window) {
+    use gtk::prelude::{Cast, ContainerExt};
+    if let Ok(gtk_win) = window.gtk_window() {
+        apply_widget_dark_bg(&gtk_win);
+    }
+    if let Ok(vbox) = window.default_vbox() {
+        apply_widget_dark_bg(&vbox);
+        for child in vbox.children() {
+            if let Ok(fixed) = child.downcast::<gtk::Fixed>() {
+                apply_widget_dark_bg(&fixed);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn cache_native_webview(label: String, view: webkit2gtk::WebView) {
+    use gtk::prelude::{Cast, WidgetExt};
+    if let Some(parent) = view.parent() {
+        if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
+            apply_widget_dark_bg(&fixed);
+        }
+    }
     LAST_BOUNDS.with(|bounds| {
         bounds.borrow_mut().remove(&label);
     });
@@ -425,7 +462,7 @@ fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                 let active_id = tabs_guard.active_id();
                 let full_ui = tabs_guard
                     .active()
-                    .map(|tab| is_internal_url(&tab.url) || (!tab.has_webview && tab.url.is_empty()))
+                    .map(|tab| is_internal_url(&tab.url) || is_blank_url(&tab.url))
                     .unwrap_or(false);
                 Some((position, overlay, active_id, full_ui))
             })();
@@ -2347,6 +2384,24 @@ fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
 #[tauri::command]
 fn navigate(app: AppHandle, url: String) -> Result<(), String> {
     let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
+    if is_blank_url(&url) {
+        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+            if let Some(tab) = store.get_mut(tab_id) {
+                tab.url.clear();
+                tab.title.clear();
+                tab.loading = false;
+                tab.can_go_back = false;
+                tab.can_go_forward = false;
+                tab.favicon = None;
+            }
+        }
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            hide_all_tabs(&app, &window);
+            sync_layout(&app, &window);
+        }
+        emit_tabs_snapshot(&app);
+        return Ok(());
+    }
     if let Some(internal) = normalize_internal_url(&url) {
         if let Ok(mut store) = app.state::<TabsState>().0.lock() {
             if let Some(tab) = store.get_mut(tab_id) {
@@ -2585,6 +2640,8 @@ pub fn run() {
                 cache_native_webview(UI_LABEL.to_string(), platform.inner());
             });
 
+            #[cfg(target_os = "linux")]
+            apply_window_dark_bg(&window);
             attach_shortcuts(&window, app.handle().clone());
             attach_gtk_size_allocate(&window, app.handle().clone());
 
@@ -2681,8 +2738,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_layout, resolve_target_url, InitialNavGate, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH,
-        TOOLBAR_HEIGHT,
+        compute_layout, is_blank_url, resolve_target_url, InitialNavGate, CHROME_TOP_HEIGHT,
+        SIDEBAR_WIDTH, TOOLBAR_HEIGHT,
     };
     use crate::settings::{SearchEngine, TabPosition};
     use tauri::Url;
@@ -2725,6 +2782,11 @@ mod tests {
         assert!(tiny.content_y >= 0.0);
         assert!(tiny.content_width >= 0.0);
         assert!(tiny.content_height >= 0.0);
+
+        assert!(is_blank_url(""));
+        assert!(is_blank_url("  about:blank  "));
+        assert!(is_blank_url("ABOUT:BLANK"));
+        assert!(!is_blank_url("https://example.com/"));
     }
 
     #[test]

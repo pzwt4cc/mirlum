@@ -159,6 +159,11 @@ function createSvgIcon(paths) {
   return svg;
 }
 
+function isBlankUrl(url) {
+  const trimmed = (url || "").trim().toLowerCase();
+  return trimmed === "" || trimmed === "about:blank";
+}
+
 function isHttpUrl(url) {
   return url.startsWith("http://") || url.startsWith("https://");
 }
@@ -644,7 +649,7 @@ function renderNewTabGrid() {
 
 function syncInternalPage(url) {
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
-  const isNewTab = Boolean(activeTab && !activeTab.has_webview && (url || "") === "");
+  const isNewTab = Boolean(activeTab && isBlankUrl(url));
   const nextPage = internalPageForUrl(url);
   const changed = nextPage !== activeInternalPage;
   activeInternalPage = nextPage;
@@ -706,9 +711,7 @@ function applyNavState(payload) {
   activeTabLoading = Boolean(payload.loading);
   setLoading(activeTabLoading);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
-  const internal =
-    internalPageForUrl(currentUrl) !== "" ||
-    Boolean(activeTab && !activeTab.has_webview && currentUrl === "");
+  const internal = internalPageForUrl(currentUrl) !== "" || isBlankUrl(currentUrl);
   backBtn.disabled = internal || !payload.can_go_back;
   forwardBtn.disabled = internal || !payload.can_go_forward;
   reloadBtn.disabled = internal || currentUrl.length === 0;

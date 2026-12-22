@@ -7,6 +7,7 @@ const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: usize = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
+const CUSTOM_LIST_FILE: &str = "custom.txt";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileStamp {
@@ -143,21 +144,30 @@ pub fn needs_refresh(cache_dir: &Path) -> bool {
         .any(|source| !is_fresh(&cache_dir.join(source.name), CACHE_TTL))
 }
 
+fn read_list_file(cache_dir: &Path, file_name: &str) -> Option<FilterList> {
+    let path = cache_dir.join(file_name);
+    let content = fs::read_to_string(&path).ok()?;
+    if content.trim().is_empty() {
+        return None;
+    }
+    let name = file_name.trim_end_matches(".txt").to_string();
+    let stamp = file_stamp(&path);
+    Some(FilterList {
+        name,
+        content,
+        stamp,
+    })
+}
+
 pub fn read_cached(cache_dir: &Path) -> Vec<FilterList> {
     let mut lists = Vec::new();
     for source in SOURCES {
-        let path = cache_dir.join(source.name);
-        if let Ok(content) = fs::read_to_string(&path) {
-            if !content.trim().is_empty() {
-                let name = source.name.trim_end_matches(".txt").to_string();
-                let stamp = file_stamp(&path);
-                lists.push(FilterList {
-                    name,
-                    content,
-                    stamp,
-                });
-            }
+        if let Some(list) = read_list_file(cache_dir, source.name) {
+            lists.push(list);
         }
+    }
+    if let Some(custom) = read_list_file(cache_dir, CUSTOM_LIST_FILE) {
+        lists.push(custom);
     }
     lists
 }
@@ -284,6 +294,29 @@ mod tests {
         assert_eq!(lists.len(), 1);
         assert_eq!(lists[0].name, "easylist");
         assert!(lists[0].content.contains("||ads.example.com^"));
+        assert!(lists[0].stamp.is_some());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_optional_custom_list_and_skips_empty() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("mirlum-custom-test-{stamp}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let custom_path = dir.join("custom.txt");
+        write_atomic(&custom_path, "   \n").unwrap();
+        assert!(read_cached(&dir).is_empty());
+
+        write_atomic(&custom_path, "||custom-ad.example^\n").unwrap();
+        let lists = read_cached(&dir);
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].name, "custom");
+        assert!(lists[0].content.contains("||custom-ad.example^"));
         assert!(lists[0].stamp.is_some());
 
         let _ = fs::remove_dir_all(&dir);

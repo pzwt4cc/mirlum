@@ -1,6 +1,7 @@
 pub mod adblock;
 pub mod content_blocker;
 pub mod filter_lists;
+pub mod storage;
 pub mod tabs;
 
 use std::collections::HashMap;
@@ -71,6 +72,12 @@ struct FilterState(Mutex<FilterInner>);
 #[derive(Default)]
 struct TabsState(Mutex<tabs::TabStore>);
 
+#[derive(Default)]
+struct LibraryState(Mutex<storage::LibraryStore>);
+
+#[derive(Default)]
+struct UiOverlay(Mutex<f64>);
+
 #[derive(Clone, Serialize)]
 struct NavState {
     url: String,
@@ -102,24 +109,32 @@ fn resolve_target_url(raw: &str) -> Option<Url> {
     }
 }
 
-fn logical_bounds(window: &Window) -> (f64, f64, f64) {
+fn logical_bounds(window: &Window, overlay: f64) -> (f64, f64, f64) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let size = window.inner_size().unwrap_or_default();
     let width = (size.width as f64 / scale).max(1.0);
     let height = (size.height as f64 / scale).max(CHROME_TOP_HEIGHT);
-    let ui_height = CHROME_TOP_HEIGHT.min(height);
+    let ui_height = (CHROME_TOP_HEIGHT + overlay.max(0.0)).min(height);
     let content_height = (height - ui_height).max(0.0);
     (width, ui_height, content_height)
 }
 
-fn sync_tab_bounds(window: &Window, webview: &Webview) {
-    let (width, ui_height, content_height) = logical_bounds(window);
+fn overlay_height(app: &AppHandle) -> f64 {
+    app.state::<UiOverlay>()
+        .0
+        .lock()
+        .map(|guard| *guard)
+        .unwrap_or(0.0)
+}
+
+fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
+    let (width, ui_height, content_height) = logical_bounds(window, overlay_height(app));
     let _ = webview.set_position(LogicalPosition::new(0.0, ui_height));
     let _ = webview.set_size(LogicalSize::new(width, content_height));
 }
 
 fn sync_layout(app: &AppHandle, window: &Window) {
-    let (width, ui_height, content_height) = logical_bounds(window);
+    let (width, ui_height, content_height) = logical_bounds(window, overlay_height(app));
     if let Some(ui) = window.get_webview(UI_LABEL) {
         let _ = ui.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = ui.set_size(LogicalSize::new(width, ui_height));
@@ -136,6 +151,18 @@ fn sync_layout(app: &AppHandle, window: &Window) {
             let _ = content.set_position(LogicalPosition::new(0.0, ui_height));
             let _ = content.set_size(LogicalSize::new(width, content_height));
         }
+    }
+}
+
+fn emit_library_snapshot(app: &AppHandle) {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| store.snapshot());
+    if let Some(snapshot) = snapshot {
+        let _ = app.emit_to(UI_LABEL, "library-state", snapshot);
     }
 }
 
@@ -165,6 +192,18 @@ fn emit_tabs_snapshot(app: &AppHandle) {
     }
 }
 
+fn record_finished_visit(app: &AppHandle, url: &str, title: &str) {
+    let recorded = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| store.record_visit(url, title))
+        .unwrap_or(false);
+    if recorded {
+        emit_library_snapshot(app);
+    }
+}
+
 fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
     let label = tabs::TabStore::webview_label(tab_id);
     #[cfg(target_os = "linux")]
@@ -176,13 +215,18 @@ fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
             let view = platform.inner();
             let can_go_back = view.can_go_back();
             let can_go_forward = view.can_go_forward();
+            let mut visit_title = String::new();
             if let Ok(mut store) = app_handle.state::<TabsState>().0.lock() {
                 if let Some(tab) = store.get_mut(tab_id) {
-                    tab.url = next_url;
+                    tab.url = next_url.clone();
                     tab.loading = loading;
                     tab.can_go_back = can_go_back;
                     tab.can_go_forward = can_go_forward;
+                    visit_title = tab.title.clone();
                 }
+            }
+            if !loading {
+                record_finished_visit(&app_handle, &next_url, &visit_title);
             }
             emit_tabs_snapshot(&app_handle);
         });
@@ -191,20 +235,36 @@ fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
         }
     }
 
+    let mut visit_title = String::new();
     if let Ok(mut store) = app.state::<TabsState>().0.lock() {
         if let Some(tab) = store.get_mut(tab_id) {
-            tab.url = url;
+            tab.url = url.clone();
             tab.loading = loading;
+            visit_title = tab.title.clone();
         }
+    }
+    if !loading {
+        record_finished_visit(app, &url, &visit_title);
     }
     emit_tabs_snapshot(app);
 }
 
 fn update_tab_title(app: &AppHandle, tab_id: u64, title: String) {
+    let mut current_url = String::new();
     if let Ok(mut store) = app.state::<TabsState>().0.lock() {
         if let Some(tab) = store.get_mut(tab_id) {
-            tab.title = title;
+            tab.title = title.clone();
+            current_url = tab.url.clone();
         }
+    }
+    let changed = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| store.update_title(&current_url, &title))
+        .unwrap_or(false);
+    if changed {
+        emit_library_snapshot(app);
     }
     emit_tabs_snapshot(app);
 }
@@ -521,7 +581,7 @@ fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: u64) {
             continue;
         };
         if id == active_id {
-            sync_tab_bounds(window, &webview);
+            sync_tab_bounds(app, window, &webview);
             let _ = webview.show();
         } else {
             let _ = webview.hide();
@@ -545,7 +605,7 @@ fn create_tab_webview(
     target: Url,
 ) -> Result<(), String> {
     let label = tabs::TabStore::webview_label(tab_id);
-    let (width, ui_height, content_height) = logical_bounds(window);
+    let (width, ui_height, content_height) = logical_bounds(window, overlay_height(app));
     let blank = Url::parse("about:blank").map_err(|e| e.to_string())?;
 
     let nav_app = app.clone();
@@ -676,6 +736,84 @@ fn active_tab_id(app: &AppHandle) -> Option<u64> {
         .lock()
         .ok()
         .map(|store| store.active_id())
+}
+
+#[tauri::command]
+fn set_ui_overlay(app: AppHandle, height: f64) -> Result<(), String> {
+    if let Ok(mut guard) = app.state::<UiOverlay>().0.lock() {
+        *guard = height.max(0.0);
+    }
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        sync_layout(&app, &window);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_library_state(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.snapshot())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_suggestions(app: AppHandle, query: String) -> Result<Vec<storage::Suggestion>, String> {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.suggest(&query, 6))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn bookmark_toggle(
+    app: AppHandle,
+    url: String,
+    title: String,
+) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.toggle_bookmark(&url, &title);
+            store.snapshot()
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn bookmark_remove(app: AppHandle, url: String) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.remove_bookmark(&url);
+            store.snapshot()
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn history_clear(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.clear_history();
+            store.snapshot()
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -984,7 +1122,14 @@ pub fn run() {
     tauri::Builder::default()
         .manage(FilterState::default())
         .manage(TabsState::default())
+        .manage(LibraryState::default())
+        .manage(UiOverlay::default())
         .setup(|app| {
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
+                    *guard = storage::LibraryStore::load(data_dir);
+                }
+            }
             let window = WindowBuilder::new(app, WINDOW_LABEL)
                 .title("Mirlum")
                 .inner_size(1200.0, 800.0)
@@ -992,7 +1137,7 @@ pub fn run() {
                 .background_color(BG_COLOR)
                 .build()?;
 
-            let (width, ui_height, _) = logical_bounds(&window);
+            let (width, ui_height, _) = logical_bounds(&window, 0.0);
             let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
                 .background_color(BG_COLOR);
 
@@ -1020,6 +1165,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_ui_overlay,
+            get_library_state,
+            get_suggestions,
+            bookmark_toggle,
+            bookmark_remove,
+            history_clear,
             get_tabs_state,
             tab_create,
             tab_switch,

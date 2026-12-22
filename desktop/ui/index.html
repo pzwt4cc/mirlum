@@ -37,13 +37,46 @@
           </button>
         </div>
         <form id="address-form" class="address-form" autocomplete="off">
-          <input id="address-input" class="address-input" type="text" spellcheck="false" aria-label="Address" />
+          <input id="address-input" class="address-input" type="text" spellcheck="false" aria-label="Address" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false" />
         </form>
-        <div class="toolbar-spacer" aria-hidden="true"></div>
+        <div class="toolbar-actions">
+          <button id="bookmark-btn" class="icon-btn" type="button" aria-label="Toggle bookmark" title="Bookmark" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3.5l2.6 5.27 5.82.85-4.21 4.1.99 5.79L12 16.77l-5.2 2.74.99-5.79-4.21-4.1 5.82-.85z" />
+            </svg>
+          </button>
+          <button id="library-btn" class="icon-btn" type="button" aria-label="History and bookmarks" title="History and bookmarks" aria-expanded="false" aria-controls="library-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16" />
+              <path d="M4 12h16" />
+              <path d="M4 18h10" />
+            </svg>
+          </button>
+        </div>
       </header>
       <div class="progress-track">
         <div id="progress-bar" class="progress-bar"></div>
       </div>
+      <div id="suggestions" class="suggestions" role="listbox" hidden></div>
+      <section id="library-panel" class="library-panel" aria-label="History and bookmarks" hidden>
+        <div class="library-header">
+          <div class="library-tabs" role="tablist" aria-label="Library sections">
+            <button id="library-tab-bookmarks" class="library-tab active" type="button" role="tab" aria-selected="true">Bookmarks</button>
+            <button id="library-tab-history" class="library-tab" type="button" role="tab" aria-selected="false">History</button>
+          </div>
+          <div class="library-header-actions">
+            <button id="history-clear-btn" class="text-btn" type="button" hidden>Clear</button>
+            <button id="library-close-btn" class="icon-btn library-close-btn" type="button" aria-label="Close panel">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12" />
+                <path d="M18 6l-12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="library-list" class="library-list" role="list"></div>
+        <p id="library-empty" class="library-empty" hidden></p>
+      </section>
     </div>
     <script src="app.js"></script>
   </body>

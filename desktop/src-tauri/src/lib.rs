@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
@@ -140,12 +140,13 @@ pub(crate) struct FilterSyncBusy(pub(crate) AtomicBool);
 
 const SESSION_FILE: &str = "session.json";
 const FOLDERS_FILE: &str = "folders.json";
-const SESSION_THROTTLE: Duration = Duration::from_secs(1);
+const SESSION_DEBOUNCE: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
 struct SessionInner {
     path: Option<PathBuf>,
-    last_saved: Option<Instant>,
+    generation: u64,
+    dirty: bool,
 }
 
 #[derive(Default)]
@@ -197,30 +198,62 @@ fn is_restorable_url(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://") || is_internal_url(url)
 }
 
+fn flush_session_path(app: &AppHandle, path: &Path) {
+    if let Ok(store) = app.state::<TabsState>().0.lock() {
+        if let Err(err) = store.save_session(path) {
+            eprintln!("session write error: {err}");
+        }
+    }
+}
+
 fn persist_session(app: &AppHandle, force: bool) {
-    let path = {
+    if force {
+        let path = {
+            let state = app.state::<SessionState>();
+            let Ok(mut guard) = state.0.lock() else {
+                return;
+            };
+            guard.generation = guard.generation.wrapping_add(1);
+            guard.dirty = false;
+            guard.path.clone()
+        };
+        if let Some(path) = path {
+            flush_session_path(app, &path);
+        }
+        return;
+    }
+
+    let scheduled_gen = {
         let state = app.state::<SessionState>();
         let Ok(mut guard) = state.0.lock() else {
             return;
         };
-        let Some(path) = guard.path.clone() else {
+        if guard.path.is_none() {
             return;
-        };
-        if !force {
-            if let Some(last) = guard.last_saved {
-                if last.elapsed() < SESSION_THROTTLE {
-                    return;
-                }
-            }
         }
-        guard.last_saved = Some(Instant::now());
-        path
+        guard.generation = guard.generation.wrapping_add(1);
+        guard.dirty = true;
+        guard.generation
     };
-    if let Ok(store) = app.state::<TabsState>().0.lock() {
-        if let Err(err) = store.save_session(&path) {
-            eprintln!("session write error: {err}");
+
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SESSION_DEBOUNCE);
+        let path = {
+            let state = app_handle.state::<SessionState>();
+            let Ok(mut guard) = state.0.lock() else {
+                return;
+            };
+            if !guard.dirty || guard.generation != scheduled_gen {
+                return;
+            }
+            guard.dirty = false;
+            guard.path.clone()
+        };
+        if let Some(path) = path {
+            flush_session_path(&app_handle, &path);
         }
-    }
+    });
 }
 
 pub(crate) fn is_blank_url(url: &str) -> bool {
@@ -1678,6 +1711,9 @@ pub fn run() {
             commands::set_ui_overlay,
             commands::get_downloads,
             commands::download_cancel,
+            commands::download_open,
+            commands::download_reveal,
+            commands::downloads_clear_finished,
             commands::downloads_open_dir,
             commands::get_library_state,
             commands::get_suggestions,
@@ -1687,6 +1723,7 @@ pub fn run() {
             commands::history_delete,
             commands::bookmark_list,
             commands::history_clear,
+            commands::history_clear_today,
             commands::get_tabs_state,
             commands::tab_create,
             commands::tab_switch,

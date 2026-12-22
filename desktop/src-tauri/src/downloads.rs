@@ -87,6 +87,16 @@ impl DownloadStore {
         }
     }
 
+    pub fn get(&self, id: u64) -> Option<DownloadItem> {
+        self.items.iter().find(|d| d.id == id).cloned()
+    }
+
+    pub fn clear_finished(&mut self) -> bool {
+        let before = self.items.len();
+        self.items.retain(|d| d.status == "downloading");
+        self.items.len() != before
+    }
+
     pub fn snapshot(&self) -> Vec<DownloadItem> {
         self.items.clone()
     }
@@ -123,6 +133,12 @@ mod tests {
         store.set_status(id, "done");
         assert_eq!(store.snapshot()[0].progress, 1.0);
         assert_eq!(store.snapshot()[0].status, "done");
+        let active_id = store.start("active.bin".to_string(), dir.join("active.bin").to_string_lossy().to_string());
+        assert!(store.get(active_id).is_some());
+        assert!(store.clear_finished());
+        assert_eq!(store.snapshot().len(), 1);
+        assert_eq!(store.snapshot()[0].id, active_id);
+        assert!(!store.clear_finished());
 
         let _ = fs::remove_dir_all(&dir);
     }

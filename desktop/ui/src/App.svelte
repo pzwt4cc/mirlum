@@ -86,6 +86,15 @@
   let libraryTotalCount = $derived(
     activeLibraryTab === "bookmarks" ? library.bookmarks.length : library.history.length
   );
+  let hasFinishedDownloads = $derived(downloads.some((d) => d.status !== "downloading"));
+
+  function downloadStatusLabel(dl) {
+    if (dl.status === "downloading") return `${Math.round((dl.progress || 0) * 100)}%`;
+    if (dl.status === "done") return t("dlDone", lang);
+    if (dl.status === "canceled") return t("dlCanceled", lang);
+    if (dl.status === "failed") return t("dlFailed", lang);
+    return dl.status;
+  }
 
   $effect(() => {
     if (activeInternalPage === INTERNAL_BOOKMARKS) activeLibraryTab = "bookmarks";
@@ -551,12 +560,19 @@
       <div class="library-header-actions">
         <input id="library-search" class="library-search" type="search" placeholder={t("searchPlaceholder", lang)} spellcheck="false" aria-label={t("filterLibrary", lang)} bind:value={librarySearch} />
         <button
+          id="history-clear-today-btn"
+          class="text-btn"
+          type="button"
+          hidden={activeLibraryTab === "bookmarks" || libraryTotalCount === 0}
+          onclick={() => invoke("history_clear_today").then(applyLibraryState).catch(() => {})}
+        >{t("clearToday", lang)}</button>
+        <button
           id="history-clear-btn"
           class="text-btn"
           type="button"
           hidden={activeLibraryTab === "bookmarks" || libraryTotalCount === 0}
           onclick={() => invoke("history_clear").then(applyLibraryState).catch(() => {})}
-        >{t("clear", lang)}</button>
+        >{t("clearAll", lang)}</button>
       </div>
     </div>
 
@@ -620,6 +636,9 @@
     <div class="library-header">
       <span class="settings-title">{t("downloads", lang)}</span>
       <div class="library-header-actions">
+        {#if hasFinishedDownloads}
+          <button id="downloads-clear-btn" class="text-btn" type="button" onclick={() => invoke("downloads_clear_finished").catch(() => {})}>{t("clearFinished", lang)}</button>
+        {/if}
         <button id="downloads-open-btn" class="text-btn" type="button" onclick={() => invoke("downloads_open_dir").catch(() => {})}>{t("openFolder", lang)}</button>
       </div>
     </div>
@@ -631,16 +650,31 @@
           <div class="library-row" role="listitem">
             <div class="entry-text">
               <span class="entry-title">{dl.filename}</span>
-              <span class="entry-url">{dl.status === "downloading" ? `${Math.round((dl.progress || 0) * 100)}%` : dl.status}</span>
+              <span class="entry-url">{downloadStatusLabel(dl)}</span>
               {#if dl.status === "downloading"}
                 <div class="download-progress">
                   <div class="download-progress-fill" style:transform={`scaleX(${Math.max(0, Math.min(1, dl.progress || 0))})`}></div>
                 </div>
               {/if}
             </div>
-            {#if dl.status === "downloading"}
-              <button class="text-btn" type="button" onclick={() => invoke("download_cancel", { id: dl.id }).catch(() => {})}>{t("cancel", lang)}</button>
-            {/if}
+            <div class="row-actions">
+              {#if dl.status === "downloading"}
+                <button class="text-btn" type="button" onclick={() => invoke("download_cancel", { id: dl.id }).catch(() => {})}>{t("cancel", lang)}</button>
+              {:else}
+                {#if dl.status === "done"}
+                  <button class="text-btn" type="button" onclick={() => invoke("download_open", { id: dl.id }).catch(() => {})}>{t("openFile", lang)}</button>
+                {/if}
+                <button
+                  class="icon-btn row-action-btn"
+                  type="button"
+                  title={t("showInFolder", lang)}
+                  aria-label={t("showInFolder", lang)}
+                  onclick={() => invoke("download_reveal", { id: dl.id }).catch(() => {})}
+                >
+                  <Icon name="folder" />
+                </button>
+              {/if}
+            </div>
           </div>
         {/each}
       {/if}

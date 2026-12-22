@@ -295,6 +295,16 @@ impl LibraryStore {
         self.save_history();
     }
 
+    pub fn clear_history_since(&mut self, since_secs: u64) -> usize {
+        let before = self.history.len();
+        self.history.retain(|item| item.visited_at < since_secs);
+        let removed = before.saturating_sub(self.history.len());
+        if removed > 0 {
+            self.save_history();
+        }
+        removed
+    }
+
     pub fn toggle_bookmark(&mut self, url: &str, title: &str) -> bool {
         let trimmed = url.trim();
         if !is_http_url(trimmed) {
@@ -351,11 +361,21 @@ impl LibraryStore {
                 });
             }
         }
-        for item in &self.history {
+        let mut history_matches: Vec<&HistoryEntry> = self
+            .history
+            .iter()
+            .filter(|item| matches_query(&item.url, &item.title, &needle) && !seen.contains(item.url.as_str()))
+            .collect();
+        history_matches.sort_by(|a, b| {
+            b.visit_count
+                .cmp(&a.visit_count)
+                .then_with(|| b.visited_at.cmp(&a.visited_at))
+        });
+        for item in history_matches {
             if out.len() >= limit {
                 break;
             }
-            if matches_query(&item.url, &item.title, &needle) && seen.insert(item.url.as_str()) {
+            if seen.insert(item.url.as_str()) {
                 out.push(Suggestion {
                     url: item.url.clone(),
                     title: item.title.clone(),
@@ -435,5 +455,40 @@ mod tests {
         assert!(reloaded.snapshot().history.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sorts_history_suggestions_by_frequency_then_recency_and_clears_since() {
+        let mut store = LibraryStore::memory();
+        store.history = vec![
+            super::HistoryEntry {
+                url: "https://rare-new.example/".to_string(),
+                title: "Rare New".to_string(),
+                visited_at: 200,
+                visit_count: 1,
+            },
+            super::HistoryEntry {
+                url: "https://freq-old.example/".to_string(),
+                title: "Freq Old".to_string(),
+                visited_at: 100,
+                visit_count: 5,
+            },
+            super::HistoryEntry {
+                url: "https://freq-new.example/".to_string(),
+                title: "Freq New".to_string(),
+                visited_at: 150,
+                visit_count: 5,
+            },
+        ];
+
+        let ranked = store.suggest("example", 10);
+        assert_eq!(ranked.len(), 3);
+        assert_eq!(ranked[0].url, "https://freq-new.example/");
+        assert_eq!(ranked[1].url, "https://freq-old.example/");
+        assert_eq!(ranked[2].url, "https://rare-new.example/");
+
+        assert_eq!(store.clear_history_since(150), 2);
+        assert_eq!(store.list_history("", 10).len(), 1);
+        assert_eq!(store.list_history("", 10)[0].url, "https://freq-old.example/");
     }
 }

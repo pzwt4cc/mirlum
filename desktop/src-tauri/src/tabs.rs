@@ -45,25 +45,32 @@ pub struct SavedTab {
     pub folder_id: Option<u64>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClosedTab {
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub index: usize,
+    #[serde(default)]
+    pub folder_id: Option<u64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionData {
     pub tabs: Vec<SavedTab>,
+    #[serde(default)]
+    pub folders: Vec<TabFolder>,
     pub active_index: usize,
+    #[serde(default)]
+    pub closed_tabs: Vec<ClosedTab>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseResult {
     pub closed_had_webview: bool,
     pub active_tab_id: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ClosedTab {
-    url: String,
-    title: String,
-    index: usize,
-    folder_id: Option<u64>,
 }
 
 const MAX_CLOSED_STACK: usize = 25;
@@ -373,19 +380,26 @@ impl TabStore {
                 folder_id: tab.folder_id,
             })
             .collect();
-        SessionData { tabs, active_index }
+        SessionData {
+            tabs,
+            folders: self.folders.clone(),
+            active_index,
+            closed_tabs: self.closed_stack.clone(),
+        }
     }
 
     pub fn restore(&mut self, session: SessionData, allowed_url: impl Fn(&str) -> bool) {
+        if !session.folders.is_empty() {
+            let max_id = session.folders.iter().map(|f| f.id).max().unwrap_or(0);
+            self.next_folder_id = max_id.saturating_add(1).max(1);
+            self.folders = session.folders;
+        }
         let mut restored = Vec::new();
         let mut next_active = None;
         let mut id = 1u64;
         for (idx, saved) in session.tabs.into_iter().enumerate() {
             let trimmed = saved.url.trim();
             if !trimmed.is_empty() && !allowed_url(trimmed) {
-                continue;
-            }
-            if trimmed.is_empty() {
                 continue;
             }
             if idx == session.active_index {
@@ -411,6 +425,16 @@ impl TabStore {
             });
             id += 1;
         }
+        self.closed_stack = session
+            .closed_tabs
+            .into_iter()
+            .filter(|c| !c.url.trim().is_empty() && allowed_url(c.url.trim()))
+            .rev()
+            .take(MAX_CLOSED_STACK)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         if restored.is_empty() {
             return;
         }
@@ -425,6 +449,9 @@ impl TabStore {
 
     pub fn load_session(path: &Path) -> Option<SessionData> {
         let raw = std::fs::read_to_string(path).ok()?;
+        if raw.trim().is_empty() {
+            return None;
+        }
         serde_json::from_str(&raw).ok()
     }
 
@@ -537,10 +564,11 @@ mod tests {
         let mut restored = TabStore::new();
         restored.restore(loaded, |u| u.starts_with("https://"));
         let snap = restored.snapshot();
-        assert_eq!(snap.tabs.len(), 1);
+        assert_eq!(snap.tabs.len(), 2);
         assert_eq!(snap.tabs[0].url, "https://example.com/");
         assert!(snap.tabs[0].pinned);
         assert!(!snap.tabs[0].has_webview);
+        assert_eq!(snap.tabs[1].url, "");
 
         let _ = std::fs::remove_file(&path);
     }
@@ -593,6 +621,64 @@ mod tests {
         assert_eq!(store.get(1).unwrap().folder_id, None);
         assert_eq!(store.get(tab_in.id).unwrap().folder_id, None);
         assert!(!store.folder_delete(unnamed.id));
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn persists_folders_active_tab_blank_tabs_and_closed_stack() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("mirlum-full-session-{stamp}.json"));
+
+        assert!(TabStore::load_session(&path).is_none());
+        std::fs::write(&path, "   ").unwrap();
+        assert!(TabStore::load_session(&path).is_none());
+        std::fs::write(&path, "{broken").unwrap();
+        assert!(TabStore::load_session(&path).is_none());
+
+        let mut store = TabStore::new();
+        let folder = store.folder_create("Research".to_string());
+        store.folder_toggle(folder.id);
+        let second = store.create_in_folder("https://rust-lang.org/".to_string(), Some(folder.id));
+        if let Some(t) = store.get_mut(second.id) {
+            t.title = "Rust".to_string();
+        }
+        let internal = store.create("mirlum://settings".to_string());
+        if let Some(t) = store.get_mut(internal.id) {
+            t.title = "Settings".to_string();
+        }
+        let closed = store.create("https://closed.example/".to_string());
+        if let Some(t) = store.get_mut(closed.id) {
+            t.title = "Closed".to_string();
+        }
+        store.close(closed.id);
+        assert!(store.switch(second.id));
+        store.save_session(&path).unwrap();
+
+        let loaded = TabStore::load_session(&path).unwrap();
+        let mut restored = TabStore::new();
+        restored.restore(loaded, |u| u.starts_with("https://") || u.starts_with("mirlum://"));
+        let snap = restored.snapshot();
+        assert_eq!(snap.folders.len(), 1);
+        assert_eq!(snap.folders[0].name, "Research");
+        assert!(snap.folders[0].collapsed);
+        assert_eq!(snap.tabs.len(), 3);
+        assert_eq!(snap.tabs[0].url, "");
+        assert_eq!(snap.tabs[1].url, "https://rust-lang.org/");
+        assert_eq!(snap.tabs[1].title, "Rust");
+        assert_eq!(snap.tabs[1].folder_id, Some(folder.id));
+        assert!(!snap.tabs[1].has_webview);
+        assert_eq!(snap.tabs[2].url, "mirlum://settings");
+        assert_eq!(snap.active_tab_id, snap.tabs[1].id);
+
+        let reopened = restored.reopen_closed().unwrap();
+        assert_eq!(reopened.url, "https://closed.example/");
+        assert_eq!(reopened.title, "Closed");
 
         let _ = std::fs::remove_file(&path);
     }

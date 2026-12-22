@@ -56,7 +56,13 @@
   let showZoomBadge = $derived(zoomChanged || zoomFlash || zoomPopupOpen);
   let canBookmark = $derived(isHttpUrl(nav.url));
   let bookmarked = $derived(canBookmark && bookmarks.some((b) => b.url === nav.url));
-  let hasActiveDownload = $derived(downloads.some((d) => d.status === "downloading"));
+  let activeDownloads = $derived(downloads.filter((d) => d.status === "downloading"));
+  let hasActiveDownload = $derived(activeDownloads.length > 0);
+  let activeDownloadProgress = $derived.by(() => {
+    if (activeDownloads.length === 0) return 0;
+    const sum = activeDownloads.reduce((acc, d) => acc + Math.max(0, Math.min(1, d.progress || 0)), 0);
+    return sum / activeDownloads.length;
+  });
   let isLibrary = $derived(activeInternalPage === INTERNAL_HISTORY || activeInternalPage === "mirlum://bookmarks");
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
@@ -328,6 +334,11 @@
       onclick={() => onOpenInternal(INTERNAL_DOWNLOADS)}
     >
       <Icon name="download" />
+      {#if hasActiveDownload}
+        <span class="downloads-btn-progress" aria-hidden="true">
+          <span class="downloads-btn-progress-fill" style:transform={`scaleX(${Math.max(0.08, activeDownloadProgress)})`}></span>
+        </span>
+      {/if}
     </button>
     <button
       id="library-btn"

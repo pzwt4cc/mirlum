@@ -301,29 +301,96 @@ pub(crate) fn download_cancel(app: AppHandle, id: u64) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub(crate) fn downloads_open_dir(app: AppHandle) -> Result<(), String> {
-    let dir = downloads_dir(&app)?;
-    let _ = std::fs::create_dir_all(&dir);
+fn open_path_with_os(path: &std::path::Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
-            .arg(dir)
+            .arg(path)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("explorer")
-            .arg(dir)
+            .arg(path)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
-        let _ = dir;
+        let _ = path;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn download_open(app: AppHandle, id: u64) -> Result<(), String> {
+    let item = app
+        .state::<DownloadsState>()
+        .0
+        .lock()
+        .map(|store| store.get(id))
+        .map_err(|e| e.to_string())?;
+    let Some(item) = item else {
+        return Ok(());
+    };
+    let path = std::path::PathBuf::from(&item.path);
+    if !path.exists() {
+        return Err("file not found".to_string());
+    }
+    open_path_with_os(&path)
+}
+
+#[tauri::command]
+pub(crate) fn download_reveal(app: AppHandle, id: u64) -> Result<(), String> {
+    let item = app
+        .state::<DownloadsState>()
+        .0
+        .lock()
+        .map(|store| store.get(id))
+        .map_err(|e| e.to_string())?;
+    let Some(item) = item else {
+        return Ok(());
+    };
+    let path = std::path::PathBuf::from(&item.path);
+    #[cfg(target_os = "windows")]
+    {
+        if path.exists() {
+            std::process::Command::new("explorer")
+                .arg(format!("/select,{}", path.display()))
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+    }
+    let dir = path
+        .parent()
+        .filter(|p| p.exists())
+        .map(std::path::PathBuf::from)
+        .unwrap_or(downloads_dir(&app)?);
+    let _ = std::fs::create_dir_all(&dir);
+    open_path_with_os(&dir)
+}
+
+#[tauri::command]
+pub(crate) fn downloads_clear_finished(app: AppHandle) -> Result<(), String> {
+    let changed = app
+        .state::<DownloadsState>()
+        .0
+        .lock()
+        .map(|mut store| store.clear_finished())
+        .map_err(|e| e.to_string())?;
+    if changed {
+        crate::emit_downloads_snapshot(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn downloads_open_dir(app: AppHandle) -> Result<(), String> {
+    let dir = downloads_dir(&app)?;
+    let _ = std::fs::create_dir_all(&dir);
+    open_path_with_os(&dir)
 }
 
 #[tauri::command]
@@ -423,6 +490,26 @@ pub(crate) fn history_clear(app: AppHandle) -> Result<storage::LibrarySnapshot, 
         .lock()
         .map(|mut store| {
             store.clear_history();
+            store.snapshot()
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub(crate) fn history_clear_today(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let since = now.saturating_sub(24 * 60 * 60);
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.clear_history_since(since);
             store.snapshot()
         })
         .map_err(|e| e.to_string())?;

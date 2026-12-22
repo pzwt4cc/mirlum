@@ -322,12 +322,25 @@ fn overlay_height(app: &AppHandle) -> f64 {
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GtkSyncResult {
+    NotFixed,
+    Unchanged,
+    Updated,
+}
+
+#[cfg(target_os = "linux")]
 thread_local! {
     static NATIVE_WEBVIEWS: std::cell::RefCell<HashMap<String, webkit2gtk::WebView>> = Default::default();
+    static LAST_BOUNDS: std::cell::RefCell<HashMap<String, (i32, i32, i32, i32)>> = Default::default();
+    static IN_SIZE_ALLOCATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(target_os = "linux")]
 fn cache_native_webview(label: String, view: webkit2gtk::WebView) {
+    LAST_BOUNDS.with(|bounds| {
+        bounds.borrow_mut().remove(&label);
+    });
     NATIVE_WEBVIEWS.with(|cache| {
         cache.borrow_mut().insert(label, view);
     });
@@ -338,33 +351,111 @@ fn remove_native_webview(label: &str) {
     NATIVE_WEBVIEWS.with(|cache| {
         cache.borrow_mut().remove(label);
     });
+    LAST_BOUNDS.with(|bounds| {
+        bounds.borrow_mut().remove(label);
+    });
 }
 
 #[cfg(not(target_os = "linux"))]
 fn remove_native_webview(_label: &str) {}
 
 #[cfg(target_os = "linux")]
-fn sync_gtk_fixed_bounds(label: &str, x: f64, y: f64, width: f64, height: f64) {
+fn sync_gtk_fixed_bounds(label: &str, x: f64, y: f64, width: f64, height: f64) -> GtkSyncResult {
     if !glib::MainContext::default().is_owner() {
-        return;
+        return GtkSyncResult::NotFixed;
     }
-    let ix = x.round() as i32;
-    let iy = y.round() as i32;
-    let iw = width.round() as i32;
-    let ih = height.round() as i32;
+    let ix = x.max(0.0).round() as i32;
+    let iy = y.max(0.0).round() as i32;
+    let iw = width.max(0.0).round() as i32;
+    let ih = height.max(0.0).round() as i32;
     let maybe_view = NATIVE_WEBVIEWS.with(|cache| cache.borrow().get(label).cloned());
-    if let Some(wv) = maybe_view {
-        use gtk::prelude::{Cast, FixedExt, WidgetExt};
-        if let Some(parent) = wv.parent() {
-            if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
-                wv.set_size_request(iw, ih);
-                fixed.move_(&wv, ix, iy);
-                let fa = fixed.allocation();
-                wv.size_allocate(&gtk::Allocation::new(fa.x() + ix, fa.y() + iy, iw, ih));
+    let Some(wv) = maybe_view else {
+        return GtkSyncResult::NotFixed;
+    };
+    use gtk::prelude::{Cast, FixedExt, WidgetExt};
+    let Some(parent) = wv.parent() else {
+        return GtkSyncResult::NotFixed;
+    };
+    let Ok(fixed) = parent.downcast::<gtk::Fixed>() else {
+        return GtkSyncResult::NotFixed;
+    };
+    let fa = fixed.allocation();
+    let target = (ix, iy, iw, ih);
+    let alloc_x = fa.x() + ix;
+    let alloc_y = fa.y() + iy;
+    let cur = wv.allocation();
+    let unchanged = LAST_BOUNDS.with(|bounds| bounds.borrow().get(label).copied() == Some(target))
+        && cur.x() == alloc_x
+        && cur.y() == alloc_y
+        && cur.width() == iw
+        && cur.height() == ih;
+    if unchanged {
+        return GtkSyncResult::Unchanged;
+    }
+    LAST_BOUNDS.with(|bounds| {
+        bounds.borrow_mut().insert(label.to_string(), target);
+    });
+    wv.set_size_request(iw, ih);
+    fixed.move_(&wv, ix, iy);
+    wv.size_allocate(&gtk::Allocation::new(alloc_x, alloc_y, iw, ih));
+    GtkSyncResult::Updated
+}
+
+#[cfg(target_os = "linux")]
+fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
+    use gtk::prelude::WidgetExt;
+
+    let Ok(vbox) = window.default_vbox() else {
+        return;
+    };
+    vbox.connect_size_allocate(move |_widget, alloc| {
+        if IN_SIZE_ALLOCATE.with(|flag| flag.replace(true)) {
+            return;
+        }
+        let width = alloc.width().max(0) as f64;
+        let height = alloc.height().max(0) as f64;
+        if width >= 1.0 && height >= 1.0 {
+            let maybe_state = (|| {
+                let settings_state = app.state::<SettingsState>();
+                let position = settings_state.0.try_lock().ok()?.get().tab_position;
+                let overlay_state = app.state::<UiOverlay>();
+                let overlay = *overlay_state.0.try_lock().ok()?;
+                let tabs_state = app.state::<TabsState>();
+                let tabs_guard = tabs_state.0.try_lock().ok()?;
+                let active_id = tabs_guard.active_id();
+                let full_ui = tabs_guard
+                    .active()
+                    .map(|tab| is_internal_url(&tab.url) || (!tab.has_webview && tab.url.is_empty()))
+                    .unwrap_or(false);
+                Some((position, overlay, active_id, full_ui))
+            })();
+            if let Some((position, overlay, active_id, full_ui)) = maybe_state {
+                let layout = compute_layout(width, height, position, overlay, full_ui);
+                let _ = sync_gtk_fixed_bounds(
+                    UI_LABEL,
+                    0.0,
+                    0.0,
+                    layout.ui_width,
+                    layout.ui_height,
+                );
+                if !full_ui {
+                    let label = tabs::TabStore::webview_label(active_id);
+                    let _ = sync_gtk_fixed_bounds(
+                        &label,
+                        layout.content_x,
+                        layout.content_y,
+                        layout.content_width,
+                        layout.content_height,
+                    );
+                }
             }
         }
-    }
+        IN_SIZE_ALLOCATE.with(|flag| flag.set(false));
+    });
 }
+
+#[cfg(not(target_os = "linux"))]
+fn attach_gtk_size_allocate(_window: &Window, _app: AppHandle) {}
 
 fn apply_webview_bounds(webview: &Webview, label: &str, x: f64, y: f64, width: f64, height: f64) {
     let x = x.max(0.0);
@@ -372,7 +463,9 @@ fn apply_webview_bounds(webview: &Webview, label: &str, x: f64, y: f64, width: f
     let width = width.max(0.0);
     let height = height.max(0.0);
     #[cfg(target_os = "linux")]
-    sync_gtk_fixed_bounds(label, x, y, width, height);
+    if sync_gtk_fixed_bounds(label, x, y, width, height) == GtkSyncResult::Unchanged {
+        return;
+    }
     #[cfg(not(target_os = "linux"))]
     let _ = label;
     let _ = webview.set_bounds(tauri::Rect {
@@ -2493,6 +2586,7 @@ pub fn run() {
             });
 
             attach_shortcuts(&window, app.handle().clone());
+            attach_gtk_size_allocate(&window, app.handle().clone());
 
             let win = window.clone();
             let app_handle = app.handle().clone();

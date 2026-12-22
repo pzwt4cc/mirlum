@@ -297,12 +297,13 @@
   async function openFindBar() {
     if (internalPageForUrl(nav.url) !== "") return;
     hideAllSuggestions();
+    const wasOpen = findOpen;
     findOpen = true;
     syncOverlayHeight();
     await tick();
     findInputEl?.focus();
     findInputEl?.select();
-    if (findQuery) {
+    if (!wasOpen && findQuery) {
       invoke("find_in_page", { query: findQuery }).catch(() => {});
     }
   }
@@ -374,7 +375,7 @@
     } else if (ctrl && !event.shiftKey && (key === "l" || key === "д")) {
       event.preventDefault();
       urlbarRef?.focus();
-    } else if (ctrl && !event.shiftKey && (key === "f" || key === "а")) {
+    } else if (ctrl && !event.shiftKey && (event.code === "KeyF" || (!event.code && (key === "f" || key === "а")))) {
       event.preventDefault();
       openFindBar();
     } else if (
@@ -809,7 +810,7 @@
         invoke("find_in_page", { query: findQuery }).catch(() => {});
       }}
       onkeydown={(event) => {
-        if (event.key === "Enter") {
+        if (event.key === "Enter" && !event.isComposing) {
           event.preventDefault();
           invoke(event.shiftKey ? "find_previous" : "find_next").catch(() => {});
         } else if (event.key === "Escape") {

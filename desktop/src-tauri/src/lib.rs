@@ -2000,6 +2000,7 @@ mod tests {
         assert_eq!(match_shortcut(keys::f, ctrl_num), Some(ShortcutAction::Find));
         assert_eq!(match_shortcut(keys::comma, ctrl_num), Some(ShortcutAction::OpenSettings));
         assert_eq!(match_shortcut(keys::Cyrillic_a, ctrl_num), Some(ShortcutAction::Find));
+        assert_eq!(match_shortcut(keys::Cyrillic_A, ctrl_num), Some(ShortcutAction::Find));
         assert_eq!(match_shortcut(keys::r, ctrl_num), Some(ShortcutAction::Reload));
         assert_eq!(match_shortcut(keys::Tab, ctrl_num), Some(ShortcutAction::CycleTab(true)));
         assert_eq!(

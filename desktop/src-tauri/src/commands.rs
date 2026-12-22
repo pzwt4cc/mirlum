@@ -686,9 +686,9 @@ pub(crate) fn find_in_page(app: AppHandle, query: String) -> Result<(), String> 
                     if query.is_empty() {
                         controller.search_finish();
                     } else {
-                        let opts = FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND;
-                        controller.count_matches(&query, opts.bits(), 1000);
-                        controller.search(&query, opts.bits(), 1000);
+                        let opts = (FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND).bits();
+                        controller.search(&query, opts, 1000);
+                        controller.count_matches(&query, opts, 1000);
                     }
                 }
             })

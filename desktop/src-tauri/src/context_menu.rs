@@ -580,6 +580,67 @@ fn build_menu(attach_widget: &impl gtk::prelude::IsA<gtk::Widget>) -> gtk::Menu 
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Clone)]
+struct MenuOpenGuard {
+    opened_at: std::time::Instant,
+    saw_press: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+#[cfg(target_os = "linux")]
+impl MenuOpenGuard {
+    fn new() -> Self {
+        Self {
+            opened_at: std::time::Instant::now(),
+            saw_press: std::rc::Rc::new(std::cell::Cell::new(false)),
+        }
+    }
+
+    fn should_ignore_release(&self, button: u32) -> bool {
+        let fresh = self.saw_press.get();
+        let elapsed = self.opened_at.elapsed();
+        if button == 3 && (!fresh || elapsed < std::time::Duration::from_millis(220)) {
+            return true;
+        }
+        if button == 1 && !fresh && elapsed < std::time::Duration::from_millis(120) {
+            return true;
+        }
+        false
+    }
+
+    fn attach_all(&self, menu: &gtk::Menu) {
+        use gtk::prelude::{Cast, ContainerExt, WidgetExt};
+        let p = self.saw_press.clone();
+        menu.connect_button_press_event(move |_, _| {
+            p.set(true);
+            glib::Propagation::Proceed
+        });
+        let g = self.clone();
+        menu.connect_button_release_event(move |_, event| {
+            if g.should_ignore_release(event.button()) {
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        for child in menu.children() {
+            if let Ok(item) = child.downcast::<gtk::MenuItem>() {
+                let pi = self.saw_press.clone();
+                item.connect_button_press_event(move |_, _| {
+                    pi.set(true);
+                    glib::Propagation::Proceed
+                });
+                let gi = self.clone();
+                item.connect_button_release_event(move |_, event| {
+                    if gi.should_ignore_release(event.button()) {
+                        return glib::Propagation::Stop;
+                    }
+                    glib::Propagation::Proceed
+                });
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn close_active_menu() {
     use gtk::prelude::GtkMenuExt;
     ACTIVE_MENU.with(|slot| {
@@ -1148,16 +1209,17 @@ pub(crate) fn show_context_menu(
             });
         });
 
+        let guard = MenuOpenGuard::new();
+        guard.attach_all(&menu);
         menu.show_all();
         if let Some(gdk_win) = ui_view.window() {
-            let rect = gdk::Rectangle::new(x.round() as i32, y.round() as i32, 1, 1);
-            let trigger = gtk::current_event();
+            let rect = gdk::Rectangle::new(x.round() as i32 + 2, y.round() as i32 + 2, 1, 1);
             menu.popup_at_rect(
                 &gdk_win,
                 &rect,
                 gdk::Gravity::SouthWest,
                 gdk::Gravity::NorthWest,
-                trigger.as_ref(),
+                None,
             );
         }
         ACTIVE_MENU.with(|slot| {
@@ -1366,6 +1428,8 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
                 });
             });
         });
+        let guard = MenuOpenGuard::new();
+        guard.attach_all(&menu);
         menu.show_all();
         menu.popup_at_pointer(Some(event));
         ACTIVE_MENU.with(|slot| {

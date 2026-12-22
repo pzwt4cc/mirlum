@@ -1783,6 +1783,7 @@ pub fn run() {
             commands::folder_rename,
             commands::folder_toggle,
             commands::folder_delete,
+            commands::folder_delete_dialog,
             commands::show_folder_popup,
             commands::show_context_menu,
             commands::close_folder_popup,

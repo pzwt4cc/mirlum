@@ -407,7 +407,24 @@
           label: t("deleteFolder", lang),
           icon: "trash",
           danger: true,
-          action: () => invoke("folder_delete", { id: folder.id }).catch(() => {}),
+          action: () => {
+            const count = (tabsByFolder.get(folder.id) || []).length;
+            if (count === 0) {
+              invoke("folder_delete", { id: folder.id, deleteTabs: false }).catch(() => {});
+              return;
+            }
+            const message = t("deleteFolderMessage", lang)
+              .replace("{name}", folder.name)
+              .replace("{count}", String(count));
+            invoke("folder_delete_dialog", {
+              id: folder.id,
+              title: t("deleteFolderTitle", lang),
+              message,
+              cancelLabel: t("cancel", lang),
+              keepTabsLabel: t("deleteFolderOnly", lang),
+              deleteTabsLabel: t("deleteFolderWithTabs", lang),
+            }).catch(() => {});
+          },
         },
       ],
       { needsOverlay: tabPosition === "top" }

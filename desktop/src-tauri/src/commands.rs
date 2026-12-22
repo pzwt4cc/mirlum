@@ -902,17 +902,53 @@ pub(crate) fn close_folder_popup() {
 }
 
 #[tauri::command]
-pub(crate) fn folder_delete(app: AppHandle, id: u64) -> Result<(), String> {
-    let changed = app
+pub(crate) fn folder_delete(app: AppHandle, id: u64, delete_tabs: Option<bool>) -> Result<(), String> {
+    let deleted = app
         .state::<TabsState>()
         .0
         .lock()
-        .map(|mut store| store.folder_delete(id))
+        .map(|mut store| store.folder_delete(id, delete_tabs.unwrap_or(false)))
         .map_err(|e| e.to_string())?;
-    if changed {
-        emit_tabs_snapshot(&app);
+    let Some(result) = deleted else {
+        return Ok(());
+    };
+    let removed_any = !result.removed_tabs.is_empty();
+    for (tab_id, had_webview) in result.removed_tabs {
+        destroy_tab_webview(&app, tab_id, had_webview);
     }
+    if removed_any {
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            show_only_active_tab(&app, &window, result.active_tab_id);
+        }
+    }
+    emit_tabs_snapshot(&app);
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn folder_delete_dialog(
+    app: AppHandle,
+    id: u64,
+    title: String,
+    message: String,
+    cancel_label: String,
+    keep_tabs_label: String,
+    delete_tabs_label: String,
+) -> bool {
+    let app_for_cb = app.clone();
+    crate::context_menu::show_folder_delete_dialog(
+        &app,
+        title,
+        message,
+        cancel_label,
+        keep_tabs_label,
+        delete_tabs_label,
+        move |choice| {
+            if let Some(delete_tabs) = choice {
+                let _ = folder_delete(app_for_cb, id, Some(delete_tabs));
+            }
+        },
+    )
 }
 
 #[tauri::command]

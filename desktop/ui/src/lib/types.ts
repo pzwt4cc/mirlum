@@ -227,7 +227,18 @@ export interface IpcCommandMap {
   folder_create: { args: { name: string }; result: Folder };
   folder_rename: { args: { id: number; name: string }; result: void };
   folder_toggle: { args: { id: number }; result: void };
-  folder_delete: { args: { id: number }; result: void };
+  folder_delete: { args: { id: number; deleteTabs?: boolean }; result: void };
+  folder_delete_dialog: {
+    args: {
+      id: number;
+      title: string;
+      message: string;
+      cancelLabel: string;
+      keepTabsLabel: string;
+      deleteTabsLabel: string;
+    };
+    result: boolean;
+  };
   show_folder_popup: {
     args: {
       folder_id: number;

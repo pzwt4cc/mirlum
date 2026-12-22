@@ -159,6 +159,59 @@ menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:disabled {
     opacity: 0.45;
     color: #9e9e9e;
 }
+window.mirlum-dialog {
+    background-color: #1e1e1e;
+    color: #eaeaea;
+}
+.mirlum-dialog-card {
+    background-color: #1e1e1e;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 18px 20px 16px;
+}
+.mirlum-dialog-title {
+    color: #f0f0f0;
+    font-size: 14px;
+    font-weight: 600;
+}
+.mirlum-dialog-message {
+    color: #a8a8a8;
+    font-size: 12px;
+}
+button.mirlum-dialog-btn {
+    background-color: #272727;
+    background-image: none;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    color: #e6e6e6;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 12px;
+    min-height: 28px;
+    box-shadow: none;
+    text-shadow: none;
+}
+button.mirlum-dialog-btn:hover {
+    background-color: #323232;
+    color: #ffffff;
+}
+button.mirlum-dialog-btn.is-muted {
+    background-color: transparent;
+    color: #b5b5b5;
+}
+button.mirlum-dialog-btn.is-muted:hover {
+    background-color: #2a2a2a;
+    color: #f0f0f0;
+}
+button.mirlum-dialog-btn.is-danger {
+    background-color: rgba(180, 90, 90, 0.2);
+    border-color: rgba(200, 100, 100, 0.36);
+    color: #f4d6d6;
+}
+button.mirlum-dialog-btn.is-danger:hover {
+    background-color: rgba(180, 90, 90, 0.34);
+    color: #ffffff;
+}
 "#;
 
 #[cfg(target_os = "linux")]
@@ -314,6 +367,59 @@ menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:disabled {
     opacity: 0.45;
     color: #707070;
 }
+window.mirlum-dialog {
+    background-color: #f7f7f5;
+    color: #1a1a1a;
+}
+.mirlum-dialog-card {
+    background-color: #f7f7f5;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    border-radius: 10px;
+    padding: 18px 20px 16px;
+}
+.mirlum-dialog-title {
+    color: #161616;
+    font-size: 14px;
+    font-weight: 600;
+}
+.mirlum-dialog-message {
+    color: #5a5a5a;
+    font-size: 12px;
+}
+button.mirlum-dialog-btn {
+    background-color: #eaeae6;
+    background-image: none;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    border-radius: 6px;
+    color: #1a1a1a;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 12px;
+    min-height: 28px;
+    box-shadow: none;
+    text-shadow: none;
+}
+button.mirlum-dialog-btn:hover {
+    background-color: #dcdcd8;
+    color: #111111;
+}
+button.mirlum-dialog-btn.is-muted {
+    background-color: transparent;
+    color: #555555;
+}
+button.mirlum-dialog-btn.is-muted:hover {
+    background-color: #e4e4e0;
+    color: #1a1a1a;
+}
+button.mirlum-dialog-btn.is-danger {
+    background-color: rgba(180, 60, 60, 0.14);
+    border-color: rgba(165, 55, 55, 0.34);
+    color: #7c2424;
+}
+button.mirlum-dialog-btn.is-danger:hover {
+    background-color: rgba(180, 60, 60, 0.24);
+    color: #5c1616;
+}
 "#;
 
 #[cfg(target_os = "linux")]
@@ -405,6 +511,7 @@ thread_local! {
     static MENU_CSS_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
     static MENU_THEME: std::cell::Cell<Option<Theme>> = const { std::cell::Cell::new(None) };
     static ACTIVE_MENU: std::cell::RefCell<Option<gtk::Menu>> = const { std::cell::RefCell::new(None) };
+    static ACTIVE_DIALOG: std::cell::RefCell<Option<gtk::Window>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(target_os = "linux")]
@@ -1192,6 +1299,165 @@ pub(crate) fn show_context_menu(
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn close_active_menu() {}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn show_folder_delete_dialog<F>(
+    app: &AppHandle,
+    title: String,
+    message: String,
+    cancel_label: String,
+    keep_tabs_label: String,
+    delete_tabs_label: String,
+    on_choice: F,
+) -> bool
+where
+    F: FnOnce(Option<bool>) + Send + 'static,
+{
+    use gtk::prelude::{
+        BoxExt, ButtonExt, ContainerExt, GtkWindowExt, LabelExt, StyleContextExt, WidgetExt,
+    };
+
+    let app_clone = app.clone();
+    let res = app.run_on_main_thread(move || {
+        let (_, theme) = current_lang_theme(&app_clone);
+        apply_theme(theme);
+        close_active_menu();
+
+        let prev = ACTIVE_DIALOG.with(|slot| slot.borrow_mut().take());
+        if let Some(prev) = prev {
+            prev.close();
+        }
+
+        let dialog = gtk::Window::new(gtk::WindowType::Toplevel);
+        dialog.set_decorated(false);
+        dialog.set_resizable(false);
+        dialog.set_modal(true);
+        dialog.set_keep_above(true);
+        dialog.set_skip_taskbar_hint(true);
+        dialog.set_skip_pager_hint(true);
+        dialog.set_type_hint(gdk::WindowTypeHint::Dialog);
+        dialog.set_default_size(360, -1);
+        dialog.style_context().add_class("mirlum-dialog");
+
+        if let Some(parent) = app_clone.get_window(crate::WINDOW_LABEL) {
+            if let Ok(gtk_parent) = parent.gtk_window() {
+                dialog.set_transient_for(Some(&gtk_parent));
+                dialog.set_position(gtk::WindowPosition::CenterOnParent);
+            }
+        }
+
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        card.style_context().add_class("mirlum-dialog-card");
+
+        let title_label = gtk::Label::new(Some(&title));
+        title_label.set_xalign(0.0);
+        title_label.style_context().add_class("mirlum-dialog-title");
+        card.pack_start(&title_label, false, false, 0);
+
+        let message_label = gtk::Label::new(Some(&message));
+        message_label.set_xalign(0.0);
+        message_label.set_line_wrap(true);
+        message_label.set_max_width_chars(46);
+        message_label.style_context().add_class("mirlum-dialog-message");
+        card.pack_start(&message_label, false, false, 0);
+
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        actions.set_halign(gtk::Align::End);
+        actions.set_margin_top(6);
+
+        let cancel_btn = gtk::Button::with_label(&cancel_label);
+        cancel_btn.set_can_default(true);
+        cancel_btn.style_context().add_class("mirlum-dialog-btn");
+        cancel_btn.style_context().add_class("is-muted");
+
+        let keep_btn = gtk::Button::with_label(&keep_tabs_label);
+        keep_btn.style_context().add_class("mirlum-dialog-btn");
+
+        let delete_btn = gtk::Button::with_label(&delete_tabs_label);
+        delete_btn.style_context().add_class("mirlum-dialog-btn");
+        delete_btn.style_context().add_class("is-danger");
+
+        actions.pack_start(&cancel_btn, false, false, 0);
+        actions.pack_start(&keep_btn, false, false, 0);
+        actions.pack_start(&delete_btn, false, false, 0);
+        card.pack_start(&actions, false, false, 0);
+        dialog.add(&card);
+
+        let callback = std::rc::Rc::new(std::cell::RefCell::new(Some(Box::new(on_choice) as Box<dyn FnOnce(Option<bool>)>)));
+        let take_cb = {
+            let dialog = dialog.clone();
+            let callback = callback.clone();
+            move || {
+                let cb = callback.borrow_mut().take();
+                if cb.is_some() {
+                    ACTIVE_DIALOG.with(|slot| {
+                        let mut guard = slot.borrow_mut();
+                        if guard.as_ref().is_some_and(|w| w == &dialog) {
+                            guard.take();
+                        }
+                    });
+                }
+                cb
+            }
+        };
+        let finish = {
+            let dialog = dialog.clone();
+            let take_cb = take_cb.clone();
+            move |choice: Option<bool>| {
+                if let Some(cb) = take_cb() {
+                    dialog.close();
+                    cb(choice);
+                }
+            }
+        };
+
+        let finish_cancel = finish.clone();
+        cancel_btn.connect_clicked(move |_| finish_cancel(None));
+        let finish_keep = finish.clone();
+        keep_btn.connect_clicked(move |_| finish_keep(Some(false)));
+        let finish_delete = finish.clone();
+        delete_btn.connect_clicked(move |_| finish_delete(Some(true)));
+
+        let finish_key = finish.clone();
+        dialog.connect_key_press_event(move |_, event| {
+            if event.keyval() == gdk::keys::constants::Escape {
+                finish_key(None);
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+
+        dialog.connect_delete_event(move |_, _| {
+            if let Some(cb) = take_cb() {
+                cb(None);
+            }
+            gtk::glib::Propagation::Proceed
+        });
+
+        ACTIVE_DIALOG.with(|slot| {
+            *slot.borrow_mut() = Some(dialog.clone());
+        });
+        dialog.show_all();
+        cancel_btn.grab_focus();
+    });
+    res.is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn show_folder_delete_dialog<F>(
+    _app: &tauri::AppHandle,
+    _title: String,
+    _message: String,
+    _cancel_label: String,
+    _keep_tabs_label: String,
+    _delete_tabs_label: String,
+    _on_choice: F,
+) -> bool
+where
+    F: FnOnce(Option<bool>) + Send + 'static,
+{
+    false
+}
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn show_folder_popup(

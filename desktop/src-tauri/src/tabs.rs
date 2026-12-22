@@ -77,6 +77,12 @@ pub struct CloseResult {
     pub active_tab_id: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderDeleteResult {
+    pub removed_tabs: Vec<(u64, bool)>,
+    pub active_tab_id: u64,
+}
+
 const MAX_CLOSED_STACK: usize = 25;
 const DEFAULT_FOLDER_NAME: &str = "New Folder";
 
@@ -193,18 +199,39 @@ impl TabStore {
         Some(collapsed)
     }
 
-    pub fn folder_delete(&mut self, id: u64) -> bool {
-        let Some(idx) = self.folders.iter().position(|folder| folder.id == id) else {
-            return false;
-        };
+    pub fn folder_delete(&mut self, id: u64, delete_tabs: bool) -> Option<FolderDeleteResult> {
+        let idx = self.folders.iter().position(|folder| folder.id == id)?;
         self.folders.remove(idx);
-        for tab in &mut self.tabs {
-            if tab.folder_id == Some(id) {
-                tab.folder_id = None;
+        let mut removed_tabs = Vec::new();
+        if delete_tabs {
+            let active_idx = self.tabs.iter().position(|tab| tab.id == self.active_tab_id);
+            self.tabs.retain(|tab| {
+                if tab.folder_id == Some(id) {
+                    removed_tabs.push((tab.id, tab.has_webview));
+                    false
+                } else {
+                    true
+                }
+            });
+            if self.tabs.is_empty() {
+                let replacement = self.create(String::new());
+                self.active_tab_id = replacement.id;
+            } else if !self.tabs.iter().any(|tab| tab.id == self.active_tab_id) {
+                let next_idx = active_idx.unwrap_or(0).min(self.tabs.len() - 1);
+                self.active_tab_id = self.tabs[next_idx].id;
+            }
+        } else {
+            for tab in &mut self.tabs {
+                if tab.folder_id == Some(id) {
+                    tab.folder_id = None;
+                }
             }
         }
         self.save_folders();
-        true
+        Some(FolderDeleteResult {
+            removed_tabs,
+            active_tab_id: self.active_tab_id,
+        })
     }
 
     pub fn tab_move_to_folder(&mut self, tab_id: u64, folder_id: Option<u64>) -> bool {
@@ -692,16 +719,45 @@ mod tests {
         assert_eq!(reloaded.snapshot().folders.len(), 1);
         assert_eq!(reloaded.snapshot().folders[0].name, "Work");
 
-        assert!(store.folder_delete(unnamed.id));
+        assert!(store.folder_delete(unnamed.id, false).is_some());
         assert!(store.snapshot().folders.is_empty());
         assert_eq!(store.snapshot().tabs.len(), 3);
         assert_eq!(store.get(1).unwrap().folder_id, None);
         assert_eq!(store.get(tab_in.id).unwrap().folder_id, None);
         assert_eq!(store.get(tab_lazy.id).unwrap().folder_id, None);
         assert!(store.get(tab_lazy.id).unwrap().unloaded);
-        assert!(!store.folder_delete(unnamed.id));
+        assert!(store.folder_delete(unnamed.id, false).is_none());
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn deletes_folder_with_tabs_including_unloaded_and_keeps_valid_active_tab() {
+        let mut store = TabStore::new();
+        let folder = store.folder_create("Temp".to_string());
+        let tab_loaded = store.create_in_folder("https://a.example/".to_string(), Some(folder.id));
+        if let Some(t) = store.get_mut(tab_loaded.id) {
+            t.has_webview = true;
+        }
+        let tab_lazy = store.create_in_folder("https://b.example/".to_string(), Some(folder.id));
+        store.unload(tab_lazy.id);
+        store.switch(tab_loaded.id);
+
+        let res = store.folder_delete(folder.id, true).expect("folder removed");
+        assert!(store.snapshot().folders.is_empty());
+        assert_eq!(res.removed_tabs, vec![(tab_loaded.id, true), (tab_lazy.id, false)]);
+        assert_eq!(res.active_tab_id, 1);
+        assert_eq!(store.active_id(), 1);
+        assert_eq!(store.snapshot().tabs.len(), 1);
+
+        let all_folder = store.folder_create("All".to_string());
+        assert!(store.tab_move_to_folder(1, Some(all_folder.id)));
+        let res_all = store.folder_delete(all_folder.id, true).expect("all folder removed");
+        assert_eq!(res_all.removed_tabs.len(), 1);
+        assert_eq!(store.snapshot().tabs.len(), 1);
+        assert_ne!(res_all.active_tab_id, 1);
+        assert_eq!(store.active_id(), res_all.active_tab_id);
+        assert!(store.get(res_all.active_tab_id).unwrap().url.is_empty());
     }
 
     #[test]

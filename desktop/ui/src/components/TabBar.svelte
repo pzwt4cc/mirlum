@@ -284,24 +284,8 @@
       updateMenuState();
     }
     const inFolder = tab.folder_id !== null;
-    const canUnload = !tab.unloaded && (tab.has_webview || isHttpUrl(tab.url));
     const items = [];
     if (inFolder) {
-      if (tab.unloaded) {
-        items.push({
-          id: "ctx-load",
-          label: t("loadTab", lang),
-          icon: "reload",
-          action: () => invoke("tab_switch", { id: tab.id }).catch(() => {}),
-        });
-      } else if (canUnload) {
-        items.push({
-          id: "ctx-unload",
-          label: t("unloadTab", lang),
-          icon: "winMinimize",
-          action: () => invoke("tab_unload", { id: tab.id }).catch(() => {}),
-        });
-      }
       items.push({
         id: "ctx-dup",
         label: t("duplicateTab", lang),

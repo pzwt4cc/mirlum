@@ -321,12 +321,83 @@ fn overlay_height(app: &AppHandle) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
+#[cfg(target_os = "linux")]
+thread_local! {
+    static NATIVE_WEBVIEWS: std::cell::RefCell<HashMap<String, webkit2gtk::WebView>> = Default::default();
+}
+
+#[cfg(target_os = "linux")]
+fn cache_native_webview(label: String, view: webkit2gtk::WebView) {
+    NATIVE_WEBVIEWS.with(|cache| {
+        cache.borrow_mut().insert(label, view);
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn remove_native_webview(label: &str) {
+    NATIVE_WEBVIEWS.with(|cache| {
+        cache.borrow_mut().remove(label);
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn remove_native_webview(_label: &str) {}
+
+#[cfg(target_os = "linux")]
+fn sync_gtk_fixed_bounds(label: &str, x: f64, y: f64, width: f64, height: f64) {
+    if !glib::MainContext::default().is_owner() {
+        return;
+    }
+    let ix = x.round() as i32;
+    let iy = y.round() as i32;
+    let iw = width.round() as i32;
+    let ih = height.round() as i32;
+    let maybe_view = NATIVE_WEBVIEWS.with(|cache| cache.borrow().get(label).cloned());
+    if let Some(wv) = maybe_view {
+        use gtk::prelude::{Cast, FixedExt, WidgetExt};
+        if let Some(parent) = wv.parent() {
+            if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
+                wv.set_size_request(iw, ih);
+                fixed.move_(&wv, ix, iy);
+                let fa = fixed.allocation();
+                wv.size_allocate(&gtk::Allocation::new(fa.x() + ix, fa.y() + iy, iw, ih));
+            }
+        }
+    }
+}
+
+fn apply_webview_bounds(webview: &Webview, label: &str, x: f64, y: f64, width: f64, height: f64) {
+    let x = x.max(0.0);
+    let y = y.max(0.0);
+    let width = width.max(0.0);
+    let height = height.max(0.0);
+    #[cfg(target_os = "linux")]
+    sync_gtk_fixed_bounds(label, x, y, width, height);
+    #[cfg(not(target_os = "linux"))]
+    let _ = label;
+    let _ = webview.set_bounds(tauri::Rect {
+        position: LogicalPosition::new(x, y).into(),
+        size: LogicalSize::new(width, height).into(),
+    });
+}
+
+fn normalize_scale(window: &Window) -> f64 {
     let scale = window.scale_factor().unwrap_or(1.0);
-    let size = window.inner_size().unwrap_or_default();
+    if scale > 0.0 && scale.is_finite() {
+        scale
+    } else {
+        1.0
+    }
+}
+
+fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
+    let size = window
+        .inner_size()
+        .unwrap_or_default()
+        .to_logical::<f64>(normalize_scale(window));
     compute_layout(
-        size.width as f64 / scale,
-        size.height as f64 / scale,
+        size.width,
+        size.height,
         tab_position(app),
         overlay_height(app),
         active_tab_is_internal(app),
@@ -335,16 +406,21 @@ fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
 
 fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
     let layout = logical_layout(app, window);
-    let _ = webview.set_position(LogicalPosition::new(layout.content_x, layout.content_y));
-    let _ = webview.set_size(LogicalSize::new(layout.content_width, layout.content_height));
+    apply_webview_bounds(
+        webview,
+        webview.label(),
+        layout.content_x,
+        layout.content_y,
+        layout.content_width,
+        layout.content_height,
+    );
 }
 
 fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
     let full_ui = active_tab_is_internal(app);
     let layout = compute_layout(width, height, tab_position(app), overlay_height(app), full_ui);
     if let Some(ui) = window.get_webview(UI_LABEL) {
-        let _ = ui.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = ui.set_size(LogicalSize::new(layout.ui_width, layout.ui_height));
+        apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
     }
     if full_ui {
         hide_all_tabs(app, window);
@@ -359,15 +435,23 @@ fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f6
     if let Some(id) = active_id {
         let label = tabs::TabStore::webview_label(id);
         if let Some(content) = window.get_webview(&label) {
-            let _ = content.set_position(LogicalPosition::new(layout.content_x, layout.content_y));
-            let _ = content.set_size(LogicalSize::new(layout.content_width, layout.content_height));
+            apply_webview_bounds(
+                &content,
+                &label,
+                layout.content_x,
+                layout.content_y,
+                layout.content_width,
+                layout.content_height,
+            );
         }
     }
 }
 
 fn sync_layout(app: &AppHandle, window: &Window) {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let size = window.inner_size().unwrap_or_default().to_logical::<f64>(scale);
+    let size = window
+        .inner_size()
+        .unwrap_or_default()
+        .to_logical::<f64>(normalize_scale(window));
     sync_layout_for_size(app, window, size.width, size.height);
 }
 
@@ -1047,9 +1131,11 @@ fn create_tab_webview(
     #[cfg(target_os = "linux")]
     {
         let create_app = app.clone();
+        let cache_label = label.clone();
         let _ = content_webview.with_webview(move |platform| {
             use webkit2gtk::{URIRequestExt, WebViewExt};
             let view = platform.inner();
+            cache_native_webview(cache_label, view.clone());
             let app_for_create = create_app.clone();
             use gtk::prelude::WidgetExt;
             use webkit2gtk::{FaviconDatabaseExt, HitTestResultExt, WebContextExt};
@@ -2152,6 +2238,7 @@ fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
     if result.closed_had_webview {
         let label = tabs::TabStore::webview_label(id);
         content_blocker::remove_webview(&label);
+        remove_native_webview(&label);
         if let Some(webview) = app.get_webview(&label) {
             let _ = webview.close();
         }
@@ -2395,11 +2482,15 @@ pub fn run() {
             let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
                 .background_color(BG_COLOR);
 
-            window.add_child(
+            let ui_webview = window.add_child(
                 ui_builder,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(layout.ui_width, layout.ui_height),
             )?;
+            #[cfg(target_os = "linux")]
+            let _ = ui_webview.with_webview(|platform| {
+                cache_native_webview(UI_LABEL.to_string(), platform.inner());
+            });
 
             attach_shortcuts(&window, app.handle().clone());
 
@@ -2408,8 +2499,7 @@ pub fn run() {
             window.on_window_event(move |event| {
                 match event {
                     WindowEvent::Resized(size) => {
-                        let scale = win.scale_factor().unwrap_or(1.0);
-                        let logical = size.to_logical::<f64>(scale);
+                        let logical = size.to_logical::<f64>(normalize_scale(&win));
                         sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
                     }
                     WindowEvent::ScaleFactorChanged {
@@ -2417,7 +2507,12 @@ pub fn run() {
                         new_inner_size,
                         ..
                     } => {
-                        let logical = new_inner_size.to_logical::<f64>(*scale_factor);
+                        let scale = if *scale_factor > 0.0 && scale_factor.is_finite() {
+                            *scale_factor
+                        } else {
+                            1.0
+                        };
+                        let logical = new_inner_size.to_logical::<f64>(scale);
                         sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
                     }
                     WindowEvent::CloseRequested { .. } => {
@@ -2530,6 +2625,12 @@ mod tests {
         assert_eq!(internal.ui_width, 1200.0);
         assert_eq!(internal.ui_height, 800.0);
         assert_eq!(internal.content_height, 0.0);
+
+        let tiny = compute_layout(0.0, 0.0, TabPosition::Left, 0.0, false);
+        assert!(tiny.content_x >= 0.0);
+        assert!(tiny.content_y >= 0.0);
+        assert!(tiny.content_width >= 0.0);
+        assert!(tiny.content_height >= 0.0);
     }
 
     #[test]

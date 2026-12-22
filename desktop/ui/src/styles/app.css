@@ -132,7 +132,8 @@ svg * {
 }
 
 .folder-chip:active {
-    transform: scale(0.97);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .folder-chip svg {
@@ -297,6 +298,7 @@ svg * {
     max-width: none;
     height: 30px;
     flex: 0 0 30px;
+    animation: tab-in-left 200ms var(--ease);
 }
 
 .chrome[data-tab-position="left"] .tab.pinned {
@@ -360,11 +362,41 @@ svg * {
     height: 16px;
     color: var(--text-muted);
     flex-shrink: 0;
+    transition: transform var(--t-med) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.folder-group.collapsed .folder-icon {
+    transform: rotate(-8deg);
 }
 
 .folder-icon svg {
     width: 14px;
     height: 14px;
+}
+
+.folder-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transform: rotate(0deg);
+    transition: transform var(--t-med) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.folder-header:hover .folder-chevron {
+    color: var(--text-secondary);
+}
+
+.folder-chevron svg {
+    width: 12px;
+    height: 12px;
+}
+
+.folder-group.collapsed .folder-chevron {
+    transform: rotate(-90deg);
 }
 
 .folder-name {
@@ -392,7 +424,7 @@ svg * {
 .folder-children {
     display: grid;
     grid-template-rows: 1fr;
-    transition: grid-template-rows var(--t-med) var(--ease);
+    transition: grid-template-rows 240ms var(--ease);
 }
 
 .folder-group.collapsed .folder-children {
@@ -404,12 +436,12 @@ svg * {
     min-height: 0;
     opacity: 1;
     transform: translateY(0);
-    transition: opacity var(--t-fast) var(--ease), transform var(--t-med) var(--ease);
+    transition: opacity var(--t-med) var(--ease), transform 240ms var(--ease);
 }
 
 .folder-group.collapsed .folder-children-inner {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translateY(-6px);
 }
 
 .folder-tabs {
@@ -456,6 +488,7 @@ svg * {
     overflow: hidden;
     user-select: none;
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+    animation: tab-in-top 200ms var(--ease);
 }
 
 .tab:hover {
@@ -476,6 +509,7 @@ svg * {
 
 .tab.dragging {
     opacity: 0.45;
+    animation: none;
 }
 
 .tab.unloaded .tab-icon,
@@ -608,7 +642,8 @@ svg * {
 }
 
 .folder-dropdown-close:active {
-    transform: scale(0.94);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .folder-dropdown-close svg {
@@ -710,7 +745,8 @@ svg * {
 }
 
 .tab-close:active {
-    transform: scale(0.94);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .tab-close svg {
@@ -784,7 +820,8 @@ svg * {
 .icon-btn:active:not(:disabled) {
     background: var(--bg-active);
     color: var(--text-primary);
-    transform: scale(0.97);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .icon-btn.active {
@@ -943,7 +980,8 @@ svg * {
 }
 
 .zoom-badge:active {
-    transform: scale(0.97);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .zoom-badge:hover,
@@ -970,7 +1008,7 @@ svg * {
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
-    animation: popover-in var(--t-fast) var(--ease);
+    animation: popover-in var(--t-med) var(--ease);
     z-index: 35;
 }
 
@@ -988,7 +1026,8 @@ svg * {
 
 .zoom-popup-btn:active,
 .zoom-popup-value:active {
-    transform: scale(0.97);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .zoom-popup-btn {
@@ -1058,7 +1097,7 @@ svg * {
 @keyframes popover-in {
     from {
         opacity: 0;
-        transform: translateY(-4px) scale(0.98);
+        transform: translateY(-8px) scale(0.95);
     }
     to {
         opacity: 1;
@@ -1069,11 +1108,55 @@ svg * {
 @keyframes popover-in-up {
     from {
         opacity: 0;
-        transform: translateY(4px) scale(0.98);
+        transform: translateY(8px) scale(0.95);
     }
     to {
         opacity: 1;
         transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes find-in-down {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes find-in-up {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes tab-in-top {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes tab-in-left {
+    from {
+        opacity: 0;
+        transform: translateX(-8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
     }
 }
 
@@ -1091,7 +1174,7 @@ svg * {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow-find);
-    animation: popover-in var(--t-med) var(--ease);
+    animation: find-in-down 200ms var(--ease);
 }
 
 .find-bar .icon-btn {
@@ -1321,7 +1404,7 @@ svg * {
     flex: 1 1 auto;
     min-height: 0;
     background: var(--bg-canvas);
-    animation: settings-in var(--t-med) var(--ease);
+    animation: settings-panel-in 250ms var(--ease);
 }
 
 .library-header {
@@ -1361,7 +1444,8 @@ svg * {
 }
 
 .library-tab:active {
-    transform: scale(0.97);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .library-tab:hover {
@@ -1425,7 +1509,8 @@ svg * {
 
 .text-btn:active:not(:disabled) {
     background: var(--bg-active);
-    transform: scale(0.97);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .text-btn:disabled {
@@ -1510,6 +1595,7 @@ svg * {
     min-height: 0;
     overflow: hidden;
     background: var(--bg-canvas);
+    animation: settings-panel-in 250ms var(--ease);
 }
 
 .settings-title {
@@ -1519,10 +1605,21 @@ svg * {
     color: var(--text-primary);
 }
 
+@keyframes settings-panel-in {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
 @keyframes settings-in {
     from {
         opacity: 0;
-        transform: translateY(4px);
+        transform: translateY(6px);
     }
     to {
         opacity: 1;
@@ -1570,7 +1667,8 @@ svg * {
 }
 
 .settings-nav-btn:active {
-    transform: scale(0.98);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .settings-nav-btn svg {
@@ -1752,7 +1850,8 @@ svg * {
 }
 
 .segmented-btn:active {
-    transform: scale(0.97);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .segmented-btn:hover {
@@ -1795,7 +1894,8 @@ svg * {
 }
 
 .custom-select-trigger:active {
-    transform: scale(0.98);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .custom-select-trigger:hover {
@@ -1965,7 +2065,7 @@ svg * {
     background: var(--bg-canvas);
     cursor: pointer;
     flex-shrink: 0;
-    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+    transition: background-color 180ms var(--ease), border-color 180ms var(--ease);
 }
 
 .toggle-switch::after {
@@ -1978,7 +2078,7 @@ svg * {
     border-radius: 50%;
     background: var(--text-muted);
     transform: translateX(0);
-    transition: transform var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+    transition: transform 180ms var(--ease), background-color 180ms var(--ease);
 }
 
 .toggle-switch:checked {
@@ -2048,7 +2148,7 @@ svg * {
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
-    animation: popover-in var(--t-fast) var(--ease);
+    animation: popover-in var(--t-med) var(--ease);
 }
 
 .ctx-divider {
@@ -2242,7 +2342,8 @@ svg * {
 }
 
 .newtab-tile:active .newtab-tile-box {
-    transform: translateY(0) scale(0.97);
+    transform: translateY(0) scale(0.93);
+    transition-duration: 100ms;
 }
 
 .newtab-tile:hover {
@@ -2304,7 +2405,6 @@ svg * {
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
-    animation: popover-in var(--t-med) var(--ease);
 }
 
 .shortcut-form-actions {
@@ -2333,7 +2433,8 @@ svg * {
 }
 
 .newtab-customize-btn:active {
-    transform: scale(0.96);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .newtab-customize-btn svg {
@@ -2352,17 +2453,6 @@ svg * {
     outline-offset: 2px;
 }
 
-@keyframes drawer-slide-in {
-    from {
-        opacity: 0;
-        transform: translateX(16px);
-    }
-    to {
-        opacity: 1;
-        transform: translateX(0);
-    }
-}
-
 .newtab-customize-drawer {
     display: flex;
     flex-direction: column;
@@ -2373,7 +2463,6 @@ svg * {
     min-height: 0;
     border-left: 1px solid var(--border-strong);
     background: var(--bg-elevated);
-    animation: drawer-slide-in var(--t-med) var(--ease);
 }
 
 .newtab-drawer-header {
@@ -2452,7 +2541,8 @@ svg * {
 }
 
 .newtab-mode-option:active {
-    transform: scale(0.98);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .newtab-mode-option:hover {
@@ -2503,7 +2593,8 @@ svg * {
 }
 
 .newtab-drawer-add-btn:active {
-    transform: scale(0.98);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .newtab-drawer-add-btn:hover {
@@ -2742,7 +2833,7 @@ svg * {
     top: auto;
     bottom: 4px;
     right: 10px;
-    animation: popover-in-up var(--t-med) var(--ease);
+    animation: find-in-up 200ms var(--ease);
 }
 
 .chrome[data-tab-position="left"] .titlebar-drag {
@@ -2787,7 +2878,8 @@ svg * {
 .window-ctrl-btn:active {
     background: var(--bg-active);
     color: var(--text-primary);
-    transform: scale(0.96);
+    transform: scale(0.93);
+    transition-duration: 100ms;
 }
 
 .window-ctrl-btn:focus-visible {
@@ -3079,7 +3171,7 @@ svg * {
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
     overflow: hidden;
-    animation: popover-in var(--t-fast) var(--ease);
+    animation: popover-in var(--t-med) var(--ease);
 }
 
 .history-popup-head {

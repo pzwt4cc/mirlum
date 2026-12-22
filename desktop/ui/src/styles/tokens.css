@@ -23,9 +23,10 @@
     --radius-md: 6px;
     --radius-lg: 8px;
     --radius-pill: 6px;
-    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-    --t-fast: 110ms;
-    --t-med: 160ms;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --t-fast: 150ms;
+    --t-med: 220ms;
+    --t-slow: 280ms;
     --font-ui: system-ui, "Noto Sans", sans-serif;
     --font-mono: ui-monospace, monospace;
 }
@@ -41,7 +42,7 @@ html[data-theme="light"] {
     --bg-elevated: #f7f7f5;
     --border-subtle: rgba(0, 0, 0, 0.08);
     --border-strong: rgba(0, 0, 0, 0.16);
-    --border-focus: rgba(0, 0, 0, 0.30);
+    --border-focus: rgba(0, 0, 0, 0.3);
     --text-primary: #1a1a1a;
     --text-secondary: #525252;
     --text-muted: #7a7a7a;

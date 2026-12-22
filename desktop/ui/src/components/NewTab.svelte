@@ -1,5 +1,7 @@
 <script>
   import { tick, untrack } from "svelte";
+  import { cubicOut } from "svelte/easing";
+  import { fly } from "svelte/transition";
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
@@ -41,6 +43,12 @@
   let shortcutUrl = $state("");
   let shortcutTitleEl = $state(null);
   let showCustomize = $state(false);
+
+  const motionDuration = (ms) =>
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : ms;
 
   let effectiveMode = $derived(normalizeNewTabShortcutsMode(shortcutsMode));
   let effectiveLimit = $derived(clampNewTabShortcutsLimit(shortcutsLimit));
@@ -201,6 +209,7 @@
     id="shortcut-form"
     class={["shortcut-form", inDrawer && "newtab-drawer-form"]}
     autocomplete="off"
+    transition:fly={{ y: -8, duration: motionDuration(220), easing: cubicOut }}
     onsubmit={submitShortcutForm}
   >
     <input
@@ -359,6 +368,7 @@
       id="newtab-customize-drawer"
       class="newtab-customize-drawer"
       aria-label={t("customizeNewTab", lang)}
+      transition:fly={{ x: 24, duration: motionDuration(240), easing: cubicOut }}
     >
       <div class="newtab-drawer-header">
         <h2 class="newtab-drawer-title">{t("customizeNewTab", lang)}</h2>

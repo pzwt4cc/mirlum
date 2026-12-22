@@ -879,6 +879,9 @@
               {@render folderRenameInput(folder)}
             {:else}
               <span class="folder-name">{folder.name}</span>
+              <span class="folder-chevron" aria-hidden="true">
+                <Icon name="chevronDown" />
+              </span>
             {/if}
           </div>
           <div class="folder-children">

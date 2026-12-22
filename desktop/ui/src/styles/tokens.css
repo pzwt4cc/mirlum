@@ -24,8 +24,8 @@
     --radius-lg: 8px;
     --radius-pill: 6px;
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-    --t-fast: 120ms;
-    --t-med: 180ms;
+    --t-fast: 110ms;
+    --t-med: 160ms;
     --font-ui: system-ui, "Noto Sans", sans-serif;
     --font-mono: ui-monospace, monospace;
 }

@@ -339,9 +339,9 @@ fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
     let _ = webview.set_size(LogicalSize::new(layout.content_width, layout.content_height));
 }
 
-fn sync_layout(app: &AppHandle, window: &Window) {
+fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
     let full_ui = active_tab_is_internal(app);
-    let layout = logical_layout(app, window);
+    let layout = compute_layout(width, height, tab_position(app), overlay_height(app), full_ui);
     if let Some(ui) = window.get_webview(UI_LABEL) {
         let _ = ui.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = ui.set_size(LogicalSize::new(layout.ui_width, layout.ui_height));
@@ -363,6 +363,12 @@ fn sync_layout(app: &AppHandle, window: &Window) {
             let _ = content.set_size(LogicalSize::new(layout.content_width, layout.content_height));
         }
     }
+}
+
+fn sync_layout(app: &AppHandle, window: &Window) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window.inner_size().unwrap_or_default().to_logical::<f64>(scale);
+    sync_layout_for_size(app, window, size.width, size.height);
 }
 
 fn emit_downloads_snapshot(app: &AppHandle) {
@@ -2401,8 +2407,18 @@ pub fn run() {
             let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
                 match event {
-                    WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                        sync_layout(&app_handle, &win);
+                    WindowEvent::Resized(size) => {
+                        let scale = win.scale_factor().unwrap_or(1.0);
+                        let logical = size.to_logical::<f64>(scale);
+                        sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
+                    }
+                    WindowEvent::ScaleFactorChanged {
+                        scale_factor,
+                        new_inner_size,
+                        ..
+                    } => {
+                        let logical = new_inner_size.to_logical::<f64>(*scale_factor);
+                        sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
                     }
                     WindowEvent::CloseRequested { .. } => {
                         persist_session(&app_handle, true);

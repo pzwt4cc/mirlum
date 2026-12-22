@@ -1,0 +1,166 @@
+use serde::Serialize;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TabInfo {
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+    pub loading: bool,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub has_webview: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TabsSnapshot {
+    pub tabs: Vec<TabInfo>,
+    pub active_tab_id: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloseResult {
+    pub closed_had_webview: bool,
+    pub active_tab_id: u64,
+}
+
+pub struct TabStore {
+    next_id: u64,
+    tabs: Vec<TabInfo>,
+    active_tab_id: u64,
+}
+
+impl Default for TabStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TabStore {
+    pub fn new() -> Self {
+        let first = Self::empty_tab(1, String::new());
+        Self {
+            next_id: 2,
+            tabs: vec![first],
+            active_tab_id: 1,
+        }
+    }
+
+    pub fn webview_label(id: u64) -> String {
+        format!("content-{id}")
+    }
+
+    fn empty_tab(id: u64, url: String) -> TabInfo {
+        TabInfo {
+            id,
+            url,
+            title: String::new(),
+            loading: false,
+            can_go_back: false,
+            can_go_forward: false,
+            has_webview: false,
+        }
+    }
+
+    pub fn active_id(&self) -> u64 {
+        self.active_tab_id
+    }
+
+    pub fn active(&self) -> Option<&TabInfo> {
+        self.tabs.iter().find(|tab| tab.id == self.active_tab_id)
+    }
+
+    pub fn get(&self, id: u64) -> Option<&TabInfo> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut TabInfo> {
+        self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    pub fn create(&mut self, url: String) -> TabInfo {
+        let id = self.next_id;
+        self.next_id += 1;
+        let tab = Self::empty_tab(id, url);
+        self.tabs.push(tab.clone());
+        self.active_tab_id = id;
+        tab
+    }
+
+    pub fn switch(&mut self, id: u64) -> bool {
+        if self.tabs.iter().any(|tab| tab.id == id) {
+            self.active_tab_id = id;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn close(&mut self, id: u64) -> Option<CloseResult> {
+        let idx = self.tabs.iter().position(|tab| tab.id == id)?;
+        let removed = self.tabs.remove(idx);
+        if self.tabs.is_empty() {
+            let replacement = self.create(String::new());
+            return Some(CloseResult {
+                closed_had_webview: removed.has_webview,
+                active_tab_id: replacement.id,
+            });
+        }
+        if self.active_tab_id == id {
+            let next_idx = idx.min(self.tabs.len() - 1);
+            self.active_tab_id = self.tabs[next_idx].id;
+        }
+        Some(CloseResult {
+            closed_had_webview: removed.has_webview,
+            active_tab_id: self.active_tab_id,
+        })
+    }
+
+    pub fn webview_ids(&self) -> Vec<u64> {
+        self.tabs
+            .iter()
+            .filter(|tab| tab.has_webview)
+            .map(|tab| tab.id)
+            .collect()
+    }
+
+    pub fn snapshot(&self) -> TabsSnapshot {
+        TabsSnapshot {
+            tabs: self.tabs.clone(),
+            active_tab_id: self.active_tab_id,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TabStore;
+
+    #[test]
+    fn creates_switches_and_closes_tabs_safely() {
+        let mut store = TabStore::new();
+        assert_eq!(store.active_id(), 1);
+        assert_eq!(store.snapshot().tabs.len(), 1);
+
+        let second = store.create("https://example.com/".to_string());
+        assert_eq!(second.id, 2);
+        assert_eq!(store.active_id(), 2);
+        if let Some(tab) = store.get_mut(2) {
+            tab.has_webview = true;
+        }
+
+        assert!(store.switch(1));
+        assert_eq!(store.active_id(), 1);
+        assert!(!store.switch(99));
+
+        assert!(store.switch(2));
+        let closed = store.close(2).unwrap();
+        assert!(closed.closed_had_webview);
+        assert_eq!(closed.active_tab_id, 1);
+
+        let last_closed = store.close(1).unwrap();
+        assert!(!last_closed.closed_had_webview);
+        assert_eq!(store.snapshot().tabs.len(), 1);
+        assert_eq!(store.active_id(), 3);
+        assert_eq!(store.active().unwrap().url, "");
+    }
+}

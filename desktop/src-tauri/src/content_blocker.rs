@@ -7,7 +7,7 @@ pub struct FilterSpec {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::ffi::{CStr, CString};
     use std::path::Path;
     use std::ptr;
@@ -23,7 +23,15 @@ mod linux {
 
     use super::FilterSpec;
 
-    static ATTACHED_IDS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    static ATTACHED_IDS: OnceLock<Mutex<HashMap<String, HashSet<String>>>> = OnceLock::new();
+
+    pub fn remove_webview(label: &str) {
+        if let Some(map) = ATTACHED_IDS.get() {
+            if let Ok(mut guard) = map.lock() {
+                guard.remove(label);
+            }
+        }
+    }
 
     struct Completion {
         remaining: AtomicUsize,
@@ -164,6 +172,7 @@ mod linux {
             .to_str()
             .ok_or_else(|| "invalid cache directory path".to_string())?;
         let dir_c = CString::new(dir_str).map_err(|e| e.to_string())?;
+        let label = webview.label().to_string();
 
         let mut payloads = Vec::new();
         for spec in specs {
@@ -211,9 +220,9 @@ mod linux {
                 let next_ids: HashSet<String> =
                     payloads.iter().map(|item| item.id_str.clone()).collect();
                 let prev_ids = ATTACHED_IDS
-                    .get_or_init(|| Mutex::new(HashSet::new()))
+                    .get_or_init(|| Mutex::new(HashMap::new()))
                     .lock()
-                    .map(|mut guard| std::mem::replace(&mut *guard, next_ids.clone()))
+                    .map(|mut guard| guard.insert(label, next_ids.clone()).unwrap_or_default())
                     .unwrap_or_default();
                 unsafe {
                     let manager_ptr: *mut webkit2gtk_sys::WebKitUserContentManager =
@@ -343,7 +352,10 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{apply_cosmetic, attach_lists};
+pub use linux::{apply_cosmetic, attach_lists, remove_webview};
+
+#[cfg(not(target_os = "linux"))]
+pub fn remove_webview(_label: &str) {}
 
 #[cfg(not(target_os = "linux"))]
 pub fn attach_lists(

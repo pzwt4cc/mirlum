@@ -7,6 +7,8 @@ const backBtn = document.getElementById("back-btn");
 const forwardBtn = document.getElementById("forward-btn");
 const reloadBtn = document.getElementById("reload-btn");
 const progressBar = document.getElementById("progress-bar");
+const tabList = document.getElementById("tab-list");
+const newTabBtn = document.getElementById("new-tab-btn");
 
 let currentUrl = "";
 
@@ -14,7 +16,7 @@ function setLoading(loading) {
   progressBar.classList.toggle("active", loading);
 }
 
-listen("nav-state", ({ payload }) => {
+function applyNavState(payload) {
   currentUrl = payload.url || "";
   if (document.activeElement !== input) {
     input.value = currentUrl;
@@ -23,6 +25,82 @@ listen("nav-state", ({ payload }) => {
   backBtn.disabled = !payload.can_go_back;
   forwardBtn.disabled = !payload.can_go_forward;
   reloadBtn.disabled = currentUrl.length === 0;
+}
+
+function tabLabel(tab) {
+  const title = (tab.title || "").trim();
+  if (title) {
+    return title;
+  }
+  if (tab.url) {
+    try {
+      return new URL(tab.url).hostname || tab.url;
+    } catch {
+      return tab.url;
+    }
+  }
+  return "New Tab";
+}
+
+function renderTabs(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.tabs)) {
+    return;
+  }
+  const activeId = snapshot.active_tab_id;
+  tabList.replaceChildren();
+
+  for (const tab of snapshot.tabs) {
+    const isActive = tab.id === activeId;
+    const item = document.createElement("div");
+    item.className = isActive ? "tab active" : "tab";
+    item.setAttribute("role", "tab");
+    item.setAttribute("aria-selected", String(isActive));
+    item.title = tab.title || tab.url || "New Tab";
+
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "tab-title";
+    titleSpan.textContent = tabLabel(tab);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "tab-close";
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "Close tab");
+    closeBtn.textContent = "\u00d7";
+    closeBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      invoke("tab_close", { id: tab.id }).catch(() => {});
+    });
+
+    item.addEventListener("click", () => {
+      if (!isActive) {
+        invoke("tab_switch", { id: tab.id }).catch(() => {});
+      }
+    });
+
+    item.append(titleSpan, closeBtn);
+    tabList.append(item);
+  }
+
+  const activeTab = snapshot.tabs.find((tab) => tab.id === activeId);
+  if (activeTab) {
+    applyNavState(activeTab);
+  }
+}
+
+listen("tabs-state", ({ payload }) => {
+  renderTabs(payload);
+});
+
+listen("nav-state", ({ payload }) => {
+  applyNavState(payload);
+});
+
+newTabBtn.addEventListener("click", () => {
+  invoke("tab_create", { url: null })
+    .then(() => {
+      input.focus();
+    })
+    .catch(() => {});
 });
 
 input.addEventListener("blur", () => {
@@ -56,3 +134,7 @@ reloadBtn.addEventListener("click", () => {
   setLoading(true);
   invoke("reload").catch(() => setLoading(false));
 });
+
+invoke("get_tabs_state")
+  .then(renderTabs)
+  .catch(() => {});

@@ -1,6 +1,7 @@
 pub mod adblock;
 pub mod content_blocker;
 pub mod filter_lists;
+pub mod tabs;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -17,33 +18,42 @@ use tauri::{
 
 const WINDOW_LABEL: &str = "main";
 const UI_LABEL: &str = "ui";
-const CONTENT_LABEL: &str = "content";
+const TAB_BAR_HEIGHT: f64 = 34.0;
 const TOOLBAR_HEIGHT: f64 = 48.0;
+const CHROME_TOP_HEIGHT: f64 = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT;
 const BG_COLOR: Color = Color(0x10, 0x15, 0x1B, 0xFF);
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 const MANIFEST_FILE: &str = "manifest.tsv";
 
 #[derive(Default)]
 struct InitialNavGate {
-    pending_url: Option<Url>,
+    pending: Option<(u64, Url)>,
     released: bool,
 }
 
 impl InitialNavGate {
-    fn queue_or_update(&mut self, url: Url) -> bool {
+    fn queue_or_update(&mut self, tab_id: u64, url: Url) -> bool {
         if self.released {
             return false;
         }
-        self.pending_url = Some(url);
+        self.pending = Some((tab_id, url));
         true
     }
 
-    fn release(&mut self) -> Option<Url> {
+    fn release(&mut self) -> Option<(u64, Url)> {
         if self.released {
             return None;
         }
         self.released = true;
-        self.pending_url.take()
+        self.pending.take()
+    }
+
+    fn clear_if_tab(&mut self, tab_id: u64) {
+        if let Some((pending_id, _)) = &self.pending {
+            if *pending_id == tab_id {
+                self.pending = None;
+            }
+        }
     }
 }
 
@@ -57,6 +67,9 @@ struct FilterInner {
 
 #[derive(Default)]
 struct FilterState(Mutex<FilterInner>);
+
+#[derive(Default)]
+struct TabsState(Mutex<tabs::TabStore>);
 
 #[derive(Clone, Serialize)]
 struct NavState {
@@ -93,52 +106,107 @@ fn logical_bounds(window: &Window) -> (f64, f64, f64) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let size = window.inner_size().unwrap_or_default();
     let width = (size.width as f64 / scale).max(1.0);
-    let height = (size.height as f64 / scale).max(TOOLBAR_HEIGHT);
-    let ui_height = TOOLBAR_HEIGHT.min(height);
+    let height = (size.height as f64 / scale).max(CHROME_TOP_HEIGHT);
+    let ui_height = CHROME_TOP_HEIGHT.min(height);
     let content_height = (height - ui_height).max(0.0);
     (width, ui_height, content_height)
 }
 
-fn sync_layout(window: &Window) {
+fn sync_tab_bounds(window: &Window, webview: &Webview) {
+    let (width, ui_height, content_height) = logical_bounds(window);
+    let _ = webview.set_position(LogicalPosition::new(0.0, ui_height));
+    let _ = webview.set_size(LogicalSize::new(width, content_height));
+}
+
+fn sync_layout(app: &AppHandle, window: &Window) {
     let (width, ui_height, content_height) = logical_bounds(window);
     if let Some(ui) = window.get_webview(UI_LABEL) {
         let _ = ui.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = ui.set_size(LogicalSize::new(width, ui_height));
     }
-    if let Some(content) = window.get_webview(CONTENT_LABEL) {
-        let _ = content.set_position(LogicalPosition::new(0.0, ui_height));
-        let _ = content.set_size(LogicalSize::new(width, content_height));
+    let active_id = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| store.active_id());
+    if let Some(id) = active_id {
+        let label = tabs::TabStore::webview_label(id);
+        if let Some(content) = window.get_webview(&label) {
+            let _ = content.set_position(LogicalPosition::new(0.0, ui_height));
+            let _ = content.set_size(LogicalSize::new(width, content_height));
+        }
     }
 }
 
-fn emit_nav_state(app: &AppHandle, url: String, loading: bool) {
+fn emit_tabs_snapshot(app: &AppHandle) {
+    let snapshot = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| store.snapshot());
+    let Some(snapshot) = snapshot else {
+        return;
+    };
+    let active_nav = snapshot
+        .tabs
+        .iter()
+        .find(|tab| tab.id == snapshot.active_tab_id)
+        .map(|tab| NavState {
+            url: tab.url.clone(),
+            loading: tab.loading,
+            can_go_back: tab.can_go_back,
+            can_go_forward: tab.can_go_forward,
+        });
+    let _ = app.emit_to(UI_LABEL, "tabs-state", snapshot);
+    if let Some(nav) = active_nav {
+        let _ = app.emit_to(UI_LABEL, "nav-state", nav);
+    }
+}
+
+fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
+    let label = tabs::TabStore::webview_label(tab_id);
     #[cfg(target_os = "linux")]
-    if let Some(content) = app.get_webview(CONTENT_LABEL) {
+    if let Some(content) = app.get_webview(&label) {
         let app_handle = app.clone();
         let next_url = url.clone();
         let res = content.with_webview(move |platform| {
             use webkit2gtk::WebViewExt;
             let view = platform.inner();
-            let state = NavState {
-                url: next_url,
-                loading,
-                can_go_back: view.can_go_back(),
-                can_go_forward: view.can_go_forward(),
-            };
-            let _ = app_handle.emit_to(UI_LABEL, "nav-state", state);
+            let can_go_back = view.can_go_back();
+            let can_go_forward = view.can_go_forward();
+            if let Ok(mut store) = app_handle.state::<TabsState>().0.lock() {
+                if let Some(tab) = store.get_mut(tab_id) {
+                    tab.url = next_url;
+                    tab.loading = loading;
+                    tab.can_go_back = can_go_back;
+                    tab.can_go_forward = can_go_forward;
+                }
+            }
+            emit_tabs_snapshot(&app_handle);
         });
         if res.is_ok() {
             return;
         }
     }
 
-    let state = NavState {
-        url,
-        loading,
-        can_go_back: false,
-        can_go_forward: false,
-    };
-    let _ = app.emit_to(UI_LABEL, "nav-state", state);
+    if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+        if let Some(tab) = store.get_mut(tab_id) {
+            tab.url = url;
+            tab.loading = loading;
+        }
+    }
+    emit_tabs_snapshot(app);
+}
+
+fn update_tab_title(app: &AppHandle, tab_id: u64, title: String) {
+    if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+        if let Some(tab) = store.get_mut(tab_id) {
+            tab.title = title;
+        }
+    }
+    emit_tabs_snapshot(app);
 }
 
 fn inject_cosmetic(webview: &Webview, url: &str) {
@@ -161,6 +229,16 @@ fn is_initial_nav_released(app: &AppHandle) -> bool {
         .unwrap_or(true)
 }
 
+fn navigate_tab_now(app: &AppHandle, tab_id: u64, target: Url) {
+    let label = tabs::TabStore::webview_label(tab_id);
+    if let Some(content) = app.get_webview(&label) {
+        inject_cosmetic(&content, target.as_str());
+        if let Err(err) = content.navigate(target) {
+            eprintln!("adblock tab navigation error ({label}): {err}");
+        }
+    }
+}
+
 fn release_initial_navigation(app: &AppHandle, reason: &str) {
     let pending = app
         .state::<FilterState>()
@@ -168,19 +246,15 @@ fn release_initial_navigation(app: &AppHandle, reason: &str) {
         .lock()
         .ok()
         .and_then(|mut guard| guard.gate.release());
-    let Some(target) = pending else {
+    let Some((tab_id, target)) = pending else {
         return;
     };
     eprintln!("adblock initial navigation released ({reason}): {target}");
-    if let Some(content) = app.get_webview(CONTENT_LABEL) {
-        inject_cosmetic(&content, target.as_str());
-        if let Err(err) = content.navigate(target) {
-            eprintln!("adblock initial navigation error: {err}");
-        }
-    }
+    navigate_tab_now(app, tab_id, target);
 }
 
 fn update_manifest_after_attach(
+    app: &AppHandle,
     filter_dir: &Path,
     saved_entries: &HashMap<String, filter_lists::ManifestEntry>,
     failed_lists: &[String],
@@ -212,6 +286,18 @@ fn update_manifest_after_attach(
             eprintln!("adblock manifest write error: {err}");
         }
     }
+
+    if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
+        for name in saved_entries.keys() {
+            if failed_lists.iter().any(|failed| failed == name) {
+                continue;
+            }
+            if let Some(spec) = guard.specs.iter_mut().find(|item| &item.name == name) {
+                spec.chunks = None;
+            }
+            guard.pending_manifest.remove(name);
+        }
+    }
 }
 
 fn attach_specs(
@@ -220,21 +306,19 @@ fn attach_specs(
     filter_dir: &Path,
     specs: &[content_blocker::FilterSpec],
     saved_entries: HashMap<String, filter_lists::ManifestEntry>,
-    release_on_done: bool,
+    after_done: Option<Box<dyn FnOnce() + Send>>,
 ) {
     let done_app = app.clone();
     let done_dir = filter_dir.to_path_buf();
+    let mut after_done = after_done;
     let on_done: Box<dyn FnOnce(Vec<String>) + Send> = Box::new(move |failed_lists| {
-        update_manifest_after_attach(&done_dir, &saved_entries, &failed_lists);
-        if release_on_done {
-            release_initial_navigation(&done_app, "filters ready");
+        update_manifest_after_attach(&done_app, &done_dir, &saved_entries, &failed_lists);
+        if let Some(cb) = after_done.take() {
+            cb();
         }
     });
     if let Err(err) = content_blocker::attach_lists(webview, filter_dir, specs, Some(on_done)) {
         eprintln!("adblock content blocker error: {err}");
-        if release_on_done {
-            release_initial_navigation(app, "attach error");
-        }
     }
 }
 
@@ -248,6 +332,51 @@ fn default_filter_spec() -> Vec<content_blocker::FilterSpec> {
             }]
         })
         .unwrap_or_default()
+}
+
+fn existing_tab_ids(app: &AppHandle) -> Vec<u64> {
+    app.state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| store.webview_ids())
+        .unwrap_or_default()
+}
+
+fn attach_to_all_tabs(
+    app: &AppHandle,
+    filter_dir: &Path,
+    specs: &[content_blocker::FilterSpec],
+    pending_manifest: HashMap<String, filter_lists::ManifestEntry>,
+    release_tab_id: Option<u64>,
+) {
+    let ids = existing_tab_ids(app);
+    for (idx, tab_id) in ids.into_iter().enumerate() {
+        let label = tabs::TabStore::webview_label(tab_id);
+        let Some(webview) = app.get_webview(&label) else {
+            continue;
+        };
+        let saved = if idx == 0 {
+            pending_manifest.clone()
+        } else {
+            HashMap::new()
+        };
+        let is_release_target = release_tab_id == Some(tab_id);
+        let after_done = if is_release_target {
+            let release_app = app.clone();
+            Some(Box::new(move || {
+                release_initial_navigation(&release_app, "filters ready");
+            }) as Box<dyn FnOnce() + Send>)
+        } else {
+            None
+        };
+        attach_specs(app, &webview, filter_dir, specs, saved, after_done);
+        if !is_release_target {
+            if let Ok(current_url) = webview.url() {
+                inject_cosmetic(&webview, current_url.as_str());
+            }
+        }
+    }
 }
 
 fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[filter_lists::FilterList]) {
@@ -311,30 +440,23 @@ fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[filter_lists:
         return;
     }
 
-    let should_release = if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-        guard.specs = specs.clone();
-        guard.pending_manifest = pending_manifest.clone();
-        guard.cache_scanned = true;
-        !guard.gate.released && guard.gate.pending_url.is_some()
-    } else {
-        false
-    };
-
-    if let Some(content) = app.get_webview(CONTENT_LABEL) {
-        attach_specs(
-            app,
-            &content,
-            filter_dir,
-            &specs,
-            pending_manifest,
-            should_release,
-        );
-        if !should_release {
-            if let Ok(current_url) = content.url() {
-                inject_cosmetic(&content, current_url.as_str());
+    let release_tab_id = app
+        .state::<FilterState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|mut guard| {
+            guard.specs = specs.clone();
+            guard.pending_manifest = pending_manifest.clone();
+            guard.cache_scanned = true;
+            if guard.gate.released {
+                None
+            } else {
+                guard.gate.pending.as_ref().map(|(id, _)| *id)
             }
-        }
-    }
+        });
+
+    attach_to_all_tabs(app, filter_dir, &specs, pending_manifest, release_tab_id);
 }
 
 fn start_filter_sync(app: AppHandle) {
@@ -358,24 +480,22 @@ fn start_filter_sync(app: AppHandle) {
             apply_filter_lists(&app, &filter_dir, &cached);
         } else {
             let defaults = default_filter_spec();
-            let should_release = if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-                guard.specs = defaults.clone();
-                guard.pending_manifest.clear();
-                guard.cache_scanned = true;
-                !guard.gate.released && guard.gate.pending_url.is_some()
-            } else {
-                false
-            };
-            if let Some(content) = app.get_webview(CONTENT_LABEL) {
-                attach_specs(
-                    &app,
-                    &content,
-                    &filter_dir,
-                    &defaults,
-                    HashMap::new(),
-                    should_release,
-                );
-            }
+            let release_tab_id = app
+                .state::<FilterState>()
+                .0
+                .lock()
+                .ok()
+                .and_then(|mut guard| {
+                    guard.specs = defaults.clone();
+                    guard.pending_manifest.clear();
+                    guard.cache_scanned = true;
+                    if guard.gate.released {
+                        None
+                    } else {
+                        guard.gate.pending.as_ref().map(|(id, _)| *id)
+                    }
+                });
+            attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), release_tab_id);
         }
 
         if filter_lists::needs_refresh(&lists_dir) {
@@ -394,18 +514,275 @@ fn spawn_initial_nav_timeout(app: AppHandle) {
     });
 }
 
+fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: u64) {
+    for id in existing_tab_ids(app) {
+        let label = tabs::TabStore::webview_label(id);
+        let Some(webview) = window.get_webview(&label) else {
+            continue;
+        };
+        if id == active_id {
+            sync_tab_bounds(window, &webview);
+            let _ = webview.show();
+        } else {
+            let _ = webview.hide();
+        }
+    }
+}
+
+fn hide_all_tabs(app: &AppHandle, window: &Window) {
+    for id in existing_tab_ids(app) {
+        let label = tabs::TabStore::webview_label(id);
+        if let Some(webview) = window.get_webview(&label) {
+            let _ = webview.hide();
+        }
+    }
+}
+
+fn create_tab_webview(
+    app: &AppHandle,
+    window: &Window,
+    tab_id: u64,
+    target: Url,
+) -> Result<(), String> {
+    let label = tabs::TabStore::webview_label(tab_id);
+    let (width, ui_height, content_height) = logical_bounds(window);
+    let blank = Url::parse("about:blank").map_err(|e| e.to_string())?;
+
+    let nav_app = app.clone();
+    let load_app = app.clone();
+    let title_app = app.clone();
+    let nav_label = label.clone();
+
+    let builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(blank))
+        .background_color(BG_COLOR)
+        .on_navigation(move |next_url| {
+            let next = next_url.as_str();
+            if next == "about:blank" {
+                return true;
+            }
+            if adblock::should_block(next, next, "document", "GET") {
+                eprintln!("adblock blocked: {next}");
+                let current = nav_app
+                    .get_webview(&nav_label)
+                    .and_then(|wv| wv.url().ok())
+                    .map(|u| u.to_string())
+                    .unwrap_or_default();
+                update_tab_nav(&nav_app, tab_id, current, false);
+                return false;
+            }
+            if let Some(content) = nav_app.get_webview(&nav_label) {
+                inject_cosmetic(&content, next);
+            }
+            update_tab_nav(&nav_app, tab_id, next_url.to_string(), true);
+            true
+        })
+        .on_page_load(move |_wv, payload| {
+            let url_str = payload.url().to_string();
+            if url_str == "about:blank" {
+                return;
+            }
+            let loading = matches!(payload.event(), PageLoadEvent::Started);
+            update_tab_nav(&load_app, tab_id, url_str, loading);
+        })
+        .on_document_title_changed(move |_wv, title| {
+            update_tab_title(&title_app, tab_id, title);
+        });
+
+    hide_all_tabs(app, window);
+
+    let content_webview = window
+        .add_child(
+            builder,
+            LogicalPosition::new(0.0, ui_height),
+            LogicalSize::new(width, content_height),
+        )
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+        if let Some(tab) = store.get_mut(tab_id) {
+            tab.has_webview = true;
+            tab.url = target.to_string();
+            tab.loading = true;
+        }
+    }
+    emit_tabs_snapshot(app);
+
+    let (deferred_initial, cache_scanned, specs, pending_manifest) = app
+        .state::<FilterState>()
+        .0
+        .lock()
+        .map(|mut guard| {
+            let deferred = guard.gate.queue_or_update(tab_id, target.clone());
+            (
+                deferred,
+                guard.cache_scanned,
+                guard.specs.clone(),
+                guard.pending_manifest.clone(),
+            )
+        })
+        .unwrap_or((false, false, Vec::new(), HashMap::new()));
+
+    if deferred_initial {
+        spawn_initial_nav_timeout(app.clone());
+        if cache_scanned {
+            if let Ok(cache_dir) = app.path().app_cache_dir() {
+                let filter_dir = cache_dir.join("content-filters");
+                let release_app = app.clone();
+                let after_done: Box<dyn FnOnce() + Send> = Box::new(move || {
+                    release_initial_navigation(&release_app, "filters ready");
+                });
+                attach_specs(
+                    app,
+                    &content_webview,
+                    &filter_dir,
+                    &specs,
+                    pending_manifest,
+                    Some(after_done),
+                );
+            } else {
+                release_initial_navigation(app, "cache dir unavailable");
+            }
+        }
+        return Ok(());
+    }
+
+    if cache_scanned && !specs.is_empty() {
+        if let Ok(cache_dir) = app.path().app_cache_dir() {
+            let filter_dir = cache_dir.join("content-filters");
+            let nav_app = app.clone();
+            let nav_target = target.clone();
+            let after_done: Box<dyn FnOnce() + Send> = Box::new(move || {
+                navigate_tab_now(&nav_app, tab_id, nav_target);
+            });
+            attach_specs(
+                app,
+                &content_webview,
+                &filter_dir,
+                &specs,
+                pending_manifest,
+                Some(after_done),
+            );
+            return Ok(());
+        }
+    }
+
+    navigate_tab_now(app, tab_id, target);
+    Ok(())
+}
+
+fn active_tab_id(app: &AppHandle) -> Option<u64> {
+    app.state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| store.active_id())
+}
+
+#[tauri::command]
+fn get_tabs_state(app: AppHandle) -> Result<tabs::TabsSnapshot, String> {
+    app.state::<TabsState>()
+        .0
+        .lock()
+        .map(|store| store.snapshot())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn tab_create(app: AppHandle, url: Option<String>) -> Result<u64, String> {
+    let window = app
+        .get_window(WINDOW_LABEL)
+        .ok_or_else(|| "window not found".to_string())?;
+    hide_all_tabs(&app, &window);
+
+    let new_id = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.create(String::new()).id)
+        .map_err(|e| e.to_string())?;
+    emit_tabs_snapshot(&app);
+
+    if let Some(raw) = url {
+        if !raw.trim().is_empty() {
+            navigate(app, raw)?;
+        }
+    }
+    Ok(new_id)
+}
+
+#[tauri::command]
+fn tab_switch(app: AppHandle, id: u64) -> Result<(), String> {
+    let switched = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.switch(id))
+        .map_err(|e| e.to_string())?;
+    if !switched {
+        return Ok(());
+    }
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        show_only_active_tab(&app, &window, id);
+    }
+    emit_tabs_snapshot(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
+    let closed = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.close(id))
+        .map_err(|e| e.to_string())?;
+    let Some(result) = closed else {
+        return Ok(());
+    };
+
+    if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
+        guard.gate.clear_if_tab(id);
+    }
+
+    if result.closed_had_webview {
+        let label = tabs::TabStore::webview_label(id);
+        content_blocker::remove_webview(&label);
+        if let Some(webview) = app.get_webview(&label) {
+            let _ = webview.close();
+        }
+    }
+
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        show_only_active_tab(&app, &window, result.active_tab_id);
+    }
+    emit_tabs_snapshot(&app);
+    Ok(())
+}
+
 #[tauri::command]
 fn navigate(app: AppHandle, url: String) -> Result<(), String> {
     let target = resolve_target_url(&url).ok_or_else(|| "invalid url".to_string())?;
-    if let Some(content) = app.get_webview(CONTENT_LABEL) {
-        let deferred = app
-            .state::<FilterState>()
-            .0
-            .lock()
-            .map(|mut guard| guard.gate.queue_or_update(target.clone()))
-            .unwrap_or(false);
+    let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
+    let label = tabs::TabStore::webview_label(tab_id);
+
+    if let Some(content) = app.get_webview(&label) {
+        let deferred = if !is_initial_nav_released(&app) {
+            app.state::<FilterState>()
+                .0
+                .lock()
+                .map(|mut guard| guard.gate.queue_or_update(tab_id, target.clone()))
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+            if let Some(tab) = store.get_mut(tab_id) {
+                tab.url = target.to_string();
+                tab.loading = true;
+            }
+        }
+        emit_tabs_snapshot(&app);
         if deferred {
-            emit_nav_state(&app, target.to_string(), true);
             return Ok(());
         }
         content.navigate(target).map_err(|e| e.to_string())?;
@@ -415,90 +792,16 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
     let window = app
         .get_window(WINDOW_LABEL)
         .ok_or_else(|| "window not found".to_string())?;
-    let (width, ui_height, content_height) = logical_bounds(&window);
-
-    let blank = Url::parse("about:blank").map_err(|e| e.to_string())?;
-    let nav_app = app.clone();
-    let load_app = app.clone();
-    let content_builder = WebviewBuilder::new(CONTENT_LABEL, WebviewUrl::External(blank))
-        .background_color(BG_COLOR)
-        .on_navigation(move |next_url| {
-            let next = next_url.as_str();
-            if next == "about:blank" && !is_initial_nav_released(&nav_app) {
-                return true;
-            }
-            if adblock::should_block(next, next, "document", "GET") {
-                eprintln!("adblock blocked: {next}");
-                let current = nav_app
-                    .get_webview(CONTENT_LABEL)
-                    .and_then(|wv| wv.url().ok())
-                    .map(|u| u.to_string())
-                    .unwrap_or_default();
-                emit_nav_state(&nav_app, current, false);
-                return false;
-            }
-            if let Some(content) = nav_app.get_webview(CONTENT_LABEL) {
-                inject_cosmetic(&content, next);
-            }
-            emit_nav_state(&nav_app, next_url.to_string(), true);
-            true
-        })
-        .on_page_load(move |_wv, payload| {
-            let url_str = payload.url().to_string();
-            if url_str == "about:blank" && !is_initial_nav_released(&load_app) {
-                return;
-            }
-            let loading = matches!(payload.event(), PageLoadEvent::Started);
-            emit_nav_state(&load_app, url_str, loading);
-        });
-
-    let content_webview = window
-        .add_child(
-            content_builder,
-            LogicalPosition::new(0.0, ui_height),
-            LogicalSize::new(width, content_height),
-        )
-        .map_err(|e| e.to_string())?;
-
-    let (cache_scanned, specs, pending_manifest) = app
-        .state::<FilterState>()
-        .0
-        .lock()
-        .map(|mut guard| {
-            guard.gate.queue_or_update(target.clone());
-            (
-                guard.cache_scanned,
-                guard.specs.clone(),
-                guard.pending_manifest.clone(),
-            )
-        })
-        .unwrap_or((false, Vec::new(), HashMap::new()));
-
-    emit_nav_state(&app, target.to_string(), true);
-    spawn_initial_nav_timeout(app.clone());
-
-    if cache_scanned {
-        if let Ok(cache_dir) = app.path().app_cache_dir() {
-            let filter_dir = cache_dir.join("content-filters");
-            attach_specs(
-                &app,
-                &content_webview,
-                &filter_dir,
-                &specs,
-                pending_manifest,
-                true,
-            );
-        } else {
-            release_initial_navigation(&app, "cache dir unavailable");
-        }
-    }
-
-    Ok(())
+    create_tab_webview(&app, &window, tab_id, target)
 }
 
 #[tauri::command]
 fn go_back(app: AppHandle) -> Result<(), String> {
-    let Some(content) = app.get_webview(CONTENT_LABEL) else {
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -521,7 +824,11 @@ fn go_back(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn go_forward(app: AppHandle) -> Result<(), String> {
-    let Some(content) = app.get_webview(CONTENT_LABEL) else {
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -544,7 +851,11 @@ fn go_forward(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn reload(app: AppHandle) -> Result<(), String> {
-    let Some(content) = app.get_webview(CONTENT_LABEL) else {
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
         return Ok(());
     };
     content.reload().map_err(|e| e.to_string())
@@ -553,6 +864,7 @@ fn reload(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(FilterState::default())
+        .manage(TabsState::default())
         .setup(|app| {
             let window = WindowBuilder::new(app, WINDOW_LABEL)
                 .title("Mirlum")
@@ -572,12 +884,13 @@ pub fn run() {
             )?;
 
             let win = window.clone();
+            let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
                 if matches!(
                     event,
                     WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
                 ) {
-                    sync_layout(&win);
+                    sync_layout(&app_handle, &win);
                 }
             });
 
@@ -586,7 +899,14 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            navigate, go_back, go_forward, reload
+            get_tabs_state,
+            tab_create,
+            tab_switch,
+            tab_close,
+            navigate,
+            go_back,
+            go_forward,
+            reload
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -603,10 +923,10 @@ mod tests {
         let first = Url::parse("https://first.example/").unwrap();
         let second = Url::parse("https://second.example/").unwrap();
 
-        assert!(gate.queue_or_update(first));
-        assert!(gate.queue_or_update(second.clone()));
-        assert_eq!(gate.release(), Some(second));
+        assert!(gate.queue_or_update(1, first));
+        assert!(gate.queue_or_update(1, second.clone()));
+        assert_eq!(gate.release(), Some((1, second)));
         assert_eq!(gate.release(), None);
-        assert!(!gate.queue_or_update(Url::parse("https://third.example/").unwrap()));
+        assert!(!gate.queue_or_update(1, Url::parse("https://third.example/").unwrap()));
     }
 }

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
-use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, zoom_adjust};
+use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, toggle_devtools, zoom_adjust};
 #[cfg(target_os = "linux")]
 use layout::cache_native_webview;
 #[cfg(not(target_os = "linux"))]
@@ -1082,6 +1082,28 @@ pub(crate) fn create_tab_webview(
             if let Some(context) = view.context() {
                 hook_context_downloads(app_for_create.clone(), &context);
             }
+            if let Some(settings) = webkit2gtk::WebViewExt::settings(&view) {
+                webkit2gtk::SettingsExt::set_enable_developer_extras(&settings, true);
+            }
+            if let Some(find_ctrl) = view.find_controller() {
+                use webkit2gtk::FindControllerExt;
+                let count_app = app_for_create.clone();
+                find_ctrl.connect_counted_matches(move |_ctrl, count| {
+                    let _ = count_app.emit_to(
+                        UI_LABEL,
+                        "find-count",
+                        serde_json::json!({ "tab_id": tab_id, "count": count }),
+                    );
+                });
+                let fail_app = app_for_create.clone();
+                find_ctrl.connect_failed_to_find_text(move |_ctrl| {
+                    let _ = fail_app.emit_to(
+                        UI_LABEL,
+                        "find-count",
+                        serde_json::json!({ "tab_id": tab_id, "count": 0 }),
+                    );
+                });
+            }
             let app_for_fav = app_for_create.clone();
             view.connect_favicon_notify(move |wv| {
                 let page_uri = wv.uri().map(|g| g.to_string()).unwrap_or_default();
@@ -1295,6 +1317,7 @@ enum ShortcutAction {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    ToggleDevTools,
     Escape,
 }
 
@@ -1311,6 +1334,12 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
 
     if ctrl && !alt && shift && (lower == keys::t || lower == keys::Cyrillic_ie) {
         return Some(ShortcutAction::ReopenClosed);
+    }
+    if ctrl && !alt && shift && (lower == keys::i || lower == keys::Cyrillic_sha) {
+        return Some(ShortcutAction::ToggleDevTools);
+    }
+    if !ctrl && !alt && !shift && key == keys::F12 {
+        return Some(ShortcutAction::ToggleDevTools);
     }
     if ctrl && !alt && (key == keys::Tab || key == keys::ISO_Left_Tab) {
         let forward = !shift && key != keys::ISO_Left_Tab;
@@ -1422,6 +1451,9 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
             ShortcutAction::ZoomReset => {
                 let _ = zoom_adjust(app_handle, 0);
             }
+            ShortcutAction::ToggleDevTools => {
+                let _ = toggle_devtools(app_handle);
+            }
             ShortcutAction::Escape => {
                 let _ = app_handle.emit_to(UI_LABEL, "escape-pressed", ());
                 return glib::Propagation::Proceed;
@@ -1530,7 +1562,11 @@ pub fn run() {
             )?;
             #[cfg(target_os = "linux")]
             let _ = ui_webview.with_webview(|platform| {
-                cache_native_webview(UI_LABEL.to_string(), platform.inner());
+                let view = platform.inner();
+                if let Some(settings) = webkit2gtk::WebViewExt::settings(&view) {
+                    webkit2gtk::SettingsExt::set_enable_developer_extras(&settings, true);
+                }
+                cache_native_webview(UI_LABEL.to_string(), view);
             });
 
 
@@ -1638,6 +1674,7 @@ pub fn run() {
             commands::find_next,
             commands::find_previous,
             commands::find_finish,
+            commands::toggle_devtools,
             commands::stop_loading,
             commands::folder_create,
             commands::folder_rename,
@@ -1744,6 +1781,15 @@ mod tests {
             match_shortcut(keys::T, ctrl_num | ModifierType::SHIFT_MASK),
             Some(ShortcutAction::ReopenClosed)
         );
+        assert_eq!(
+            match_shortcut(keys::I, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::ToggleDevTools)
+        );
+        assert_eq!(
+            match_shortcut(keys::Cyrillic_sha, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::ToggleDevTools)
+        );
+        assert_eq!(match_shortcut(keys::F12, ModifierType::MOD2_MASK), Some(ShortcutAction::ToggleDevTools));
         assert_eq!(match_shortcut(keys::t, ModifierType::empty()), None);
     }
 

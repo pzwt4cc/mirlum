@@ -39,6 +39,7 @@
 
   let findOpen = $state(false);
   let findQuery = $state("");
+  let findCount = $state(null);
   let librarySearch = $state("");
   let activeLibraryTab = $state("history");
   let lastOverlayHeight = 0;
@@ -206,11 +207,15 @@
     await tick();
     findInputEl?.focus();
     findInputEl?.select();
+    if (findQuery) {
+      invoke("find_in_page", { query: findQuery }).catch(() => {});
+    }
   }
 
   function closeFindBar() {
     if (!findOpen) return;
     findOpen = false;
+    findCount = null;
     invoke("find_finish").catch(() => {});
     syncOverlayHeight();
   }
@@ -267,6 +272,12 @@
     } else if (ctrl && !event.shiftKey && (key === "f" || key === "а")) {
       event.preventDefault();
       openFindBar();
+    } else if (
+      (ctrl && event.shiftKey && (key === "i" || key === "ш")) ||
+      (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F12")
+    ) {
+      event.preventDefault();
+      invoke("toggle_devtools").catch(() => {});
     } else if (ctrl && !event.shiftKey && (event.key === "," || key === "б")) {
       event.preventDefault();
       openInternalTab(INTERNAL_SETTINGS);
@@ -326,6 +337,13 @@
     }
   }
 
+  function onGlobalContextmenu(event) {
+    if (event.defaultPrevented) return;
+    const el = event.target instanceof Element ? event.target : null;
+    if (el?.closest('input, textarea, [contenteditable="true"]')) return;
+    event.preventDefault();
+  }
+
   function onGlobalClick(event) {
     tabBarRef?.handleOutsideClick(event.target);
     settingsRef?.handleOutsideClick(event.target);
@@ -354,12 +372,17 @@
     sub("downloads-state", ({ payload }) => downloadsStore.set(Array.isArray(payload) ? payload : []));
     sub("focus-address", () => toolbarRef?.focus());
     sub("focus-find", () => openFindBar());
+    sub("find-count", ({ payload }) => {
+      if (!findOpen || !payload || payload.tab_id !== activeTabId) return;
+      findCount = typeof payload.count === "number" ? payload.count : null;
+    });
     sub("open-settings", () => openInternalTab(INTERNAL_SETTINGS));
     sub("escape-pressed", () => handleEscape());
 
     document.addEventListener("keydown", onGlobalKeydown);
     document.addEventListener("mousedown", onGlobalMousedownCapture, true);
     document.addEventListener("click", onGlobalClick);
+    document.addEventListener("contextmenu", onGlobalContextmenu);
     window.addEventListener("wheel", onGlobalWheel, { passive: false });
 
     invoke("get_window_controls_mode")
@@ -377,6 +400,7 @@
       document.removeEventListener("keydown", onGlobalKeydown);
       document.removeEventListener("mousedown", onGlobalMousedownCapture, true);
       document.removeEventListener("click", onGlobalClick);
+      document.removeEventListener("contextmenu", onGlobalContextmenu);
       window.removeEventListener("wheel", onGlobalWheel);
       for (const un of unlisteners) un();
     };
@@ -453,7 +477,10 @@
       aria-label="Find text"
       bind:this={findInputEl}
       bind:value={findQuery}
-      oninput={() => invoke("find_in_page", { query: findQuery }).catch(() => {})}
+      oninput={() => {
+        if (!findQuery) findCount = null;
+        invoke("find_in_page", { query: findQuery }).catch(() => {});
+      }}
       onkeydown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();
@@ -465,6 +492,9 @@
         }
       }}
     />
+    <span class="find-count" class:empty={findCount === 0} hidden={findCount === null || !findQuery}>
+      {findCount === 0 ? "0" : findCount >= 1000 ? "1000+" : findCount}
+    </span>
     <button id="find-prev-btn" class="icon-btn" type="button" aria-label="Previous match" title="Previous match" onclick={() => invoke("find_previous").catch(() => {})}>
       <Icon name="chevronUp" />
     </button>

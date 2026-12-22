@@ -534,6 +534,46 @@ pub(crate) fn zoom_adjust(app: AppHandle, delta: i8) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub(crate) fn toggle_devtools(app: AppHandle) -> Result<(), String> {
+    let target = if active_tab_is_internal(&app) {
+        app.get_webview(UI_LABEL)
+    } else {
+        active_tab_id(&app)
+            .and_then(|id| app.get_webview(&tabs::TabStore::webview_label(id)))
+            .or_else(|| app.get_webview(UI_LABEL))
+    };
+    let Some(webview) = target else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    {
+        webview
+            .with_webview(|platform| {
+                use webkit2gtk::{SettingsExt, WebInspectorExt, WebViewExt};
+                let view = platform.inner();
+                if let Some(settings) = view.settings() {
+                    if !settings.enables_developer_extras() {
+                        settings.set_enable_developer_extras(true);
+                    }
+                }
+                if let Some(inspector) = view.inspector() {
+                    if inspector.web_view().is_some() {
+                        inspector.close();
+                    } else {
+                        inspector.show();
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = webview;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub(crate) fn find_in_page(app: AppHandle, query: String) -> Result<(), String> {
     if active_tab_is_internal(&app) {
         return Ok(());
@@ -555,6 +595,7 @@ pub(crate) fn find_in_page(app: AppHandle, query: String) -> Result<(), String> 
                         controller.search_finish();
                     } else {
                         let opts = FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND;
+                        controller.count_matches(&query, opts.bits(), 1000);
                         controller.search(&query, opts.bits(), 1000);
                     }
                 }

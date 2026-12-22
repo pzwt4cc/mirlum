@@ -14,6 +14,17 @@ body,
     height: 100%;
     overflow: hidden;
     box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.entry-title,
+.entry-url {
+    user-select: text;
+    -webkit-user-select: text;
 }
 
 
@@ -235,8 +246,8 @@ svg * {
 
 
 .chrome[data-tab-position="left"] .find-bar {
-    top: 44px;
-    left: 228px;
+    top: 48px;
+    right: 10px;
 }
 
 .chrome[data-tab-position="left"] .newtab-page,
@@ -876,25 +887,25 @@ svg * {
 
 .find-bar {
     position: fixed;
-    top: 80px;
-    left: 0;
-    right: 0;
+    top: 84px;
+    right: 10px;
     z-index: 15;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
     gap: 4px;
-    height: 40px;
-    padding: 0 10px;
+    height: 36px;
+    padding: 0 6px 0 8px;
     background: var(--bg-chrome);
-    border-bottom: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     animation: popover-in 140ms var(--ease);
 }
 
 .find-input {
-    width: 240px;
-    height: 28px;
-    padding: 0 10px;
+    width: 220px;
+    height: 26px;
+    padding: 0 8px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-xs);
     background: var(--bg-surface);
@@ -903,6 +914,20 @@ svg * {
     font-size: 12px;
     outline: none;
     transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.find-count {
+    min-width: 22px;
+    padding: 0 4px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.find-count.empty {
+    color: var(--text-muted);
 }
 
 .find-input::placeholder {

@@ -58,7 +58,15 @@ pub struct CloseResult {
     pub active_tab_id: u64,
 }
 
-const MAX_CLOSED_STACK: usize = 20;
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ClosedTab {
+    url: String,
+    title: String,
+    index: usize,
+    folder_id: Option<u64>,
+}
+
+const MAX_CLOSED_STACK: usize = 25;
 const DEFAULT_FOLDER_NAME: &str = "New Folder";
 
 pub struct TabStore {
@@ -68,7 +76,7 @@ pub struct TabStore {
     folders: Vec<TabFolder>,
     folders_path: Option<PathBuf>,
     active_tab_id: u64,
-    closed_stack: Vec<String>,
+    closed_stack: Vec<ClosedTab>,
 }
 
 impl Default for TabStore {
@@ -298,15 +306,28 @@ impl TabStore {
     }
 
     pub fn reopen_closed(&mut self) -> Option<TabInfo> {
-        let url = self.closed_stack.pop()?;
-        Some(self.create(url))
+        let closed = self.closed_stack.pop()?;
+        let valid_folder = closed.folder_id.filter(|fid| self.has_folder(*fid));
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut tab = Self::empty_tab(id, closed.url, valid_folder);
+        tab.title = closed.title;
+        let insert_at = closed.index.min(self.tabs.len());
+        self.tabs.insert(insert_at, tab.clone());
+        self.active_tab_id = id;
+        Some(tab)
     }
 
     pub fn close(&mut self, id: u64) -> Option<CloseResult> {
         let idx = self.tabs.iter().position(|tab| tab.id == id)?;
         let removed = self.tabs.remove(idx);
         if !removed.url.trim().is_empty() {
-            self.closed_stack.push(removed.url.clone());
+            self.closed_stack.push(ClosedTab {
+                url: removed.url.clone(),
+                title: removed.title.clone(),
+                index: idx,
+                folder_id: removed.folder_id,
+            });
             if self.closed_stack.len() > MAX_CLOSED_STACK {
                 self.closed_stack.remove(0);
             }
@@ -574,5 +595,56 @@ mod tests {
         assert!(!store.folder_delete(unnamed.id));
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn reopens_closed_tabs_lifo_with_metadata_and_cap() {
+        let mut store = TabStore::new();
+        assert!(store.reopen_closed().is_none());
+
+        let blank = store.create("   ".to_string());
+        store.close(blank.id);
+        assert!(store.reopen_closed().is_none());
+
+        let folder = store.folder_create("Work".to_string());
+        let first = store.create_in_folder("https://first.example/".to_string(), Some(folder.id));
+        if let Some(t) = store.get_mut(first.id) {
+            t.title = "First".to_string();
+        }
+        let second = store.create("https://second.example/".to_string());
+        if let Some(t) = store.get_mut(second.id) {
+            t.title = "Second".to_string();
+        }
+        let _third = store.create("https://third.example/".to_string());
+
+        store.close(first.id);
+        store.close(second.id);
+
+        let reopened_second = store.reopen_closed().unwrap();
+        assert_eq!(reopened_second.url, "https://second.example/");
+        assert_eq!(reopened_second.title, "Second");
+        assert_eq!(store.snapshot().tabs[1].id, reopened_second.id);
+
+        let reopened_first = store.reopen_closed().unwrap();
+        assert_eq!(reopened_first.url, "https://first.example/");
+        assert_eq!(reopened_first.title, "First");
+        assert_eq!(reopened_first.folder_id, Some(folder.id));
+        assert_eq!(store.snapshot().tabs[1].id, reopened_first.id);
+        assert!(store.reopen_closed().is_none());
+
+        for i in 0..(super::MAX_CLOSED_STACK + 3) {
+            let tab = store.create(format!("https://cap-{i}.example/"));
+            store.close(tab.id);
+        }
+        let mut reopened_count = 0;
+        let mut newest = String::new();
+        while let Some(tab) = store.reopen_closed() {
+            if reopened_count == 0 {
+                newest = tab.url;
+            }
+            reopened_count += 1;
+        }
+        assert_eq!(reopened_count, super::MAX_CLOSED_STACK);
+        assert_eq!(newest, format!("https://cap-{}.example/", super::MAX_CLOSED_STACK + 2));
     }
 }

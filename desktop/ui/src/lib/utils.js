@@ -5,7 +5,7 @@ export const INTERNAL_DOWNLOADS = "mirlum://downloads";
 
 export const SUGGESTION_ROW_HEIGHT = 40;
 export const SUGGESTION_MAX_HEIGHT = 300;
-export const FIND_BAR_HEIGHT = 40;
+export const FIND_BAR_HEIGHT = 44;
 export const MENU_OVERLAY_HEIGHT = 220;
 export const ZOOM_POPUP_OVERLAY_HEIGHT = 56;
 export const MAX_NEWTAB_TILES = 8;

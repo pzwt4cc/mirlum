@@ -1,5 +1,6 @@
 pub mod adblock;
 pub mod content_blocker;
+pub mod context_menu;
 pub mod downloads;
 pub mod commands;
 pub mod filter_lists;
@@ -1082,6 +1083,7 @@ pub(crate) fn create_tab_webview(
             if let Some(context) = view.context() {
                 hook_context_downloads(app_for_create.clone(), &context);
             }
+            context_menu::attach(&view, app_for_create.clone());
             if let Some(settings) = webkit2gtk::WebViewExt::settings(&view) {
                 webkit2gtk::SettingsExt::set_enable_developer_extras(&settings, true);
             }

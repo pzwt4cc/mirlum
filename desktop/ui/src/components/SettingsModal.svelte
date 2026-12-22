@@ -1,6 +1,7 @@
 <script>
   import Icon from "./Icon.svelte";
-  import { pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
+  import { fade } from "svelte/transition";
+  import { motionDuration, pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
   import Dropdown from "./Dropdown.svelte";
   import { invoke } from "../lib/api.js";
   import { LANGUAGES, t } from "../lib/i18n.js";
@@ -538,10 +539,10 @@
               </div>
               <div id="filter-lists-info" class="filter-lists-info">
                 {#if filterLists.length === 0}
-                  <span class="settings-status">{t("builtInDefaultsOnly", lang)}</span>
+                  <span class="settings-status" in:fade={{ duration: motionDuration(140) }}>{t("builtInDefaultsOnly", lang)}</span>
                 {:else}
                   {#each filterLists as item (item.name)}
-                    <span class="filter-pill">{item.name} ({Math.max(1, Math.round((item.bytes || 0) / 1024))} {t("kb", lang)})</span>
+                    <span class="filter-pill" in:fade={{ duration: motionDuration(140) }}>{item.name} ({Math.max(1, Math.round((item.bytes || 0) / 1024))} {t("kb", lang)})</span>
                   {/each}
                 {/if}
               </div>
@@ -620,13 +621,14 @@
                     id="settings-clear-history-btn"
                     class="text-btn"
                     type="button"
+                    in:fade={{ duration: motionDuration(140) }}
                     onclick={() => {
                       confirmFilters = false;
                       confirmHistory = true;
                     }}
                   >{t("clearHistory", lang)}</button>
                 {:else}
-                  <div id="confirm-history-actions" class="inline-confirm-actions">
+                  <div id="confirm-history-actions" class="inline-confirm-actions" in:fade={{ duration: motionDuration(140) }}>
                     <button id="confirm-history-cancel" class="text-btn" type="button" onclick={() => (confirmHistory = false)}>{t("cancel", lang)}</button>
                     <button
                       id="confirm-history-yes"
@@ -658,13 +660,14 @@
                     id="clear-filter-cache-btn"
                     class="text-btn"
                     type="button"
+                    in:fade={{ duration: motionDuration(140) }}
                     onclick={() => {
                       confirmHistory = false;
                       confirmFilters = true;
                     }}
                   >{t("clearCache", lang)}</button>
                 {:else}
-                  <div id="confirm-filters-actions" class="inline-confirm-actions">
+                  <div id="confirm-filters-actions" class="inline-confirm-actions" in:fade={{ duration: motionDuration(140) }}>
                     <button id="confirm-filters-cancel" class="text-btn" type="button" onclick={() => (confirmFilters = false)}>{t("cancel", lang)}</button>
                     <button
                       id="confirm-filters-yes"

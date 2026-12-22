@@ -5,7 +5,8 @@
   import WindowControls from "./WindowControls.svelte";
   import { invoke, listen } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
-  import { createOverlayHold, popover } from "../lib/motion.js";
+  import { fly } from "svelte/transition";
+  import { createOverlayHold, easeOutExpo, motionDuration, popover } from "../lib/motion.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     INTERNAL_BOOKMARKS,
@@ -696,6 +697,9 @@
     oncontextmenu={(event) => openTabContextMenu(tab, event)}
     ondragstart={(event) => onDragStart(tab, event)}
     ondragend={onDragEnd}
+    transition:popover={{ x: tabPosition === "left" ? -8 : 0, y: tabPosition === "top" ? -4 : 0, startScale: 0.94, duration: dragTabId !== null ? 0 : 160 }}
+    onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+    onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
   >
     <span class="tab-icon">
       {#if tab.pinned}
@@ -811,6 +815,9 @@
       if (renamingFolderId === folder.id) return;
       openFolderContextMenu(folder, event);
     }}
+    transition:popover={{ y: -4, startScale: 0.94, duration: 160 }}
+    onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+    onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
   >
     <Icon name={openFolderId === folder.id ? "folderOpen" : "folder"} />
     {#if renamingFolderId === folder.id}
@@ -829,7 +836,7 @@
 {/snippet}
 
 {#snippet topTabsAnchor()}
-  <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden={folders.length === 0} bind:this={folderChipsEl}>
+  <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} bind:this={folderChipsEl}>
     {#each folders as folder (folder.id)}
       {@render folderChip(folder, (tabsByFolder.get(folder.id) || []).find((tab) => tab.id === activeTabId) || null)}
     {/each}
@@ -852,7 +859,7 @@
   ondrop={onHeaderDrop}
 >
   {#if tabPosition === "left"}
-    <div class="sidebar-header" data-tauri-drag-region>
+    <div class="sidebar-header" data-tauri-drag-region in:fly={{ x: -10, duration: motionDuration(200), easing: easeOutExpo }}>
       <span class="sidebar-brand" data-tauri-drag-region>Mirlum</span>
       <div class="sidebar-actions">
         <button id="sidebar-new-folder-btn" class="icon-btn" type="button" aria-label={t("newFolder", lang)} title={t("newFolder", lang)} onclick={createNewFolder}>
@@ -866,9 +873,9 @@
 
     <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden bind:this={folderChipsEl}></div>
 
-    <div id="tab-list" class="tab-list" role="tablist">
+    <div id="tab-list" class="tab-list" role="tablist" in:fly={{ x: -10, duration: motionDuration(200), easing: easeOutExpo }}>
       {#each folders as folder (folder.id)}
-        <div class={["folder-group", folder.collapsed && "collapsed"]}>
+        <div class={["folder-group", folder.collapsed && "collapsed"]} transition:popover={{ x: -8, y: 0, startScale: 0.97, duration: 180 }} onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }} onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}>
           <div
             class={["folder-header", dragOverFolderId === folder.id && "drag-over"]}
             role="button"

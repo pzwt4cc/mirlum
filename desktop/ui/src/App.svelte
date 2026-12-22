@@ -1,6 +1,7 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { fly } from "svelte/transition";
+  import { flip } from "svelte/animate";
+  import { fade, fly } from "svelte/transition";
   import { createOverlayHold, easeOutExpo, motionDuration, pinForOutro, popover, unpinForIntro } from "./lib/motion.js";
   import Icon from "./components/Icon.svelte";
   import TabBar from "./components/TabBar.svelte";
@@ -895,9 +896,11 @@
     onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
     onoutroend={() => { if (!findOpen) findOverlayHold.now(); }}
   >
-    <span class={["find-count", findCount === 0 && "empty"]} hidden={findCount === null || !findQuery}>
+    {#if findCount !== null && findQuery}
+    <span class={["find-count", findCount === 0 && "empty"]} transition:fade={{ duration: motionDuration(140) }}>
       {findCount === 0 ? "0" : findCount >= 1000 ? "1000+" : findCount}
     </span>
+    {/if}
     <input
       id="find-input"
       class="find-input"
@@ -990,26 +993,28 @@
       </div>
       <div class="library-header-actions">
         <input id="library-search" class="library-search" type="search" placeholder={t("searchPlaceholder", lang)} spellcheck="false" aria-label={t("filterLibrary", lang)} bind:value={librarySearch} />
+        {#if activeLibraryTab !== "bookmarks" && libraryTotalCount > 0}
         <button
           id="history-clear-today-btn"
           class="text-btn"
           type="button"
-          hidden={activeLibraryTab === "bookmarks" || libraryTotalCount === 0}
+          transition:fade={{ duration: motionDuration(140) }}
           onclick={() => invoke("history_clear_today").then(applyLibraryState).catch(() => {})}
         >{t("clearToday", lang)}</button>
         <button
           id="history-clear-btn"
           class="text-btn"
           type="button"
-          hidden={activeLibraryTab === "bookmarks" || libraryTotalCount === 0}
+          transition:fade={{ duration: motionDuration(140) }}
           onclick={() => invoke("history_clear").then(applyLibraryState).catch(() => {})}
         >{t("clearAll", lang)}</button>
+        {/if}
       </div>
     </div>
 
     <div id="library-list" class="library-list" role="list">
       {#if filteredLibrary.length === 0}
-        <p id="library-empty" class="library-empty">
+        <p id="library-empty" class="library-empty" in:fade={{ duration: motionDuration(140) }}>
           {librarySearch.trim() ? t("noMatchingEntries", lang) : activeLibraryTab === "bookmarks" ? t("noBookmarks", lang) : t("noHistory", lang)}
         </p>
       {:else}
@@ -1078,17 +1083,22 @@
       <span class="settings-title">{t("downloads", lang)}</span>
       <div class="library-header-actions">
         {#if hasFinishedDownloads}
-          <button id="downloads-clear-btn" class="text-btn" type="button" onclick={() => invoke("downloads_clear_finished").catch(() => {})}>{t("clearFinished", lang)}</button>
+          <button id="downloads-clear-btn" class="text-btn" type="button" transition:fade={{ duration: motionDuration(140) }} onclick={() => invoke("downloads_clear_finished").catch(() => {})}>{t("clearFinished", lang)}</button>
         {/if}
         <button id="downloads-open-btn" class="text-btn" type="button" onclick={() => invoke("downloads_open_dir").catch(() => {})}>{t("openFolder", lang)}</button>
       </div>
     </div>
     <div id="downloads-list" class="library-list" role="list">
       {#if downloads.length === 0}
-        <p id="downloads-empty" class="library-empty">{t("noDownloads", lang)}</p>
+        <p id="downloads-empty" class="library-empty" in:fade={{ duration: motionDuration(140) }}>{t("noDownloads", lang)}</p>
       {:else}
         {#each downloads as dl (dl.id)}
-          <div class="library-row" role="listitem">
+          <div
+            class="library-row"
+            role="listitem"
+            animate:flip={{ duration: motionDuration(180), easing: easeOutExpo }}
+            transition:popover={{ y: -4, startScale: 0.98, duration: 160 }}
+          >
             <div class="entry-text">
               <span class="entry-title">{dl.filename}</span>
               <span class="entry-url">{downloadStatusLabel(dl)}</span>

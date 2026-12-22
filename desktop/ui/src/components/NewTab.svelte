@@ -1,7 +1,8 @@
 <script>
   import { tick, untrack } from "svelte";
-  import { fly } from "svelte/transition";
-  import { easeOutExpo, motionDuration, popover } from "../lib/motion.js";
+  import { flip } from "svelte/animate";
+  import { fade, fly, slide } from "svelte/transition";
+  import { easeOutExpo, motionDuration, pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
@@ -232,7 +233,15 @@
   </form>
 {/snippet}
 
-<section id="newtab-page" class="newtab-page" aria-label={t("newTab", lang)} hidden={!visible}>
+{#if visible}
+<section
+  id="newtab-page"
+  class="newtab-page"
+  aria-label={t("newTab", lang)}
+  transition:popover={{ y: 8, startScale: 0.97, duration: 200 }}
+  onintrostart={(e) => unpinForIntro(e.currentTarget)}
+  onoutrostart={(e) => pinForOutro(e.currentTarget)}
+>
   <div class="newtab-main">
   <div class="newtab-inner" style:zoom={isZoomModified(zoom) ? zoom : undefined}>
     <h1 class="newtab-brand">Mirlum</h1>
@@ -290,7 +299,11 @@
 
     <div id="newtab-grid" class="newtab-grid">
       {#each tiles as tile (normalizeTileUrl(tile.entry.url))}
-        <div class="newtab-tile-wrap">
+        <div
+          class="newtab-tile-wrap"
+          animate:flip={{ duration: motionDuration(220), easing: easeOutExpo }}
+          transition:popover={{ y: 6, startScale: 0.9, duration: 180 }}
+        >
           <button
             class="newtab-tile"
             type="button"
@@ -325,7 +338,7 @@
       {/each}
 
       {#if showAddTile}
-        <div class="newtab-tile-wrap">
+        <div class="newtab-tile-wrap" transition:popover={{ y: 6, startScale: 0.9, duration: 180 }}>
           <button class="newtab-tile" type="button" aria-label={t("addShortcut", lang)} onclick={() => openShortcutForm()}>
             <span class="newtab-tile-box">
               <Icon name="plus" />
@@ -350,6 +363,7 @@
       aria-label={t("customizeNewTab", lang)}
       aria-expanded="false"
       aria-controls="newtab-customize-drawer"
+      transition:popover={{ y: 4, startScale: 0.92, duration: 160 }}
       onclick={() => (showCustomize = true)}
     >
       <Icon name="pencil" />
@@ -417,7 +431,7 @@
         </div>
 
         {#if showAddTile}
-          <div class="newtab-customize-group">
+          <div class="newtab-customize-group" transition:slide={{ duration: motionDuration(200), easing: easeOutExpo }}>
             <div class="newtab-drawer-section-head">
               <span class="newtab-customize-label">{t("customShortcuts", lang)}</span>
             </div>
@@ -429,6 +443,7 @@
                 id="newtab-drawer-add-btn"
                 class="newtab-drawer-add-btn"
                 type="button"
+                in:fade={{ duration: motionDuration(160) }}
                 onclick={() => openShortcutForm()}
               >
                 <Icon name="plus" />
@@ -439,7 +454,11 @@
             {#if customShortcuts.length > 0}
               <div class="newtab-shortcut-list">
                 {#each customShortcuts as item (item.id)}
-                  <div class="newtab-shortcut-row">
+                  <div
+                    class="newtab-shortcut-row"
+                    animate:flip={{ duration: motionDuration(200), easing: easeOutExpo }}
+                    transition:popover={{ y: -4, startScale: 0.96, duration: 170 }}
+                  >
                     <span class="newtab-shortcut-monogram">
                       {#if monogramChar(item.url)}
                         {monogramChar(item.url)}
@@ -475,7 +494,7 @@
                 {/each}
               </div>
             {:else}
-              <p class="newtab-drawer-empty">{t("noCustomShortcuts", lang)}</p>
+              <p class="newtab-drawer-empty" in:fade={{ duration: motionDuration(150) }}>{t("noCustomShortcuts", lang)}</p>
             {/if}
           </div>
         {/if}
@@ -483,3 +502,4 @@
     </aside>
   {/if}
 </section>
+{/if}

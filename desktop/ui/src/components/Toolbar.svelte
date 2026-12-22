@@ -5,7 +5,8 @@
   import WindowControls from "./WindowControls.svelte";
   import DownloadsPopup from "./DownloadsPopup.svelte";
   import { t } from "../lib/i18n.js";
-  import { popover } from "../lib/motion.js";
+  import { fade } from "svelte/transition";
+  import { motionDuration, popover } from "../lib/motion.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     INTERNAL_DOWNLOADS,
@@ -568,7 +569,7 @@
     </div>
     <div class="history-popup-list">
       {#if historyPopupItems.length === 0}
-        <p class="history-popup-empty">
+        <p class="history-popup-empty" in:fade={{ duration: motionDuration(140) }}>
           {historyQuery.trim() ? t("noMatchingEntries", lang) : t("noHistory", lang)}
         </p>
       {:else}

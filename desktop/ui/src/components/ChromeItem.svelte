@@ -5,7 +5,8 @@
   import { invoke } from "../lib/api.js";
   import { isContextMenuOpen } from "../lib/contextMenu.svelte.ts";
   import { t } from "../lib/i18n.js";
-  import { popover } from "../lib/motion.js";
+  import { fade } from "svelte/transition";
+  import { motionDuration, popover } from "../lib/motion.js";
   import {
     INTERNAL_BOOKMARKS,
     INTERNAL_DOWNLOADS,
@@ -253,7 +254,7 @@
         }}
       />
       {#if showZoomBadge && !customizing}
-        <div class="zoom-control" bind:this={zoomControlEl}>
+        <div class="zoom-control" bind:this={zoomControlEl} transition:popover={{ x: 4, y: 0, startScale: 0.9, duration: 160 }}>
           <button
             id="zoom-badge"
             class={["zoom-badge", zoomPopupOpen && "active"]}
@@ -380,7 +381,7 @@
   >
     <Icon name="download" />
     {#if hasActiveDownload}
-      <span class="downloads-btn-progress" aria-hidden="true">
+      <span class="downloads-btn-progress" aria-hidden="true" transition:fade={{ duration: motionDuration(150) }}>
         <span class="downloads-btn-progress-fill" style:transform={`scaleX(${Math.max(0.08, activeDownloadProgress)})`}></span>
       </span>
     {/if}

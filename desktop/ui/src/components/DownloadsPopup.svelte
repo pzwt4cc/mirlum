@@ -2,7 +2,9 @@
   import Icon from "./Icon.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
-  import { popover } from "../lib/motion.js";
+  import { flip } from "svelte/animate";
+  import { fade } from "svelte/transition";
+  import { easeOutExpo, motionDuration, popover } from "../lib/motion.js";
   import type { DownloadItem, Language } from "../lib/types.js";
 
   interface Props {
@@ -100,10 +102,15 @@
 
     <div class="downloads-popup-list" role="list">
       {#if recentDownloads.length === 0}
-        <p class="downloads-popup-empty">{t("noDownloads", lang)}</p>
+        <p class="downloads-popup-empty" in:fade={{ duration: motionDuration(140) }}>{t("noDownloads", lang)}</p>
       {:else}
         {#each recentDownloads as dl (dl.id)}
-          <div class="downloads-popup-row" role="listitem">
+          <div
+            class="downloads-popup-row"
+            role="listitem"
+            animate:flip={{ duration: motionDuration(180), easing: easeOutExpo }}
+            transition:popover={{ y: -4, startScale: 0.97, duration: 150 }}
+          >
             <div class="downloads-popup-meta">
               <span class="downloads-popup-name" title={dl.filename}>{dl.filename}</span>
               <span class="downloads-popup-status">{statusLine(dl)}</span>

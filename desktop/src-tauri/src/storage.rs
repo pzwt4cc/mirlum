@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 const MAX_HISTORY: usize = 500;
 const HISTORY_FILE: &str = "history.json";
 const BOOKMARKS_FILE: &str = "bookmarks.json";
+const SETTINGS_FILE: &str = "settings.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryEntry {
@@ -29,6 +30,20 @@ pub struct Suggestion {
     pub is_bookmark: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TabPosition {
+    #[default]
+    Top,
+    Left,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    pub tab_position: TabPosition,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LibrarySnapshot {
     pub history: Vec<HistoryEntry>,
@@ -39,6 +54,7 @@ pub struct LibraryStore {
     dir: Option<PathBuf>,
     history: Vec<HistoryEntry>,
     bookmarks: Vec<BookmarkEntry>,
+    settings: AppSettings,
 }
 
 impl Default for LibraryStore {
@@ -58,18 +74,18 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Vec<T> {
+fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
     let Ok(content) = fs::read_to_string(path) else {
-        return Vec::new();
+        return T::default();
     };
     serde_json::from_str(&content).unwrap_or_default()
 }
 
-fn write_json<T: Serialize>(path: &Path, items: &[T]) -> Result<(), String> {
+fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let body = serde_json::to_string_pretty(items).map_err(|e| e.to_string())?;
+    let body = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, body).map_err(|e| e.to_string())?;
     fs::rename(&tmp, path).map_err(|e| {
@@ -84,16 +100,19 @@ impl LibraryStore {
             dir: None,
             history: Vec::new(),
             bookmarks: Vec::new(),
+            settings: AppSettings::default(),
         }
     }
 
     pub fn load(dir: PathBuf) -> Self {
         let history = read_json(&dir.join(HISTORY_FILE));
         let bookmarks = read_json(&dir.join(BOOKMARKS_FILE));
+        let settings = read_json(&dir.join(SETTINGS_FILE));
         Self {
             dir: Some(dir),
             history,
             bookmarks,
+            settings,
         }
     }
 
@@ -111,6 +130,24 @@ impl LibraryStore {
                 eprintln!("library bookmarks write error: {err}");
             }
         }
+    }
+
+    fn save_settings(&self) {
+        if let Some(dir) = &self.dir {
+            if let Err(err) = write_json(&dir.join(SETTINGS_FILE), &self.settings) {
+                eprintln!("library settings write error: {err}");
+            }
+        }
+    }
+
+    pub fn tab_position(&self) -> TabPosition {
+        self.settings.tab_position
+    }
+
+    pub fn set_tab_position(&mut self, position: TabPosition) -> TabPosition {
+        self.settings.tab_position = position;
+        self.save_settings();
+        position
     }
 
     pub fn record_visit(&mut self, url: &str, title: &str) -> bool {
@@ -285,6 +322,11 @@ mod tests {
 
         reloaded.clear_history();
         assert!(reloaded.snapshot().history.is_empty());
+
+        assert_eq!(reloaded.tab_position(), super::TabPosition::Top);
+        reloaded.set_tab_position(super::TabPosition::Left);
+        let reopened = LibraryStore::load(dir.clone());
+        assert_eq!(reopened.tab_position(), super::TabPosition::Left);
 
         let _ = fs::remove_dir_all(&dir);
     }

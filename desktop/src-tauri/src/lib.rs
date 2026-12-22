@@ -22,6 +22,7 @@ const UI_LABEL: &str = "ui";
 const TAB_BAR_HEIGHT: f64 = 34.0;
 const TOOLBAR_HEIGHT: f64 = 48.0;
 const CHROME_TOP_HEIGHT: f64 = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT;
+const SIDEBAR_WIDTH: f64 = 220.0;
 const BG_COLOR: Color = Color(0x10, 0x15, 0x1B, 0xFF);
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 const MANIFEST_FILE: &str = "manifest.tsv";
@@ -109,14 +110,59 @@ fn resolve_target_url(raw: &str) -> Option<Url> {
     }
 }
 
-fn logical_bounds(window: &Window, overlay: f64) -> (f64, f64, f64) {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let size = window.inner_size().unwrap_or_default();
-    let width = (size.width as f64 / scale).max(1.0);
-    let height = (size.height as f64 / scale).max(CHROME_TOP_HEIGHT);
-    let ui_height = (CHROME_TOP_HEIGHT + overlay.max(0.0)).min(height);
-    let content_height = (height - ui_height).max(0.0);
-    (width, ui_height, content_height)
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
+    ui_width: f64,
+    ui_height: f64,
+    content_x: f64,
+    content_y: f64,
+    content_width: f64,
+    content_height: f64,
+}
+
+fn compute_layout(
+    width: f64,
+    height: f64,
+    position: storage::TabPosition,
+    overlay: f64,
+) -> Layout {
+    let width = width.max(1.0);
+    let overlay = overlay.max(0.0);
+    match position {
+        storage::TabPosition::Top => {
+            let height = height.max(CHROME_TOP_HEIGHT);
+            let ui_height = (CHROME_TOP_HEIGHT + overlay).min(height);
+            Layout {
+                ui_width: width,
+                ui_height,
+                content_x: 0.0,
+                content_y: ui_height,
+                content_width: width,
+                content_height: (height - ui_height).max(0.0),
+            }
+        }
+        storage::TabPosition::Left => {
+            let height = height.max(TOOLBAR_HEIGHT);
+            let sidebar = SIDEBAR_WIDTH.min(width);
+            let content_y = (TOOLBAR_HEIGHT + overlay).min(height);
+            Layout {
+                ui_width: width,
+                ui_height: height,
+                content_x: sidebar,
+                content_y,
+                content_width: (width - sidebar).max(0.0),
+                content_height: (height - content_y).max(0.0),
+            }
+        }
+    }
+}
+
+fn tab_position(app: &AppHandle) -> storage::TabPosition {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.tab_position())
+        .unwrap_or_default()
 }
 
 fn overlay_height(app: &AppHandle) -> f64 {
@@ -127,17 +173,28 @@ fn overlay_height(app: &AppHandle) -> f64 {
         .unwrap_or(0.0)
 }
 
+fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window.inner_size().unwrap_or_default();
+    compute_layout(
+        size.width as f64 / scale,
+        size.height as f64 / scale,
+        tab_position(app),
+        overlay_height(app),
+    )
+}
+
 fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
-    let (width, ui_height, content_height) = logical_bounds(window, overlay_height(app));
-    let _ = webview.set_position(LogicalPosition::new(0.0, ui_height));
-    let _ = webview.set_size(LogicalSize::new(width, content_height));
+    let layout = logical_layout(app, window);
+    let _ = webview.set_position(LogicalPosition::new(layout.content_x, layout.content_y));
+    let _ = webview.set_size(LogicalSize::new(layout.content_width, layout.content_height));
 }
 
 fn sync_layout(app: &AppHandle, window: &Window) {
-    let (width, ui_height, content_height) = logical_bounds(window, overlay_height(app));
+    let layout = logical_layout(app, window);
     if let Some(ui) = window.get_webview(UI_LABEL) {
         let _ = ui.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = ui.set_size(LogicalSize::new(width, ui_height));
+        let _ = ui.set_size(LogicalSize::new(layout.ui_width, layout.ui_height));
     }
     let active_id = app
         .state::<TabsState>()
@@ -148,8 +205,8 @@ fn sync_layout(app: &AppHandle, window: &Window) {
     if let Some(id) = active_id {
         let label = tabs::TabStore::webview_label(id);
         if let Some(content) = window.get_webview(&label) {
-            let _ = content.set_position(LogicalPosition::new(0.0, ui_height));
-            let _ = content.set_size(LogicalSize::new(width, content_height));
+            let _ = content.set_position(LogicalPosition::new(layout.content_x, layout.content_y));
+            let _ = content.set_size(LogicalSize::new(layout.content_width, layout.content_height));
         }
     }
 }
@@ -605,7 +662,7 @@ fn create_tab_webview(
     target: Url,
 ) -> Result<(), String> {
     let label = tabs::TabStore::webview_label(tab_id);
-    let (width, ui_height, content_height) = logical_bounds(window, overlay_height(app));
+    let layout = logical_layout(app, window);
     let blank = Url::parse("about:blank").map_err(|e| e.to_string())?;
 
     let nav_app = app.clone();
@@ -653,8 +710,8 @@ fn create_tab_webview(
     let content_webview = window
         .add_child(
             builder,
-            LogicalPosition::new(0.0, ui_height),
-            LogicalSize::new(width, content_height),
+            LogicalPosition::new(layout.content_x, layout.content_y),
+            LogicalSize::new(layout.content_width, layout.content_height),
         )
         .map_err(|e| e.to_string())?;
 
@@ -736,6 +793,33 @@ fn active_tab_id(app: &AppHandle) -> Option<u64> {
         .lock()
         .ok()
         .map(|store| store.active_id())
+}
+
+#[tauri::command]
+fn get_tab_position(app: AppHandle) -> Result<storage::TabPosition, String> {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.tab_position())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_tab_position(
+    app: AppHandle,
+    position: storage::TabPosition,
+) -> Result<storage::TabPosition, String> {
+    let next = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| store.set_tab_position(position))
+        .map_err(|e| e.to_string())?;
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        sync_layout(&app, &window);
+    }
+    let _ = app.emit_to(UI_LABEL, "tab-position", next);
+    Ok(next)
 }
 
 #[tauri::command]
@@ -1137,14 +1221,14 @@ pub fn run() {
                 .background_color(BG_COLOR)
                 .build()?;
 
-            let (width, ui_height, _) = logical_bounds(&window, 0.0);
+            let layout = logical_layout(app.handle(), &window);
             let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
                 .background_color(BG_COLOR);
 
             window.add_child(
                 ui_builder,
                 LogicalPosition::new(0.0, 0.0),
-                LogicalSize::new(width, ui_height),
+                LogicalSize::new(layout.ui_width, layout.ui_height),
             )?;
 
             attach_shortcuts(&window, app.handle().clone());
@@ -1165,6 +1249,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_tab_position,
+            set_tab_position,
             set_ui_overlay,
             get_library_state,
             get_suggestions,
@@ -1187,8 +1273,28 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::InitialNavGate;
+    use super::{compute_layout, InitialNavGate, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH, TOOLBAR_HEIGHT};
+    use crate::storage::TabPosition;
     use tauri::Url;
+
+    #[test]
+    fn computes_top_and_left_tab_layouts() {
+        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0);
+        assert_eq!(top.ui_width, 1200.0);
+        assert_eq!(top.ui_height, CHROME_TOP_HEIGHT);
+        assert_eq!(top.content_x, 0.0);
+        assert_eq!(top.content_y, CHROME_TOP_HEIGHT);
+        assert_eq!(top.content_width, 1200.0);
+        assert_eq!(top.content_height, 800.0 - CHROME_TOP_HEIGHT);
+
+        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0);
+        assert_eq!(left.ui_width, 1200.0);
+        assert_eq!(left.ui_height, 800.0);
+        assert_eq!(left.content_x, SIDEBAR_WIDTH);
+        assert_eq!(left.content_y, TOOLBAR_HEIGHT + 200.0);
+        assert_eq!(left.content_width, 1200.0 - SIDEBAR_WIDTH);
+        assert_eq!(left.content_height, 800.0 - TOOLBAR_HEIGHT - 200.0);
+    }
 
     #[test]
     fn defers_initial_navigation_until_released_once() {

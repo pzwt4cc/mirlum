@@ -5,6 +5,8 @@ const LIBRARY_OVERLAY_HEIGHT = 340;
 const SUGGESTION_ROW_HEIGHT = 42;
 const SUGGESTION_MAX_HEIGHT = 268;
 
+const chrome = document.getElementById("chrome");
+const tabPositionBtn = document.getElementById("tab-position-btn");
 const form = document.getElementById("address-form");
 const input = document.getElementById("address-input");
 const backBtn = document.getElementById("back-btn");
@@ -34,6 +36,7 @@ let suggestions = [];
 let selectedSuggestion = -1;
 let suggestRequestId = 0;
 let lastOverlayHeight = 0;
+let tabPosition = "top";
 
 function isHttpUrl(url) {
   return url.startsWith("http://") || url.startsWith("https://");
@@ -62,12 +65,29 @@ function setLoading(loading) {
   progressBar.classList.toggle("active", loading);
 }
 
+function applyTabPosition(position) {
+  tabPosition = position === "left" ? "left" : "top";
+  chrome.dataset.tabPosition = tabPosition;
+  const isLeft = tabPosition === "left";
+  tabPositionBtn.classList.toggle("active", isLeft);
+  tabPositionBtn.setAttribute("aria-pressed", String(isLeft));
+  tabPositionBtn.setAttribute("aria-label", isLeft ? "Switch to top tabs" : "Switch to sidebar tabs");
+  tabPositionBtn.title = isLeft ? "Top tabs" : "Sidebar tabs";
+}
+
 function syncOverlayHeight() {
   let height = 0;
   if (libraryOpen) {
     height = LIBRARY_OVERLAY_HEIGHT;
+    libraryPanel.style.height = `${height}px`;
+    suggestionsBox.style.height = "";
   } else if (suggestions.length > 0) {
     height = Math.min(SUGGESTION_MAX_HEIGHT, suggestions.length * SUGGESTION_ROW_HEIGHT + 12);
+    suggestionsBox.style.height = `${height}px`;
+    libraryPanel.style.height = "";
+  } else {
+    libraryPanel.style.height = "";
+    suggestionsBox.style.height = "";
   }
   if (height !== lastOverlayHeight) {
     lastOverlayHeight = height;
@@ -371,6 +391,10 @@ listen("library-state", ({ payload }) => {
   applyLibraryState(payload);
 });
 
+listen("tab-position", ({ payload }) => {
+  applyTabPosition(payload);
+});
+
 listen("focus-address", () => {
   focusAddress();
 });
@@ -432,6 +456,13 @@ newTabBtn.addEventListener("click", () => {
     .then(() => {
       input.focus();
     })
+    .catch(() => {});
+});
+
+tabPositionBtn.addEventListener("click", () => {
+  const next = tabPosition === "left" ? "top" : "left";
+  invoke("set_tab_position", { position: next })
+    .then(applyTabPosition)
     .catch(() => {});
 });
 
@@ -554,6 +585,9 @@ reloadBtn.addEventListener("click", () => {
 invoke("set_ui_overlay", { height: 0 }).catch(() => {});
 invoke("get_tabs_state")
   .then(renderTabs)
+  .catch(() => {});
+invoke("get_tab_position")
+  .then(applyTabPosition)
   .catch(() => {});
 invoke("get_library_state")
   .then(applyLibraryState)

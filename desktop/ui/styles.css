@@ -58,6 +58,70 @@ body {
     scrollbar-width: none;
 }
 
+.chrome[data-tab-position="left"] {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: 46px 2px minmax(0, 1fr);
+}
+
+.chrome[data-tab-position="left"] .toolbar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+}
+
+.chrome[data-tab-position="left"] .progress-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+}
+
+.chrome[data-tab-position="left"] .tab-bar {
+    grid-column: 1;
+    grid-row: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 8px;
+    background: var(--bg);
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+    min-height: 0;
+}
+
+.chrome[data-tab-position="left"] .tab-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+}
+
+.chrome[data-tab-position="left"] .tab {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 30px;
+    flex: 0 0 30px;
+}
+
+.chrome[data-tab-position="left"] .new-tab-btn {
+    width: 100%;
+    height: 28px;
+    flex-shrink: 0;
+}
+
+.chrome[data-tab-position="left"] .suggestions,
+.chrome[data-tab-position="left"] .library-panel {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: start;
+    flex: none;
+    max-height: 100%;
+}
+
 .tab-list::-webkit-scrollbar {
     display: none;
 }
@@ -259,6 +323,7 @@ body {
     overflow-y: auto;
     flex: 1 1 auto;
     min-height: 0;
+    max-height: 100%;
 }
 
 .suggestions[hidden],
@@ -331,6 +396,7 @@ body {
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
+    max-height: 100%;
     background: var(--bg);
     border-bottom: 1px solid var(--border);
 }

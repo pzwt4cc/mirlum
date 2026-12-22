@@ -137,6 +137,7 @@ body {
 }
 
 .tab {
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -300,6 +301,7 @@ body {
 }
 
 .icon-btn {
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -586,6 +588,7 @@ body {
 }
 
 .text-btn {
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
     height: 26px;
     padding: 0 10px;
     border: 1px solid var(--border);
@@ -790,6 +793,37 @@ body {
 .settings-privacy {
     padding-top: 8px;
     border-top: 1px solid var(--border);
+}
+
+input[type="checkbox"] {
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+}
+
+.text-btn:focus-visible,
+.library-tab:focus-visible,
+.newtab-tile:focus-visible,
+.ctx-item:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+}
+
+@media (max-width: 820px) {
+    .nav-controls,
+    .toolbar-actions {
+        min-width: auto;
+    }
+
+    .library-search,
+    .settings-input {
+        width: 160px;
+    }
+
+    .settings-row {
+        flex-wrap: wrap;
+    }
 }
 
 .text-btn:disabled {

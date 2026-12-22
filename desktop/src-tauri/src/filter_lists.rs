@@ -326,7 +326,8 @@ pub fn refresh_cache_force(cache_dir: &Path, force: bool) -> Result<Vec<FilterLi
 #[cfg(test)]
 mod tests {
     use super::{
-        fetch_with_retry, file_stamp, is_fresh, read_cached, read_custom_list, read_manifest,
+        clear_downloaded_cache, fetch_with_retry, file_stamp, is_fresh, list_cached_info,
+        read_cached, read_custom_list, read_manifest,
         write_atomic, write_custom_list,
         write_manifest, ManifestEntry, CACHE_TTL,
     };
@@ -378,6 +379,14 @@ mod tests {
 
         write_custom_list(&dir, "||updated.example^\n").unwrap();
         assert_eq!(read_custom_list(&dir), "||updated.example^\n");
+
+        write_atomic(&dir.join("easylist.txt"), "||ad.example^\n").unwrap();
+        let info = list_cached_info(&dir);
+        assert!(info.iter().any(|i| i.name == "easylist"));
+        assert!(info.iter().any(|i| i.name == "custom"));
+        assert_eq!(clear_downloaded_cache(&dir).unwrap(), 1);
+        assert!(!dir.join("easylist.txt").exists());
+        assert!(dir.join("custom.txt").exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

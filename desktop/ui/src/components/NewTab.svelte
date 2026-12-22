@@ -7,6 +7,7 @@
 
   let {
     visible = false,
+    zoom = 1,
     tabs = [],
     library = { history: [], bookmarks: [], shortcuts: [] },
     suggestionsEnabled = true,
@@ -112,7 +113,7 @@
   }
 </script>
 
-<section id="newtab-page" class="newtab-page" aria-label="New Tab" hidden={!visible}>
+<section id="newtab-page" class="newtab-page" aria-label="New Tab" hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
   <div class="newtab-inner">
     <h1 class="newtab-brand">Mirlum</h1>
     <form

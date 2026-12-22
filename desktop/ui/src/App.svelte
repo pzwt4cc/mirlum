@@ -61,6 +61,7 @@
   let isLibrary = $derived(activeInternalPage === INTERNAL_HISTORY || activeInternalPage === INTERNAL_BOOKMARKS);
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
+  let pageZoom = $derived(nav.zoom ?? 1);
 
   let filteredLibrary = $derived.by(() => {
     const source = activeLibraryTab === "bookmarks" ? library.bookmarks : library.history;
@@ -429,6 +430,7 @@
 
   <NewTab
     visible={isNewTab}
+    zoom={pageZoom}
     {tabs}
     {library}
     suggestionsEnabled={settings.newtab_suggestions_enabled}
@@ -437,7 +439,7 @@
     onLibraryUpdate={applyLibraryState}
   />
 
-  <section id="library-panel" class="library-panel" aria-label="History and bookmarks" hidden={!isLibrary}>
+  <section id="library-panel" class="library-panel" aria-label="History and bookmarks" hidden={!isLibrary} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
     <div class="library-header">
       <div class="library-tabs" role="tablist" aria-label="Library sections">
         <button
@@ -523,7 +525,7 @@
     </div>
   </section>
 
-  <section id="downloads-panel" class="library-panel" aria-label="Downloads" hidden={!isDownloads}>
+  <section id="downloads-panel" class="library-panel" aria-label="Downloads" hidden={!isDownloads} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
     <div class="library-header">
       <span class="settings-title">Downloads</span>
       <div class="library-header-actions">
@@ -556,6 +558,7 @@
 
   <SettingsModal
     visible={isSettings}
+    zoom={pageZoom}
     {settings}
     {filterStatus}
     {dataStatus}

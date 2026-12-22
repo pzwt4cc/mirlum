@@ -8,7 +8,7 @@ use crate::ACTIVE_DOWNLOADS;
 use crate::layout::{apply_webview_zoom, remove_native_webview, sync_layout};
 use crate::{
     active_tab_id, active_tab_is_internal, apply_filter_lists, attach_to_all_tabs, clamp_zoom,
-    content_blocker, create_tab_webview, default_filter_spec, default_page_zoom, downloads, downloads_dir,
+    content_blocker, create_tab_webview, default_filter_spec, downloads, downloads_dir,
     emit_filter_status, emit_library_snapshot, emit_tabs_snapshot,
     filter_dirs, filter_lists, hide_all_tabs, internal_tab_title, is_blank_url,
     is_initial_nav_released, normalize_internal_url, resolve_target_url, search_engine, settings,
@@ -33,24 +33,16 @@ pub(crate) fn update_settings(
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
     let adblock_changed = patch.adblock_enabled.is_some();
-    let scale_changed = patch.ui_scale.is_some();
     let next = app
         .state::<SettingsState>()
         .0
         .lock()
         .map(|mut store| store.update(patch))
         .map_err(|e| e.to_string())?;
-    if scale_changed {
-        if let Some(ui) = app.get_webview(UI_LABEL) {
-            apply_webview_zoom(&ui, next.ui_scale);
-        }
-    }
-    if pos_changed || scale_changed {
+    if pos_changed {
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }
-    }
-    if pos_changed {
         let _ = app.emit_to(UI_LABEL, "tab-position", next.tab_position);
     }
     if adblock_changed {
@@ -394,18 +386,11 @@ pub(crate) fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<
         .ok_or_else(|| "window not found".to_string())?;
     hide_all_tabs(&app, &window);
 
-    let initial_zoom = default_page_zoom(&app);
     let new_id = app
         .state::<TabsState>()
         .0
         .lock()
-        .map(|mut store| {
-            let id = store.create_in_folder(String::new(), folder_id).id;
-            if let Some(tab) = store.get_mut(id) {
-                tab.zoom = initial_zoom;
-            }
-            id
-        })
+        .map(|mut store| store.create_in_folder(String::new(), folder_id).id)
         .map_err(|e| e.to_string())?;
     let has_url = url.as_deref().map(|raw| !raw.trim().is_empty()).unwrap_or(false);
     if !has_url {
@@ -474,9 +459,6 @@ pub(crate) fn tab_reset_zoom(app: AppHandle, tab_id: u64) -> Result<f64, String>
 
 #[tauri::command]
 pub(crate) fn zoom_adjust(app: AppHandle, delta: i8) -> Result<(), String> {
-    if active_tab_is_internal(&app) {
-        return Ok(());
-    }
     let Some(tab_id) = active_tab_id(&app) else {
         return Ok(());
     };

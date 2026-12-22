@@ -6,8 +6,8 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window};
 #[cfg(target_os = "linux")]
 use crate::{is_blank_url, is_internal_url, tabs};
 use crate::{
-    active_tab_is_internal, clamp_ui_scale, clamp_zoom, hide_all_tabs, overlay_height, settings,
-    tab_position, ui_scale, SettingsState, TabsState, UiOverlay, UI_LABEL,
+    active_tab_is_internal, clamp_zoom, hide_all_tabs, overlay_height, settings, tab_position,
+    SettingsState, TabsState, UiOverlay, UI_LABEL,
 };
 
 pub const TAB_BAR_HEIGHT: f64 = 36.0;
@@ -31,17 +31,10 @@ pub fn compute_layout(
     position: settings::TabPosition,
     overlay: f64,
     full_ui: bool,
-    scale: f64,
 ) -> Layout {
-    let scale = clamp_ui_scale(scale);
-    let tab_bar_h = (TAB_BAR_HEIGHT * scale).round();
-    let toolbar_h = (TOOLBAR_HEIGHT * scale).round();
-    let chrome_top_h = tab_bar_h + toolbar_h;
-    let sidebar_w = (SIDEBAR_WIDTH * scale).round();
-    let scaled_overlay = (overlay.max(0.0) * scale).round();
     let width = width.max(1.0);
     if full_ui {
-        let height = height.max(toolbar_h);
+        let height = height.max(TOOLBAR_HEIGHT);
         return Layout {
             ui_width: width,
             ui_height: height,
@@ -51,10 +44,11 @@ pub fn compute_layout(
             content_height: 0.0,
         };
     }
+    let overlay = overlay.max(0.0);
     match position {
         settings::TabPosition::Top => {
-            let height = height.max(chrome_top_h);
-            let ui_height = (chrome_top_h + scaled_overlay).min(height);
+            let height = height.max(CHROME_TOP_HEIGHT);
+            let ui_height = (CHROME_TOP_HEIGHT + overlay).min(height);
             Layout {
                 ui_width: width,
                 ui_height,
@@ -65,9 +59,9 @@ pub fn compute_layout(
             }
         }
         settings::TabPosition::Left => {
-            let height = height.max(toolbar_h);
-            let sidebar = sidebar_w.min(width);
-            let content_y = (toolbar_h + scaled_overlay).min(height);
+            let height = height.max(TOOLBAR_HEIGHT);
+            let sidebar = SIDEBAR_WIDTH.min(width);
+            let content_y = (TOOLBAR_HEIGHT + overlay).min(height);
             Layout {
                 ui_width: width,
                 ui_height: height,
@@ -226,7 +220,7 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
         if width >= 1.0 && height >= 1.0 {
             let maybe_state = (|| {
                 let settings_state = app.state::<SettingsState>();
-                let cfg = settings_state.0.try_lock().ok()?.get();
+                let position = settings_state.0.try_lock().ok()?.get().tab_position;
                 let overlay_state = app.state::<UiOverlay>();
                 let overlay = *overlay_state.0.try_lock().ok()?;
                 let tabs_state = app.state::<TabsState>();
@@ -236,10 +230,10 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                     .active()
                     .map(|tab| is_internal_url(&tab.url) || is_blank_url(&tab.url))
                     .unwrap_or(false);
-                Some((cfg.tab_position, cfg.ui_scale, overlay, active_id, full_ui))
+                Some((position, overlay, active_id, full_ui))
             })();
-            if let Some((position, scale, overlay, active_id, full_ui)) = maybe_state {
-                let layout = compute_layout(width, height, position, overlay, full_ui, scale);
+            if let Some((position, overlay, active_id, full_ui)) = maybe_state {
+                let layout = compute_layout(width, height, position, overlay, full_ui);
                 let _ = sync_gtk_fixed_bounds(
                     UI_LABEL,
                     0.0,
@@ -303,7 +297,6 @@ pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
         tab_position(app),
         overlay_height(app),
         active_tab_is_internal(app),
-        ui_scale(app),
     )
 }
 
@@ -321,14 +314,7 @@ pub fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
 
 pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
     let full_ui = active_tab_is_internal(app);
-    let layout = compute_layout(
-        width,
-        height,
-        tab_position(app),
-        overlay_height(app),
-        full_ui,
-        ui_scale(app),
-    );
+    let layout = compute_layout(width, height, tab_position(app), overlay_height(app), full_ui);
     if let Some(ui) = window.get_webview(UI_LABEL) {
         apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
     }
@@ -372,7 +358,7 @@ mod tests {
 
     #[test]
     fn computes_top_and_left_tab_layouts() {
-        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, false, 1.0);
+        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, false);
         assert_eq!(top.ui_width, 1200.0);
         assert_eq!(top.ui_height, CHROME_TOP_HEIGHT);
         assert_eq!(top.content_x, 0.0);
@@ -380,12 +366,7 @@ mod tests {
         assert_eq!(top.content_width, 1200.0);
         assert_eq!(top.content_height, 800.0 - CHROME_TOP_HEIGHT);
 
-        let top_scaled = compute_layout(1200.0, 800.0, TabPosition::Top, 40.0, false, 1.25);
-        assert_eq!(top_scaled.ui_height, 150.0);
-        assert_eq!(top_scaled.content_y, 150.0);
-        assert_eq!(top_scaled.content_height, 650.0);
-
-        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, false, 1.0);
+        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, false);
         assert_eq!(left.ui_width, 1200.0);
         assert_eq!(left.ui_height, 800.0);
         assert_eq!(left.content_x, SIDEBAR_WIDTH);
@@ -393,16 +374,12 @@ mod tests {
         assert_eq!(left.content_width, 1200.0 - SIDEBAR_WIDTH);
         assert_eq!(left.content_height, 800.0 - TOOLBAR_HEIGHT - 200.0);
 
-        let left_scaled = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, false, 1.1);
-        assert_eq!(left_scaled.content_x, (SIDEBAR_WIDTH * 1.1_f64).round());
-        assert_eq!(left_scaled.content_y, (TOOLBAR_HEIGHT * 1.1_f64).round());
-
-        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, true, 1.0);
+        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, true);
         assert_eq!(internal.ui_width, 1200.0);
         assert_eq!(internal.ui_height, 800.0);
         assert_eq!(internal.content_height, 0.0);
 
-        let tiny = compute_layout(0.0, 0.0, TabPosition::Left, 0.0, false, 1.0);
+        let tiny = compute_layout(0.0, 0.0, TabPosition::Left, 0.0, false);
         assert!(tiny.content_x >= 0.0);
         assert!(tiny.content_y >= 0.0);
         assert!(tiny.content_width >= 0.0);

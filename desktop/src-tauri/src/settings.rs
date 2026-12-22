@@ -47,15 +47,7 @@ fn default_true() -> bool {
     true
 }
 
-fn default_ui_scale() -> f64 {
-    1.0
-}
-
-fn default_page_zoom() -> f64 {
-    1.0
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
     pub tab_position: TabPosition,
@@ -68,10 +60,6 @@ pub struct AppSettings {
     pub address_suggestions_mode: AddressSuggestionsMode,
     #[serde(default = "default_true")]
     pub newtab_suggestions_enabled: bool,
-    #[serde(default = "default_ui_scale")]
-    pub ui_scale: f64,
-    #[serde(default = "default_page_zoom")]
-    pub default_page_zoom: f64,
 }
 
 impl Default for AppSettings {
@@ -84,8 +72,6 @@ impl Default for AppSettings {
             adblock_enabled: true,
             address_suggestions_mode: AddressSuggestionsMode::Full,
             newtab_suggestions_enabled: true,
-            ui_scale: default_ui_scale(),
-            default_page_zoom: default_page_zoom(),
         }
     }
 }
@@ -100,8 +86,6 @@ pub struct SettingsPatch {
     pub adblock_enabled: Option<bool>,
     pub address_suggestions_mode: Option<AddressSuggestionsMode>,
     pub newtab_suggestions_enabled: Option<bool>,
-    pub ui_scale: Option<f64>,
-    pub default_page_zoom: Option<f64>,
 }
 
 pub struct SettingsStore {
@@ -166,12 +150,6 @@ impl SettingsStore {
         if let Some(enabled) = patch.newtab_suggestions_enabled {
             self.settings.newtab_suggestions_enabled = enabled;
         }
-        if let Some(scale) = patch.ui_scale {
-            self.settings.ui_scale = crate::clamp_ui_scale(scale);
-        }
-        if let Some(zoom) = patch.default_page_zoom {
-            self.settings.default_page_zoom = crate::clamp_zoom(zoom);
-        }
         self.save();
         self.settings.clone()
     }
@@ -215,8 +193,6 @@ mod tests {
             adblock_enabled: Some(false),
             address_suggestions_mode: Some(AddressSuggestionsMode::Compact),
             newtab_suggestions_enabled: Some(false),
-            ui_scale: Some(1.1),
-            default_page_zoom: Some(9.0),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -228,8 +204,6 @@ mod tests {
         assert!(!got.adblock_enabled);
         assert_eq!(got.address_suggestions_mode, AddressSuggestionsMode::Compact);
         assert!(!got.newtab_suggestions_enabled);
-        assert_eq!(got.ui_scale, 1.1);
-        assert_eq!(got.default_page_zoom, crate::ZOOM_MAX);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -254,8 +228,6 @@ mod tests {
         assert!(!loaded.adblock_enabled);
         assert_eq!(loaded.address_suggestions_mode, AddressSuggestionsMode::Full);
         assert!(loaded.newtab_suggestions_enabled);
-        assert_eq!(loaded.ui_scale, 1.0);
-        assert_eq!(loaded.default_page_zoom, 1.0);
 
         let _ = fs::remove_dir_all(&dir);
     }

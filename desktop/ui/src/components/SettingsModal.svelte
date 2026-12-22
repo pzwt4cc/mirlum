@@ -2,10 +2,11 @@
   import Icon from "./Icon.svelte";
   import Dropdown from "./Dropdown.svelte";
   import { invoke } from "../lib/api.js";
-  import { PAGE_ZOOM_OPTIONS, SEARCH_ENGINES, UI_SCALE_OPTIONS } from "../lib/utils.js";
+  import { SEARCH_ENGINES } from "../lib/utils.js";
 
   let {
     visible = false,
+    zoom = 1,
     settings = {
       tab_position: "top",
       search_engine: "duckduckgo",
@@ -14,8 +15,6 @@
       adblock_enabled: true,
       address_suggestions_mode: "full",
       newtab_suggestions_enabled: true,
-      ui_scale: 1,
-      default_page_zoom: 1,
     },
     filterStatus = { busy: false, message: "" },
     dataStatus = "",
@@ -34,7 +33,6 @@
 
   let activeCategory = $state("appearance");
   let engineDropdown = $state(null);
-  let zoomDropdown = $state(null);
   let homePageValue = $state("");
   let homePageFocused = $state(false);
   let customFilters = $state("");
@@ -60,7 +58,6 @@
     }
     if (!visible && wasVisible) {
       engineDropdown?.close();
-      zoomDropdown?.close();
       confirmHistory = false;
       confirmFilters = false;
     }
@@ -84,7 +81,6 @@
   function setCategory(id) {
     activeCategory = id;
     engineDropdown?.close();
-    zoomDropdown?.close();
     confirmHistory = false;
     confirmFilters = false;
   }
@@ -96,10 +92,6 @@
   export function handleEscape() {
     if (engineDropdown?.isOpen()) {
       engineDropdown.close();
-      return true;
-    }
-    if (zoomDropdown?.isOpen()) {
-      zoomDropdown.close();
       return true;
     }
     if (confirmHistory || confirmFilters) {
@@ -114,13 +106,10 @@
     if (engineDropdown?.isOpen() && !engineDropdown.contains(target)) {
       engineDropdown.close();
     }
-    if (zoomDropdown?.isOpen() && !zoomDropdown.contains(target)) {
-      zoomDropdown.close();
-    }
   }
 </script>
 
-<section id="settings-panel" class="settings-panel" aria-label="Settings" hidden={!visible}>
+<section id="settings-panel" class="settings-panel" aria-label="Settings" hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
   <div class="settings-shell">
     <nav class="settings-nav" role="tablist" aria-label="Settings categories">
       <span class="settings-title">Settings</span>
@@ -192,43 +181,6 @@
                 onclick={() => onUpdateSetting({ address_suggestions_mode: "compact" })}
               >Compact</button>
             </div>
-          </div>
-
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">UI scale</span>
-              <span class="settings-item-desc">Adjust the size of the tab strip, toolbar, and interface text</span>
-            </div>
-            <div class="segmented" role="group" aria-label="UI scale">
-              {#each UI_SCALE_OPTIONS as opt}
-                <button
-                  id={`settings-ui-scale-${Math.round(opt.value * 100)}`}
-                  class="segmented-btn"
-                  class:active={Math.abs((settings.ui_scale ?? 1) - opt.value) < 0.01}
-                  type="button"
-                  aria-pressed={Math.abs((settings.ui_scale ?? 1) - opt.value) < 0.01}
-                  onclick={() => onUpdateSetting({ ui_scale: opt.value })}
-                >{opt.label}</button>
-              {/each}
-            </div>
-          </div>
-
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span id="default-zoom-label" class="settings-item-label">Default page zoom</span>
-              <span class="settings-item-desc">Initial zoom level applied when opening new tabs</span>
-            </div>
-            <Dropdown
-              id="default-zoom-select"
-              triggerId="default-zoom-trigger"
-              valueId="default-zoom-value"
-              menuId="default-zoom-menu"
-              labelId="default-zoom-label"
-              options={PAGE_ZOOM_OPTIONS}
-              value={PAGE_ZOOM_OPTIONS.find((o) => Math.abs(o.value - (settings.default_page_zoom ?? 1)) < 0.005)?.value ?? 1}
-              bind:this={zoomDropdown}
-              onChange={(next) => onUpdateSetting({ default_page_zoom: Number(next) })}
-            />
           </div>
         </div>
       </div>

@@ -22,8 +22,8 @@ use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, ta
 #[cfg(target_os = "linux")]
 use layout::cache_native_webview;
 use layout::{
-    apply_webview_zoom, apply_window_dark_bg, attach_gtk_size_allocate, logical_layout,
-    normalize_scale, sync_layout, sync_layout_for_size, sync_tab_bounds,
+    apply_window_dark_bg, attach_gtk_size_allocate, logical_layout, normalize_scale,
+    sync_layout, sync_layout_for_size, sync_tab_bounds,
 };
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window,
@@ -37,21 +37,11 @@ pub(crate) const ZOOM_MAX: f64 = 5.0;
 pub(crate) const ZOOM_STEPS: &[f64] = &[
     0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0,
 ];
-pub(crate) const UI_SCALE_MIN: f64 = 0.5;
-pub(crate) const UI_SCALE_MAX: f64 = 2.0;
-
 pub(crate) fn clamp_zoom(factor: f64) -> f64 {
     if !factor.is_finite() {
         return 1.0;
     }
     factor.clamp(ZOOM_MIN, ZOOM_MAX)
-}
-
-pub(crate) fn clamp_ui_scale(scale: f64) -> f64 {
-    if !scale.is_finite() {
-        return 1.0;
-    }
-    scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX)
 }
 
 pub(crate) fn step_zoom(current: f64, direction: i8) -> f64 {
@@ -272,21 +262,7 @@ pub(crate) fn tab_position(app: &AppHandle) -> settings::TabPosition {
         .unwrap_or_default()
 }
 
-pub(crate) fn ui_scale(app: &AppHandle) -> f64 {
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| clamp_ui_scale(store.get().ui_scale))
-        .unwrap_or(1.0)
-}
 
-pub(crate) fn default_page_zoom(app: &AppHandle) -> f64 {
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| clamp_zoom(store.get().default_page_zoom))
-        .unwrap_or(1.0)
-}
 
 pub(crate) fn search_engine(app: &AppHandle) -> settings::SearchEngine {
     app.state::<SettingsState>()
@@ -1013,7 +989,7 @@ pub(crate) fn create_tab_webview(
         .lock()
         .ok()
         .and_then(|store| store.get(tab_id).map(|t| clamp_zoom(t.zoom)))
-        .unwrap_or_else(|| default_page_zoom(app));
+        .unwrap_or(1.0);
 
     #[cfg(target_os = "linux")]
     {
@@ -1414,13 +1390,6 @@ pub fn run() {
                         }
                     }
                 }
-                if !loaded_settings.restore_session {
-                    if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                        if let Some(tab) = guard.get_mut(1) {
-                            tab.zoom = clamp_zoom(loaded_settings.default_page_zoom);
-                        }
-                    }
-                }
                 if let Ok(mut guard) = app.state::<SessionState>().0.lock() {
                     guard.path = Some(session_path);
                 }
@@ -1459,7 +1428,7 @@ pub fn run() {
             let _ = ui_webview.with_webview(|platform| {
                 cache_native_webview(UI_LABEL.to_string(), platform.inner());
             });
-            apply_webview_zoom(&ui_webview, ui_scale(app.handle()));
+
 
             #[cfg(target_os = "linux")]
             apply_window_dark_bg(&window);
@@ -1651,17 +1620,12 @@ mod tests {
 
     #[test]
     fn clamps_and_steps_zoom_levels() {
-        use super::{clamp_ui_scale, clamp_zoom, step_zoom, UI_SCALE_MAX, UI_SCALE_MIN, ZOOM_MAX, ZOOM_MIN};
+        use super::{clamp_zoom, step_zoom, ZOOM_MAX, ZOOM_MIN};
 
         assert_eq!(clamp_zoom(0.1), ZOOM_MIN);
         assert_eq!(clamp_zoom(10.0), ZOOM_MAX);
         assert_eq!(clamp_zoom(f64::NAN), 1.0);
         assert_eq!(clamp_zoom(1.25), 1.25);
-
-        assert_eq!(clamp_ui_scale(0.1), UI_SCALE_MIN);
-        assert_eq!(clamp_ui_scale(4.0), UI_SCALE_MAX);
-        assert_eq!(clamp_ui_scale(f64::INFINITY), 1.0);
-        assert_eq!(clamp_ui_scale(1.1), 1.1);
 
         assert_eq!(step_zoom(1.0, 1), 1.1);
         assert_eq!(step_zoom(1.1, 1), 1.25);

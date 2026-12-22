@@ -38,7 +38,7 @@
 
   let isInternal = $derived(internalPageForUrl(nav.url) !== "" || isBlankUrl(nav.url));
   let zoomPercent = $derived(Math.round((nav.zoom ?? 1) * 100));
-  let showZoomBadge = $derived(!isInternal && Math.abs((nav.zoom ?? 1) - 1) > 0.005);
+  let showZoomBadge = $derived(Math.abs((nav.zoom ?? 1) - 1) > 0.005);
   let canBookmark = $derived(isHttpUrl(nav.url));
   let bookmarked = $derived(canBookmark && bookmarks.some((b) => b.url === nav.url));
   let hasActiveDownload = $derived(downloads.some((d) => d.status === "downloading"));

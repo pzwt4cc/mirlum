@@ -508,6 +508,24 @@ impl LibraryStore {
         false
     }
 
+    pub fn reorder_bookmark(&mut self, url: &str, to_index: usize) -> bool {
+        let trimmed = url.trim();
+        if trimmed.is_empty() || self.bookmarks.len() < 2 {
+            return false;
+        }
+        let Some(from_idx) = self.bookmarks.iter().position(|item| item.url == trimmed) else {
+            return false;
+        };
+        let target = to_index.min(self.bookmarks.len() - 1);
+        if from_idx == target {
+            return false;
+        }
+        let item = self.bookmarks.remove(from_idx);
+        self.bookmarks.insert(target, item);
+        self.save_bookmarks();
+        true
+    }
+
     pub fn import_bookmarks<I>(&mut self, items: I) -> (usize, usize)
     where
         I: IntoIterator<Item = (String, String)>,
@@ -606,6 +624,54 @@ mod tests {
     use super::LibraryStore;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn reorders_bookmarks_clamps_bounds_and_persists_to_disk() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("mirlum-reorder-test-{stamp}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut store = LibraryStore::load(dir.clone());
+        let (added, _) = store.import_bookmarks(vec![
+            ("https://a.test/".to_string(), "A".to_string()),
+            ("https://b.test/".to_string(), "B".to_string()),
+            ("https://c.test/".to_string(), "C".to_string()),
+            ("https://d.test/".to_string(), "D".to_string()),
+        ]);
+        assert_eq!(added, 4);
+
+        let urls = |st: &LibraryStore| -> Vec<String> {
+            st.list_bookmarks().into_iter().map(|b| b.url).collect()
+        };
+
+        assert!(store.reorder_bookmark("https://a.test/", 2));
+        assert_eq!(
+            urls(&store),
+            vec!["https://b.test/", "https://c.test/", "https://a.test/", "https://d.test/"]
+        );
+
+        assert!(store.reorder_bookmark("https://d.test/", 0));
+        assert_eq!(
+            urls(&store),
+            vec!["https://d.test/", "https://b.test/", "https://c.test/", "https://a.test/"]
+        );
+
+        assert!(store.reorder_bookmark("https://d.test/", 999));
+        assert_eq!(
+            urls(&store),
+            vec!["https://b.test/", "https://c.test/", "https://a.test/", "https://d.test/"]
+        );
+
+        assert!(!store.reorder_bookmark("https://d.test/", 3));
+        assert!(!store.reorder_bookmark("https://missing.test/", 1));
+
+        let reloaded = LibraryStore::load(dir.clone());
+        assert_eq!(urls(&reloaded), urls(&store));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn imports_bookmarks_deduplicating_existing_and_invalid_urls() {

@@ -15,6 +15,7 @@ pub(crate) const POPOVER_TAIL_OFFSET: i32 = 10;
 pub(crate) const POPOVER_CHROME_X: i32 = 14;
 const DOWNLOADS_MAX_HEIGHT: i32 = 280;
 const HISTORY_MAX_HEIGHT: i32 = 260;
+const BOOKMARKS_OVERFLOW_MAX_HEIGHT: i32 = 340;
 const SPURIOUS_CLOSE_GUARD_MS: u128 = 120;
 
 fn should_reshow_spurious_close(expected_open: bool, reshown: bool, elapsed_ms: u128) -> bool {
@@ -62,6 +63,31 @@ pub(crate) struct ZoomPopupLabels {
     pub(crate) zoom_out: String,
     pub(crate) reset: String,
     pub(crate) zoom_in: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub(crate) struct BookmarksOverflowItem {
+    pub(crate) title: String,
+    pub(crate) url: String,
+    #[serde(default)]
+    pub(crate) favicon: Option<String>,
+    #[serde(default)]
+    pub(crate) monogram: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub(crate) struct BookmarksOverflowLabels {
+    pub(crate) open: String,
+    pub(crate) open_in_new_tab: String,
+    pub(crate) rename: String,
+    pub(crate) remove: String,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Serialize)]
+struct BookmarksOverflowActionPayload {
+    action: &'static str,
+    url: String,
 }
 
 #[cfg(target_os = "linux")]
@@ -289,6 +315,15 @@ popover.mirlum-popup scrollbar slider {
     border-radius: 4px;
     min-width: 6px;
 }
+popover.mirlum-popup .mirlum-popup-monogram {
+    background-color: #2a2a2a;
+    color: #d4d4d4;
+    border-radius: 3px;
+    font-size: 9px;
+    font-weight: 600;
+    min-width: 16px;
+    min-height: 16px;
+}
 "#;
 
 #[cfg(target_os = "linux")]
@@ -466,6 +501,15 @@ popover.mirlum-popup scrollbar slider {
     border-radius: 4px;
     min-width: 6px;
 }
+popover.mirlum-popup .mirlum-popup-monogram {
+    background-color: #d3d3ce;
+    color: #2e2e2e;
+    border-radius: 3px;
+    font-size: 9px;
+    font-weight: 600;
+    min-width: 16px;
+    min-height: 16px;
+}
 "#;
 
 #[cfg(target_os = "linux")]
@@ -475,6 +519,7 @@ thread_local! {
     static DOWNLOADS_STATE: std::cell::RefCell<Option<DownloadsPopupState>> = const { std::cell::RefCell::new(None) };
     static HISTORY_STATE: std::cell::RefCell<Option<HistoryPopupState>> = const { std::cell::RefCell::new(None) };
     static ZOOM_STATE: std::cell::RefCell<Option<ZoomPopupState>> = const { std::cell::RefCell::new(None) };
+    static BOOKMARKS_OVERFLOW_STATE: std::cell::RefCell<Option<BookmarksOverflowPopupState>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(target_os = "linux")]
@@ -680,6 +725,13 @@ fn hide_toolbar_popups_except(keep: &'static str) {
     }
     if keep != "zoom" {
         ZOOM_STATE.with(|s| {
+            if let Some(st) = s.borrow().as_ref() {
+                st.lifecycle.hide_popover(&st.popover);
+            }
+        });
+    }
+    if keep != "bookmarks_overflow" {
+        BOOKMARKS_OVERFLOW_STATE.with(|s| {
             if let Some(st) = s.borrow().as_ref() {
                 st.lifecycle.hide_popover(&st.popover);
             }
@@ -1537,6 +1589,325 @@ pub(crate) fn hide_zoom_popup(app: &AppHandle) {
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn hide_zoom_popup(_app: &AppHandle) {}
+
+#[cfg(target_os = "linux")]
+struct BookmarksOverflowPopupState {
+    popover: gtk::Popover,
+    card: gtk::Box,
+    scrolled: gtk::ScrolledWindow,
+    listbox: gtk::ListBox,
+    rows: Vec<gtk::ListBoxRow>,
+    items: Vec<BookmarksOverflowItem>,
+    labels: BookmarksOverflowLabels,
+    last_rect: (i32, i32, i32),
+    lifecycle: PopupLifecycle,
+}
+
+#[cfg(target_os = "linux")]
+fn build_bookmarks_overflow_row(
+    app: &AppHandle,
+    ui_view: &webkit2gtk::WebView,
+    popover: &gtk::Popover,
+    lifecycle: &PopupLifecycle,
+    item: &BookmarksOverflowItem,
+    labels: &BookmarksOverflowLabels,
+    theme: Theme,
+) -> gtk::ListBoxRow {
+    use gtk::prelude::{
+        BoxExt, ContainerExt, EventBoxExt, ImageExt, LabelExt, ListBoxRowExt, StyleContextExt,
+        WidgetExt, WidgetExtManual,
+    };
+
+    let row = gtk::ListBoxRow::new();
+    row.set_can_focus(false);
+    row.set_selectable(false);
+    row.set_activatable(false);
+    row.style_context().add_class("mirlum-popup-row");
+
+    let eb = gtk::EventBox::new();
+    eb.set_visible_window(false);
+    eb.set_can_focus(false);
+    eb.set_above_child(true);
+    eb.add_events(
+        gdk::EventMask::BUTTON_PRESS_MASK
+            | gdk::EventMask::ENTER_NOTIFY_MASK
+            | gdk::EventMask::LEAVE_NOTIFY_MASK,
+    );
+
+    let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let muted_color = match theme {
+        Theme::Dark => "#8a8a8a",
+        Theme::Light => "#666666",
+    };
+
+    if let Some(fav_url) = crate::context_menu::resolve_favicon_url(item.favicon.clone()) {
+        let icon = gtk::Image::new();
+        icon.set_size_request(16, 16);
+        if let Some(pb) = crate::context_menu::svg_pixbuf(
+            crate::context_menu::fallback_icon_body(&item.url),
+            muted_color,
+            16,
+        ) {
+            icon.set_from_pixbuf(Some(&pb));
+        }
+        crate::context_menu::load_cached_or_fetch_favicon(fav_url, icon.clone());
+        hbox.pack_start(&icon, false, false, 0);
+    } else if !item.monogram.trim().is_empty() {
+        let badge = gtk::Label::new(Some(item.monogram.trim()));
+        badge.set_size_request(16, 16);
+        badge.set_valign(gtk::Align::Center);
+        badge.set_xalign(0.5);
+        badge.style_context().add_class("mirlum-popup-monogram");
+        hbox.pack_start(&badge, false, false, 0);
+    } else {
+        let icon = gtk::Image::new();
+        icon.set_size_request(16, 16);
+        if let Some(pb) = crate::context_menu::svg_pixbuf(
+            crate::context_menu::fallback_icon_body(&item.url),
+            muted_color,
+            16,
+        ) {
+            icon.set_from_pixbuf(Some(&pb));
+        }
+        hbox.pack_start(&icon, false, false, 0);
+    }
+
+    let title_text = if item.title.trim().is_empty() {
+        item.url.as_str()
+    } else {
+        item.title.as_str()
+    };
+    let title = gtk::Label::new(Some(title_text));
+    title.set_xalign(0.0);
+    title.set_hexpand(true);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_single_line_mode(true);
+    title.style_context().add_class("mirlum-popup-row-title");
+    hbox.pack_start(&title, true, true, 0);
+
+    let tooltip = if item.title.trim().is_empty() {
+        item.url.clone()
+    } else {
+        format!("{}\n{}", item.title.trim(), item.url)
+    };
+    eb.set_tooltip_text(Some(&tooltip));
+    eb.add(&hbox);
+    row.add(&eb);
+    bind_pointer_hover(&eb, Some(row.clone()));
+
+    let emit_app = app.clone();
+    let ui_for_menu = ui_view.clone();
+    let pop_close = popover.clone();
+    let life_close = lifecycle.clone();
+    let target_url = item.url.clone();
+    let lbls = labels.clone();
+    eb.connect_button_press_event(move |_, ev| {
+        if ev.event_type() != gdk::EventType::ButtonPress {
+            return glib::Propagation::Proceed;
+        }
+        let btn = ev.button();
+        if btn == 1 || btn == 2 {
+            let mods = ev.state();
+            let new_tab = btn == 2
+                || mods.contains(gdk::ModifierType::CONTROL_MASK)
+                || mods.contains(gdk::ModifierType::META_MASK);
+            let next_app = emit_app.clone();
+            let next_url = target_url.clone();
+            life_close.hide_popover(&pop_close);
+            glib::idle_add_local_once(move || {
+                let _ = next_app.emit_to(
+                    UI_LABEL,
+                    "bookmarks-overflow-action",
+                    BookmarksOverflowActionPayload {
+                        action: if new_tab { "open_new_tab" } else { "open" },
+                        url: next_url,
+                    },
+                );
+            });
+            return glib::Propagation::Stop;
+        }
+        if btn == 3 {
+            let entries = [
+                ("open", lbls.open.as_str(), false, "arrowRight"),
+                ("open_new_tab", lbls.open_in_new_tab.as_str(), false, "external"),
+                ("rename", lbls.rename.as_str(), false, "pencil"),
+                ("separator", "", false, ""),
+                ("remove", lbls.remove.as_str(), true, "trash"),
+            ];
+            let next_app = emit_app.clone();
+            let next_url = target_url.clone();
+            let next_pop = pop_close.clone();
+            let next_life = life_close.clone();
+            crate::context_menu::popup_overflow_bookmark_menu(
+                &ui_for_menu,
+                theme,
+                ev,
+                &entries,
+                move |action| {
+                    let app_cb = next_app.clone();
+                    let url_cb = next_url.clone();
+                    next_life.hide_popover(&next_pop);
+                    glib::idle_add_local_once(move || {
+                        let _ = app_cb.emit_to(
+                            UI_LABEL,
+                            "bookmarks-overflow-action",
+                            BookmarksOverflowActionPayload { action, url: url_cb },
+                        );
+                    });
+                },
+            );
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+
+    row
+}
+
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_bookmarks_overflow_popup(
+    app: &AppHandle,
+    items: Vec<BookmarksOverflowItem>,
+    labels: BookmarksOverflowLabels,
+    x: f64,
+    y: f64,
+    width: f64,
+    theme: Option<String>,
+    popup_gen: u64,
+) -> bool {
+    use gtk::prelude::{
+        BoxExt, Cast, ContainerExt, ListBoxExt, PopoverExt, ScrolledWindowExt, WidgetExt,
+    };
+
+    let Some(ui) = app.get_webview(UI_LABEL) else {
+        return false;
+    };
+    let resolved_theme = resolve_theme(app, theme.as_deref());
+    let app_for_ui = app.clone();
+    let res = ui.with_webview(move |platform| {
+        let ui_view = platform.inner();
+        apply_theme(resolved_theme);
+        hide_toolbar_popups_except("bookmarks_overflow");
+
+        BOOKMARKS_OVERFLOW_STATE.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            if let Some(state) = guard.as_ref() {
+                if state.popover.relative_to().as_ref() != Some(ui_view.upcast_ref::<gtk::Widget>())
+                {
+                    state.popover.set_relative_to(Some(&ui_view));
+                }
+            } else {
+                let (popover, card) = create_popover(&ui_view, true, false);
+                let scrolled =
+                    gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+                scrolled.set_can_focus(false);
+                scrolled.set_shadow_type(gtk::ShadowType::None);
+                scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+                scrolled.set_propagate_natural_height(true);
+                scrolled.set_max_content_height(BOOKMARKS_OVERFLOW_MAX_HEIGHT);
+
+                let listbox = gtk::ListBox::new();
+                listbox.set_can_focus(false);
+                listbox.set_selection_mode(gtk::SelectionMode::None);
+                listbox.set_activate_on_single_click(false);
+                scrolled.add(&listbox);
+                card.pack_start(&scrolled, true, true, 0);
+
+                let lifecycle = PopupLifecycle::new();
+                lifecycle.attach_closed(
+                    &popover,
+                    app_for_ui.clone(),
+                    "bookmarks-overflow-closed",
+                );
+
+                *guard = Some(BookmarksOverflowPopupState {
+                    popover,
+                    card,
+                    scrolled,
+                    listbox,
+                    rows: Vec::new(),
+                    items: Vec::new(),
+                    labels: labels.clone(),
+                    last_rect: (0, 0, 0),
+                    lifecycle,
+                });
+            }
+
+            let Some(state) = guard.as_mut() else {
+                return;
+            };
+            let labels_changed = state.labels != labels;
+            if labels_changed {
+                state.labels = labels.clone();
+            }
+            if state.items != items || state.rows.is_empty() || labels_changed {
+                for row in state.rows.drain(..) {
+                    state.listbox.remove(&row);
+                }
+                for item in &items {
+                    let row = build_bookmarks_overflow_row(
+                        &app_for_ui,
+                        &ui_view,
+                        &state.popover,
+                        &state.lifecycle,
+                        item,
+                        &state.labels,
+                        resolved_theme,
+                    );
+                    state.listbox.add(&row);
+                    state.rows.push(row);
+                }
+                state.items = items;
+                state.listbox.show_all();
+            }
+
+            let rect_tuple = set_popover_anchor(&state.popover, &ui_view, x, y, width, 200);
+            if state.last_rect != rect_tuple {
+                let inner_w = (rect_tuple.2 - POPOVER_CHROME_X).max(180);
+                state.scrolled.set_min_content_width(inner_w);
+                state.card.set_size_request(inner_w, -1);
+                state.last_rect = rect_tuple;
+            }
+            let was_visible = state.popover.is_visible();
+            state.lifecycle.mark_open(popup_gen, !was_visible);
+            if !was_visible {
+                state.card.show_all();
+                state.popover.show();
+            }
+        });
+    });
+    res.is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_bookmarks_overflow_popup(
+    _app: &AppHandle,
+    _items: Vec<BookmarksOverflowItem>,
+    _labels: BookmarksOverflowLabels,
+    _x: f64,
+    _y: f64,
+    _width: f64,
+    _theme: Option<String>,
+    _popup_gen: u64,
+) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn hide_bookmarks_overflow_popup(app: &AppHandle) {
+    let _ = app.run_on_main_thread(|| {
+        BOOKMARKS_OVERFLOW_STATE.with(|s| {
+            if let Some(st) = s.borrow().as_ref() {
+                st.lifecycle.hide_popover(&st.popover);
+            }
+        });
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn hide_bookmarks_overflow_popup(_app: &AppHandle) {}
 
 #[cfg(test)]
 mod tests {

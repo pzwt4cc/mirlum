@@ -478,6 +478,18 @@ pub(crate) fn bookmark_rename(
 }
 
 #[tauri::command]
+pub(crate) fn bookmark_reorder(
+    app: AppHandle,
+    url: String,
+    to_index: usize,
+) -> Result<storage::LibrarySnapshot, String> {
+    mutate_library(&app, |store| {
+        store.reorder_bookmark(&url, to_index);
+        Ok(())
+    })
+}
+
+#[tauri::command]
 pub(crate) fn history_list(
     app: AppHandle,
     query: Option<String>,
@@ -1022,6 +1034,35 @@ pub(crate) fn show_zoom_popup(
 #[tauri::command]
 pub(crate) fn hide_zoom_popup(app: AppHandle) {
     crate::native_popup::hide_zoom_popup(&app);
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_bookmarks_overflow_popup(
+    app: AppHandle,
+    items: Vec<crate::native_popup::BookmarksOverflowItem>,
+    labels: crate::native_popup::BookmarksOverflowLabels,
+    x: f64,
+    y: f64,
+    width: f64,
+    theme: Option<String>,
+    popup_gen: Option<u64>,
+) -> bool {
+    crate::native_popup::show_bookmarks_overflow_popup(
+        &app,
+        items,
+        labels,
+        x,
+        y,
+        width,
+        theme,
+        popup_gen.unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+pub(crate) fn hide_bookmarks_overflow_popup(app: AppHandle) {
+    crate::native_popup::hide_bookmarks_overflow_popup(&app);
 }
 
 #[tauri::command]

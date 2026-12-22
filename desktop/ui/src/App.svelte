@@ -1011,6 +1011,7 @@
     bookmarks={library.bookmarks}
     {tabs}
     {lang}
+    {theme}
     needsMenuOverlay={settings.tab_position === "top"}
     canBookmarkCurrent={isHttpUrl(nav.url) && !library.bookmarks.some((b) => b.url === nav.url)}
     bind:this={bookmarksBarRef}
@@ -1023,6 +1024,9 @@
     }}
     onRenameBookmark={(url, title) =>
       invoke("bookmark_rename", { url, title }).then(applyLibraryState)
+    }
+    onReorderBookmark={(url, toIndex) =>
+      invoke("bookmark_reorder", { url, toIndex }).then(applyLibraryState)
     }
     onRemoveBookmark={(url) => {
       invoke("bookmark_remove", { url }).then(applyLibraryState).catch(() => {});

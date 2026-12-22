@@ -742,7 +742,7 @@ fn favicon_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String
 }
 
 #[cfg(target_os = "linux")]
-fn svg_pixbuf(body: &str, color: &str, size: i32) -> Option<gdk::gdk_pixbuf::Pixbuf> {
+pub(crate) fn svg_pixbuf(body: &str, color: &str, size: i32) -> Option<gdk::gdk_pixbuf::Pixbuf> {
     use gdk::gdk_pixbuf::prelude::PixbufLoaderExt;
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
@@ -755,7 +755,7 @@ fn svg_pixbuf(body: &str, color: &str, size: i32) -> Option<gdk::gdk_pixbuf::Pix
 }
 
 #[cfg(target_os = "linux")]
-fn fallback_icon_body(url: &str) -> &'static str {
+pub(crate) fn fallback_icon_body(url: &str) -> &'static str {
     let lower = url.to_ascii_lowercase();
     if lower.starts_with("mirlum://settings") {
         named_icon_body("settings").unwrap_or("")
@@ -788,7 +788,7 @@ fn decode_favicon_pixbuf(bytes: &[u8], size: i32) -> Option<gdk::gdk_pixbuf::Pix
 }
 
 #[cfg(target_os = "linux")]
-fn load_cached_or_fetch_favicon(url: String, image: gtk::Image) {
+pub(crate) fn load_cached_or_fetch_favicon(url: String, image: gtk::Image) {
     use gtk::prelude::ImageExt;
     if let Ok(cache) = favicon_cache().lock() {
         if let Some(bytes) = cache.get(&url) {
@@ -838,7 +838,7 @@ fn load_cached_or_fetch_favicon(url: String, image: gtk::Image) {
 }
 
 #[cfg(target_os = "linux")]
-fn resolve_favicon_url(favicon: Option<String>) -> Option<String> {
+pub(crate) fn resolve_favicon_url(favicon: Option<String>) -> Option<String> {
     favicon.filter(|fav| fav.starts_with("http://") || fav.starts_with("https://"))
 }
 
@@ -1111,7 +1111,7 @@ pub(crate) struct ContextMenuEntry {
 }
 
 #[cfg(target_os = "linux")]
-fn named_icon_body(name: &str) -> Option<&'static str> {
+pub(crate) fn named_icon_body(name: &str) -> Option<&'static str> {
     Some(match name {
         "plus" => r#"<path d="M12 5v14"/><path d="M5 12h14"/>"#,
         "close" => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
@@ -1138,6 +1138,103 @@ fn named_icon_body(name: &str) -> Option<&'static str> {
 }
 
 #[cfg(target_os = "linux")]
+#[cfg(target_os = "linux")]
+pub(crate) fn popup_overflow_bookmark_menu(
+    ui_view: &webkit2gtk::WebView,
+    theme: Theme,
+    ev: &gdk::EventButton,
+    entries: &[(&str, &str, bool, &str)],
+    on_pick: impl Fn(&'static str) + Clone + 'static,
+) {
+    use gtk::prelude::{
+        BoxExt, ContainerExt, GtkMenuExt, GtkMenuItemExt, ImageExt, LabelExt, MenuShellExt,
+        StyleContextExt, WidgetExt,
+    };
+
+    apply_theme(theme);
+    close_active_menu();
+
+    let muted_color = match theme {
+        Theme::Dark => "#949494",
+        Theme::Light => "#666666",
+    };
+    let pointer_cursor = gdk::Cursor::from_name(&ui_view.display(), "pointer");
+    let menu = build_menu(ui_view);
+    menu.style_context().add_class("mirlum-ui-context-menu");
+    menu.set_reserve_toggle_size(false);
+
+    for &(action_key, label, danger, icon_name) in entries {
+        if action_key == "separator" {
+            add_separator(&menu);
+            continue;
+        }
+        let item = gtk::MenuItem::new();
+        item.style_context().add_class("mirlum-ctx-item");
+        if danger {
+            item.style_context().add_class("is-danger");
+        }
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let icon_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        icon_slot.set_size_request(16, 16);
+        icon_slot.set_valign(gtk::Align::Center);
+        if let Some(body) = named_icon_body(icon_name) {
+            if let Some(pb) = svg_pixbuf(body, muted_color, 14) {
+                let img = gtk::Image::new();
+                img.set_from_pixbuf(Some(&pb));
+                icon_slot.set_center_widget(Some(&img));
+            }
+        }
+        row.pack_start(&icon_slot, false, false, 0);
+        let title = gtk::Label::new(Some(label));
+        title.set_xalign(0.0);
+        title.set_hexpand(true);
+        row.pack_start(&title, true, true, 0);
+        item.add(&row);
+
+        let cursor_sel = pointer_cursor.clone();
+        item.connect_select(move |widget| {
+            if let Some(win) = widget.window() {
+                win.set_cursor(cursor_sel.as_ref());
+            }
+        });
+        item.connect_deselect(|widget| {
+            if let Some(win) = widget.window() {
+                win.set_cursor(None);
+            }
+        });
+
+        let action_static: &'static str = match action_key {
+            "open" => "open",
+            "open_new_tab" => "open_new_tab",
+            "rename" => "rename",
+            "remove" => "remove",
+            _ => continue,
+        };
+        let pick_cb = on_pick.clone();
+        item.connect_activate(move |_| {
+            pick_cb(action_static);
+        });
+        menu.append(&item);
+    }
+
+    menu.connect_deactivate(|deactivated| {
+        deactivated.popdown();
+        ACTIVE_MENU.with(|slot| {
+            if let Ok(mut guard) = slot.try_borrow_mut() {
+                if guard.as_ref() == Some(deactivated) {
+                    *guard = None;
+                }
+            }
+        });
+    });
+
+    menu.show_all();
+    menu.popup_at_pointer(Some(ev));
+    ACTIVE_MENU.with(|slot| {
+        *slot.borrow_mut() = Some(menu);
+    });
+}
+
 pub(crate) fn show_context_menu(
     app: &AppHandle,
     items: Vec<ContextMenuEntry>,

@@ -229,6 +229,25 @@ export interface HistoryPopupLabels {
   open_all: string;
 }
 
+export interface BookmarksOverflowItem {
+  title: string;
+  url: string;
+  favicon: string | null;
+  monogram: string;
+}
+
+export interface BookmarksOverflowLabels {
+  open: string;
+  open_in_new_tab: string;
+  rename: string;
+  remove: string;
+}
+
+export interface BookmarksOverflowActionPayload {
+  action: "open" | "open_new_tab" | "rename" | "remove";
+  url: string;
+}
+
 export interface ZoomPopupLabels {
   zoom_out: string;
   reset: string;
@@ -282,6 +301,10 @@ export interface IpcCommandMap {
   bookmark_remove: { args: { url: string }; result: LibrarySnapshot };
   bookmark_rename: {
     args: { url: string; title: string };
+    result: LibrarySnapshot;
+  };
+  bookmark_reorder: {
+    args: { url: string; toIndex: number };
     result: LibrarySnapshot;
   };
   history_list: {
@@ -412,6 +435,19 @@ export interface IpcCommandMap {
     result: boolean;
   };
   hide_zoom_popup: { args: Record<string, never>; result: void };
+  show_bookmarks_overflow_popup: {
+    args: {
+      items: BookmarksOverflowItem[];
+      labels: BookmarksOverflowLabels;
+      x: number;
+      y: number;
+      width: number;
+      theme?: Theme;
+      popupGen?: number;
+    };
+    result: boolean;
+  };
+  hide_bookmarks_overflow_popup: { args: Record<string, never>; result: void };
   tab_move_to_folder: {
     args: { tab_id: number; folder_id: number | null };
     result: void;
@@ -457,6 +493,8 @@ export interface IpcEventMap {
   "history-popup-closed": number;
   "zoom-popup-action": { action: "out" | "reset" | "in" };
   "zoom-popup-closed": number;
+  "bookmarks-overflow-action": BookmarksOverflowActionPayload;
+  "bookmarks-overflow-closed": number;
   "suggestions-popup-pick": { index: number; new_tab: boolean };
   "find-count": FindCountPayload;
   "hover-url": string;

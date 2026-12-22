@@ -1,11 +1,13 @@
 <script>
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
+  import { createOverlayHold, popover } from "../lib/motion.js";
   import { entryTitle, tabLabel, SUGGESTION_ROW_HEIGHT, SUGGESTION_MAX_HEIGHT } from "../lib/utils.js";
 
   const SUGGEST_DEBOUNCE_MS = 70;
+  const SUGGEST_EXIT_MS = 160;
 
   let {
     id = "suggestions",
@@ -27,6 +29,7 @@
   let visible = $state(false);
   let requestId = 0;
   let debounceTimer = null;
+  let heldHeight = 0;
 
   let overlayHeight = $derived(
     visible && items.length > 0
@@ -34,8 +37,26 @@
       : 0
   );
 
+  const overlayHold = createOverlayHold(() => {
+    if (!visible || items.length === 0) {
+      heldHeight = 0;
+      onStateChange({ open: false, height: 0 });
+    }
+  });
+
   function notify() {
-    onStateChange({ open: visible && items.length > 0, height: overlayHeight });
+    const open = visible && items.length > 0;
+    if (open) {
+      overlayHold.hold();
+      heldHeight = overlayHeight;
+      onStateChange({ open: true, height: overlayHeight });
+    } else if (isOverlay && heldHeight > 0) {
+      onStateChange({ open: false, height: heldHeight });
+      overlayHold.release(SUGGEST_EXIT_MS);
+    } else {
+      heldHeight = 0;
+      onStateChange({ open: false, height: 0 });
+    }
   }
 
   function clearDebounce() {
@@ -72,9 +93,9 @@
     clearDebounce();
     requestId += 1;
     const changed = visible || items.length > 0 || selected !== -1;
-    if (items.length > 0) items = [];
-    if (selected !== -1) selected = -1;
     if (visible) visible = false;
+    if (selected !== -1) selected = -1;
+    if (items.length > 0) items = [];
     if (changed) notify();
   }
 
@@ -181,44 +202,61 @@
       untrack(() => hide());
     }
   });
+
+  onMount(() => () => {
+    clearDebounce();
+    overlayHold.cancel();
+  });
 </script>
 
-<div
-  {id}
-  class={`suggestions ${extraClass}`.trim()}
-  role="listbox"
-  hidden={!visible || items.length === 0}
-  style:height={isOverlay && compact && visible && items.length > 0 ? `${overlayHeight}px` : undefined}
->
-  <div id={cardId} class="suggestions-card">
-    {#each items as item, idx}
-      <div
-        class={["suggestion-row", idx === selected && "selected"]}
-        role="option"
-        aria-selected={idx === selected}
-        tabindex="-1"
-        title={item.url || item.title}
-        onmousedown={(event) => {
-          event.preventDefault();
-          hide();
-          onPick(item, event.ctrlKey || event.metaKey);
-        }}
-      >
-        <span class="suggestion-icon">
-          <Icon name={iconName(item)} />
-        </span>
-        <div class="suggestion-inline-text">
-          <span class="suggestion-title">{entryTitle(item)}</span>
-          {#if item.url}
-            <span class="suggestion-url">{item.url}</span>
+{#if visible && items.length > 0}
+  <div
+    {id}
+    class={`suggestions ${extraClass}`.trim()}
+    role="listbox"
+    style:height={isOverlay && compact ? `${overlayHeight}px` : undefined}
+    transition:popover={{ y: -8, startScale: 0.96, duration: SUGGEST_EXIT_MS }}
+    onintrostart={(e) => {
+      e.currentTarget.style.pointerEvents = "";
+    }}
+    onoutrostart={(e) => {
+      e.currentTarget.style.pointerEvents = "none";
+    }}
+    onoutroend={() => {
+      if (isOverlay && (!visible || items.length === 0)) overlayHold.now();
+    }}
+  >
+    <div id={cardId} class="suggestions-card">
+      {#each items as item, idx}
+        <div
+          class={["suggestion-row", idx === selected && "selected"]}
+          role="option"
+          aria-selected={idx === selected}
+          tabindex="-1"
+          title={item.url || item.title}
+          onmousedown={(event) => {
+            if (!visible) return;
+            event.preventDefault();
+            hide();
+            onPick(item, event.ctrlKey || event.metaKey);
+          }}
+        >
+          <span class="suggestion-icon">
+            <Icon name={iconName(item)} />
+          </span>
+          <div class="suggestion-inline-text">
+            <span class="suggestion-title">{entryTitle(item)}</span>
+            {#if item.url}
+              <span class="suggestion-url">{item.url}</span>
+            {/if}
+          </div>
+          {#if item.kind === "tab"}
+            <span class="suggestion-kind">{t("suggestionSwitch", lang)}</span>
+          {:else if item.is_bookmark}
+            <span class="suggestion-kind">{t("suggestionBookmark", lang)}</span>
           {/if}
         </div>
-        {#if item.kind === "tab"}
-          <span class="suggestion-kind">{t("suggestionSwitch", lang)}</span>
-        {:else if item.is_bookmark}
-          <span class="suggestion-kind">{t("suggestionBookmark", lang)}</span>
-        {/if}
-      </div>
-    {/each}
+      {/each}
+    </div>
   </div>
-</div>
+{/if}

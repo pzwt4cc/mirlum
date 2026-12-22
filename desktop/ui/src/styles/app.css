@@ -1008,7 +1008,6 @@ svg * {
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
-    animation: popover-in var(--t-med) var(--ease);
     z-index: 35;
 }
 
@@ -1094,50 +1093,6 @@ svg * {
     }
 }
 
-@keyframes popover-in {
-    from {
-        opacity: 0;
-        transform: translateY(-8px) scale(0.95);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@keyframes popover-in-up {
-    from {
-        opacity: 0;
-        transform: translateY(8px) scale(0.95);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@keyframes find-in-down {
-    from {
-        opacity: 0;
-        transform: translateY(-10px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes find-in-up {
-    from {
-        opacity: 0;
-        transform: translateY(10px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
 @keyframes tab-in-top {
     from {
         opacity: 0;
@@ -1174,7 +1129,6 @@ svg * {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow-find);
-    animation: find-in-down 200ms var(--ease);
 }
 
 .find-bar .icon-btn {
@@ -1265,7 +1219,6 @@ svg * {
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
-    animation: popover-in var(--t-med) var(--ease);
 }
 
 .chrome[data-suggestions-mode="compact"] .toolbar .address-wrap > .suggestions .suggestions-card {
@@ -1404,7 +1357,6 @@ svg * {
     flex: 1 1 auto;
     min-height: 0;
     background: var(--bg-canvas);
-    animation: settings-panel-in 250ms var(--ease);
 }
 
 .library-header {
@@ -1595,7 +1547,6 @@ svg * {
     min-height: 0;
     overflow: hidden;
     background: var(--bg-canvas);
-    animation: settings-panel-in 250ms var(--ease);
 }
 
 .settings-title {
@@ -1603,28 +1554,6 @@ svg * {
     font-size: 19px;
     font-weight: 600;
     color: var(--text-primary);
-}
-
-@keyframes settings-panel-in {
-    from {
-        opacity: 0;
-        transform: translateY(10px) scale(0.95);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@keyframes settings-in {
-    from {
-        opacity: 0;
-        transform: translateY(6px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
 }
 
 .settings-shell {
@@ -1709,8 +1638,17 @@ svg * {
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
+}
+
+.settings-sections-grid {
+    display: grid;
+}
+
+.settings-sections-grid > .settings-section {
+    grid-area: 1 / 1;
 }
 
 .settings-section {
@@ -1721,7 +1659,6 @@ svg * {
     max-width: 820px;
     margin: 0 auto;
     padding: 34px 40px 44px;
-    animation: settings-in var(--t-med) var(--ease);
 }
 
 .settings-group {
@@ -1951,7 +1888,6 @@ svg * {
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
-    animation: popover-in var(--t-med) var(--ease);
 }
 
 .custom-select-option {
@@ -2148,7 +2084,6 @@ svg * {
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
-    animation: popover-in var(--t-med) var(--ease);
 }
 
 .ctx-divider {
@@ -2833,7 +2768,6 @@ svg * {
     top: auto;
     bottom: 4px;
     right: 10px;
-    animation: find-in-up 200ms var(--ease);
 }
 
 .chrome[data-tab-position="left"] .titlebar-drag {
@@ -3171,7 +3105,6 @@ svg * {
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
     overflow: hidden;
-    animation: popover-in var(--t-med) var(--ease);
 }
 
 .history-popup-head {
@@ -3267,10 +3200,141 @@ svg * {
     justify-content: center;
 }
 
+.downloads-popup {
+    position: fixed;
+    z-index: 28;
+    display: flex;
+    flex-direction: column;
+    width: 320px;
+    max-height: 340px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-popover);
+    overflow: hidden;
+}
+
+.downloads-popup-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex: 0 0 auto;
+}
+
+.downloads-popup-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.downloads-popup-dir-btn {
+    width: 26px;
+    height: 26px;
+}
+
+.downloads-popup-dir-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.downloads-popup-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 4px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+.downloads-popup-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--radius-xs);
+    transition: background-color var(--t-fast) var(--ease);
+}
+
+.downloads-popup-row:hover {
+    background: var(--bg-surface-hover);
+}
+
+.downloads-popup-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.downloads-popup-name {
+    font-size: 12px;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.downloads-popup-status {
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.downloads-popup-progress {
+    max-width: none;
+    margin-top: 2px;
+}
+
+.downloads-popup-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+}
+
+.downloads-popup-action {
+    width: 24px;
+    height: 24px;
+}
+
+.downloads-popup-action svg {
+    width: 13px;
+    height: 13px;
+}
+
+.downloads-popup-empty {
+    margin: 0;
+    padding: 20px 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.downloads-popup-foot {
+    padding: 6px 8px;
+    border-top: 1px solid var(--border-subtle);
+    flex: 0 0 auto;
+}
+
+.downloads-popup-all-btn {
+    width: 100%;
+    justify-content: center;
+}
+
 :root[data-smooth-scroll="on"] .settings-content,
 :root[data-smooth-scroll="on"] .chrome[data-tab-position="left"] .tab-list,
 :root[data-smooth-scroll="on"] .library-list,
 :root[data-smooth-scroll="on"] .history-popup-list,
+:root[data-smooth-scroll="on"] .downloads-popup-list,
 :root[data-smooth-scroll="on"] .newtab-main,
 :root[data-smooth-scroll="on"] .newtab-drawer-body {
     scroll-behavior: smooth;

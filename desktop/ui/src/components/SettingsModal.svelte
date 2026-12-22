@@ -1,5 +1,6 @@
 <script>
   import Icon from "./Icon.svelte";
+  import { pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
   import Dropdown from "./Dropdown.svelte";
   import { invoke } from "../lib/api.js";
   import { LANGUAGES, t } from "../lib/i18n.js";
@@ -143,7 +144,16 @@
   }
 </script>
 
-<section id="settings-panel" class="settings-panel" aria-label={t("settings", lang)} hidden={!visible} style:zoom={isZoomModified(zoom) ? zoom : undefined}>
+{#if visible}
+<section
+  id="settings-panel"
+  class="settings-panel"
+  aria-label={t("settings", lang)}
+  style:zoom={isZoomModified(zoom) ? zoom : undefined}
+  transition:popover={{ y: 10, startScale: 0.96, duration: 220 }}
+  onintrostart={(e) => unpinForIntro(e.currentTarget)}
+  onoutrostart={(e) => pinForOutro(e.currentTarget)}
+>
   <div class="settings-shell">
     <div class="settings-nav" role="tablist" aria-label={t("settingsCategories", lang)}>
       <span class="settings-title">{t("settings", lang)}</span>
@@ -163,7 +173,9 @@
     </div>
 
     <div class="settings-content">
-      <div class="settings-section" role="tabpanel" data-settings-pane="startup" hidden={activeCategory !== "startup"}>
+      <div class="settings-sections-grid">
+      {#if activeCategory === "startup"}
+      <div class="settings-section" role="tabpanel" data-settings-pane="startup" transition:popover={{ y: 6, startScale: 1, duration: 170 }}>
         <h2 class="settings-section-title">{t("catStartup", lang)}</h2>
 
         <div class="settings-group">
@@ -249,8 +261,10 @@
           </div>
         </div>
       </div>
+      {/if}
 
-      <div class="settings-section" role="tabpanel" data-settings-pane="tabs" hidden={activeCategory !== "tabs"}>
+      {#if activeCategory === "tabs"}
+      <div class="settings-section" role="tabpanel" data-settings-pane="tabs" transition:popover={{ y: 6, startScale: 1, duration: 170 }}>
         <h2 class="settings-section-title">{t("catTabs", lang)}</h2>
 
         <div class="settings-group">
@@ -293,8 +307,10 @@
           </div>
         </div>
       </div>
+      {/if}
 
-      <div class="settings-section" role="tabpanel" data-settings-pane="appearance" hidden={activeCategory !== "appearance"}>
+      {#if activeCategory === "appearance"}
+      <div class="settings-section" role="tabpanel" data-settings-pane="appearance" transition:popover={{ y: 6, startScale: 1, duration: 170 }}>
         <h2 class="settings-section-title">{t("catAppearance", lang)}</h2>
 
         <div class="settings-group">
@@ -480,8 +496,10 @@
           </div>
         </div>
       </div>
+      {/if}
 
-      <div class="settings-section" role="tabpanel" data-settings-pane="adblock" hidden={activeCategory !== "adblock"}>
+      {#if activeCategory === "adblock"}
+      <div class="settings-section" role="tabpanel" data-settings-pane="adblock" transition:popover={{ y: 6, startScale: 1, duration: 170 }}>
         <h2 class="settings-section-title">{t("catAdblock", lang)}</h2>
 
         <div class="settings-group">
@@ -559,8 +577,10 @@
           </div>
         </div>
       </div>
+      {/if}
 
-      <div class="settings-section" role="tabpanel" data-settings-pane="data" hidden={activeCategory !== "data"}>
+      {#if activeCategory === "data"}
+      <div class="settings-section" role="tabpanel" data-settings-pane="data" transition:popover={{ y: 6, startScale: 1, duration: 170 }}>
         <h2 class="settings-section-title">{t("catLanguageData", lang)}</h2>
 
         <div class="settings-group">
@@ -667,6 +687,9 @@
           <p id="data-status" class="settings-data-status" aria-live="polite">{dataStatus}</p>
         </div>
       </div>
+      {/if}
+      </div>
     </div>
   </div>
 </section>
+{/if}

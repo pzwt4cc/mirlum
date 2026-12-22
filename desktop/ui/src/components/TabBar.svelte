@@ -5,6 +5,7 @@
   import WindowControls from "./WindowControls.svelte";
   import { invoke, listen } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
+  import { createOverlayHold, popover } from "../lib/motion.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     INTERNAL_BOOKMARKS,
@@ -52,6 +53,7 @@
     toolbarLayout = [],
     customizing = false,
     historyPopupOpen = false,
+    downloadsPopupOpen = false,
     onFocusAddress = () => {},
     onMenuChange = () => {},
     onCustomizeStart = () => {},
@@ -69,8 +71,10 @@
     onZoomStep = () => {},
     onResetZoom = () => {},
     onZoomPopupChange = () => {},
+    onZoomPopupOutroEnd = () => {},
     onSuggestionsState = () => {},
     onToggleHistoryPopup = () => {},
+    onToggleDownloadsPopup = () => {},
   } = $props();
 
   let tabBarEl = $state(null);
@@ -138,6 +142,7 @@
     lang,
     customizing,
     historyPopupOpen,
+    downloadsPopupOpen,
     onOpenUrl,
     onOpenInternal,
     onCreateNewTab,
@@ -148,8 +153,10 @@
     onZoomStep,
     onResetZoom,
     onZoomPopupChange,
+    onZoomPopupOutroEnd,
     onSuggestionsState,
     onToggleHistoryPopup,
+    onToggleDownloadsPopup,
   });
 
   $effect(() => {
@@ -168,8 +175,27 @@
     }
   });
 
+  let htmlMenuOverlayOpen = false;
+  const menuOverlayHold = createOverlayHold(() => {
+    if (openFolderId === null || nativeFolderMenuOpen) {
+      htmlMenuOverlayOpen = false;
+      onMenuChange(false);
+    }
+  });
+
   function updateMenuState() {
-    onMenuChange(openFolderId !== null && !nativeFolderMenuOpen);
+    const htmlOpen = openFolderId !== null && !nativeFolderMenuOpen;
+    if (htmlOpen) {
+      htmlMenuOverlayOpen = true;
+      menuOverlayHold.hold();
+      onMenuChange(true);
+    } else if (htmlMenuOverlayOpen && !nativeFolderMenuOpen) {
+      menuOverlayHold.release(170);
+    } else {
+      menuOverlayHold.cancel();
+      htmlMenuOverlayOpen = false;
+      onMenuChange(false);
+    }
   }
 
   function closeFolderMenu() {
@@ -224,6 +250,7 @@
     return () => {
       disposed = true;
       window.removeEventListener("dragend", onWinDragEnd);
+      menuOverlayHold.cancel();
       if (unlistenFolder) unlistenFolder();
     };
   });
@@ -594,7 +621,7 @@
   function handleTabBarContextMenu(event) {
     if (tabPosition !== "top") return;
     const el = event.target instanceof Element ? event.target : null;
-    if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .tab, .folder-chip, .zoom-popup, .suggestions")) {
+    if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .tab, .folder-chip, .zoom-popup, .suggestions, .history-popup, .downloads-popup")) {
       return;
     }
     event.preventDefault();
@@ -1062,6 +1089,10 @@
     bind:this={folderDropdownEl}
     style:left={`${folderDropdownPos.x}px`}
     style:top={`${folderDropdownPos.y}px`}
+    transition:popover={{ y: -8, startScale: 0.95, duration: 170 }}
+    onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+    onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
+    onoutroend={() => { if (!openFolder || nativeFolderMenuOpen) menuOverlayHold.now(); }}
   >
     <div class="folder-dropdown-header">
       <Icon name="folder" />

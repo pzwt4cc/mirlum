@@ -3,9 +3,12 @@
   import Icon from "./Icon.svelte";
   import ChromeItem from "./ChromeItem.svelte";
   import WindowControls from "./WindowControls.svelte";
+  import DownloadsPopup from "./DownloadsPopup.svelte";
   import { t } from "../lib/i18n.js";
+  import { popover } from "../lib/motion.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
+    INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
     TOOLBAR_DRAG_MIME,
     buildChromeContextMenu,
@@ -60,6 +63,10 @@
     onUpdateSetting = () => {},
     onResetLayouts = () => {},
     onHistoryPopupChange = () => {},
+    onHistoryPopupOutroEnd = () => {},
+    onDownloadsPopupChange = () => {},
+    onDownloadsPopupOutroEnd = () => {},
+    onZoomPopupOutroEnd = () => {},
   } = $props();
 
   let toolbarEl = $state(null);
@@ -70,6 +77,10 @@
   let historyPopupLeft = $state(8);
   let historyPopupTop = $state(82);
   let historyQuery = $state("");
+  let downloadsPopupEl = $state(null);
+  let downloadsPopupOpen = $state(false);
+  let downloadsPopupLeft = $state(8);
+  let downloadsPopupTop = $state(82);
   let dragFromIndex = $state(null);
   let dragPaletteKey = $state(null);
   let dropIndex = $state(null);
@@ -108,6 +119,7 @@
     lang,
     customizing,
     historyPopupOpen,
+    downloadsPopupOpen,
     onOpenUrl,
     onOpenInternal,
     onCreateNewTab,
@@ -118,8 +130,10 @@
     onZoomStep,
     onResetZoom,
     onZoomPopupChange,
+    onZoomPopupOutroEnd,
     onSuggestionsState,
     onToggleHistoryPopup: toggleHistoryPopup,
+    onToggleDownloadsPopup: toggleDownloadsPopup,
   });
 
   function setHistoryPopupOpen(open) {
@@ -128,11 +142,18 @@
     onHistoryPopupChange(open);
   }
 
+  function setDownloadsPopupOpen(open) {
+    if (downloadsPopupOpen === open) return;
+    downloadsPopupOpen = open;
+    onDownloadsPopupChange(open);
+  }
+
   export async function toggleHistoryPopup(rect = null, zone = "toolbar") {
     if (historyPopupOpen) {
       setHistoryPopupOpen(false);
       return;
     }
+    setDownloadsPopupOpen(false);
     urlbarItemRef?.hideSuggestions();
     urlbarItemRef?.closeZoomPopup();
     closeContextMenu();
@@ -144,6 +165,23 @@
     setHistoryPopupOpen(true);
     await tick();
     historySearchEl?.focus();
+  }
+
+  export function toggleDownloadsPopup(rect = null, zone = "toolbar") {
+    if (downloadsPopupOpen) {
+      setDownloadsPopupOpen(false);
+      return;
+    }
+    setHistoryPopupOpen(false);
+    urlbarItemRef?.hideSuggestions();
+    urlbarItemRef?.closeZoomPopup();
+    closeContextMenu();
+    const minLeft = isLeft ? 236 : 8;
+    const width = 320;
+    const rawLeft = rect ? rect.right - width : window.innerWidth - (width + 8);
+    downloadsPopupLeft = Math.max(minLeft, Math.min(rawLeft, window.innerWidth - (width + 8)));
+    downloadsPopupTop = rect ? Math.round(rect.bottom + 4) : zone === "tab-bar" ? 40 : isLeft ? 46 : isCollapsed ? 40 : 82;
+    setDownloadsPopupOpen(true);
   }
 
   function clearDragState() {
@@ -283,7 +321,7 @@
 
   function handleToolbarContextMenu(event) {
     const el = event.target instanceof Element ? event.target : null;
-    if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .zoom-popup, .suggestions, .history-popup")) {
+    if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .zoom-popup, .suggestions, .history-popup, .downloads-popup")) {
       return;
     }
     event.preventDefault();
@@ -291,6 +329,7 @@
     urlbarItemRef?.hideSuggestions();
     urlbarItemRef?.closeZoomPopup();
     setHistoryPopupOpen(false);
+    setDownloadsPopupOpen(false);
     const x = event.clientX;
     const y = isLeft ? 42 : 78;
     let hitKey = null;
@@ -330,6 +369,7 @@
         urlbarItemRef?.hideSuggestions();
         urlbarItemRef?.closeZoomPopup();
         setHistoryPopupOpen(false);
+        setDownloadsPopupOpen(false);
         closeContextMenu();
       });
     } else {
@@ -359,6 +399,12 @@
     return true;
   }
 
+  export function closeDownloadsPopup() {
+    if (!downloadsPopupOpen) return false;
+    setDownloadsPopupOpen(false);
+    return true;
+  }
+
   export function handleOutsideClick(target) {
     urlbarItemRef?.handleOutsideClick(target);
     if (
@@ -368,6 +414,14 @@
       !target?.closest?.("#library-btn")
     ) {
       setHistoryPopupOpen(false);
+    }
+    if (
+      downloadsPopupOpen &&
+      downloadsPopupEl &&
+      !downloadsPopupEl.contains(target) &&
+      !target?.closest?.("#downloads-btn")
+    ) {
+      setDownloadsPopupOpen(false);
     }
   }
 </script>
@@ -488,6 +542,10 @@
     style:left={`${historyPopupLeft}px`}
     style:top={`${historyPopupTop}px`}
     bind:this={historyPopupEl}
+    transition:popover={{ y: -8, startScale: 0.95, duration: 180 }}
+    onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+    onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
+    onoutroend={() => { if (!historyPopupOpen) onHistoryPopupOutroEnd(); }}
   >
     <div class="history-popup-head">
       <input
@@ -544,12 +602,32 @@
   </div>
 {/if}
 
+<DownloadsPopup
+  open={downloadsPopupOpen && !customizing}
+  {downloads}
+  {lang}
+  left={downloadsPopupLeft}
+  top={downloadsPopupTop}
+  bind:popupEl={downloadsPopupEl}
+  onClose={() => setDownloadsPopupOpen(false)}
+  onShowAll={() => {
+    setDownloadsPopupOpen(false);
+    onOpenInternal(INTERNAL_DOWNLOADS);
+  }}
+  onOutroEnd={() => {
+    if (!downloadsPopupOpen) onDownloadsPopupOutroEnd();
+  }}
+/>
+
 {#if customizing}
   <div
     id="toolbar-customize-bar"
     class="customize-bar"
     role="region"
     aria-label={t("customizeToolbar", lang)}
+    transition:popover={{ y: -8, startScale: 0.98, duration: 170 }}
+    onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+    onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
   >
     <div
       class={["customize-palette", paletteDragOver && "drag-over"]}

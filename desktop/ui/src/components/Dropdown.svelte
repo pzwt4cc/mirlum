@@ -1,5 +1,6 @@
 <script>
   import Icon from "./Icon.svelte";
+  import { popover } from "../lib/motion.js";
 
   let {
     id = "",
@@ -95,24 +96,38 @@
       <Icon name="chevronDown" />
     </span>
   </button>
-  <div id={menuId} class="custom-select-menu" role="listbox" aria-labelledby={labelId || undefined} hidden={!open}>
-    {#each options as opt, idx}
-      <button
-        type="button"
-        class={["custom-select-option", opt.value === value && "selected", idx === highlighted && "highlighted"]}
-        role="option"
-        aria-selected={opt.value === value}
-        onmouseenter={() => (highlighted = idx)}
-        onclick={(event) => {
-          event.stopPropagation();
-          choose(opt.value);
-        }}
-      >
-        <span>{opt.label}</span>
-        <span class="custom-select-check" aria-hidden="true">
-          <Icon name="check" />
-        </span>
-      </button>
-    {/each}
-  </div>
+  {#if open}
+    <div
+      id={menuId}
+      class="custom-select-menu"
+      role="listbox"
+      aria-labelledby={labelId || undefined}
+      transition:popover={{ y: -6, startScale: 0.95, duration: 170 }}
+      onintrostart={(e) => {
+        e.currentTarget.style.pointerEvents = "";
+      }}
+      onoutrostart={(e) => {
+        e.currentTarget.style.pointerEvents = "none";
+      }}
+    >
+      {#each options as opt, idx}
+        <button
+          type="button"
+          class={["custom-select-option", opt.value === value && "selected", idx === highlighted && "highlighted"]}
+          role="option"
+          aria-selected={opt.value === value}
+          onmouseenter={() => (highlighted = idx)}
+          onclick={(event) => {
+            event.stopPropagation();
+            choose(opt.value);
+          }}
+        >
+          <span>{opt.label}</span>
+          <span class="custom-select-check" aria-hidden="true">
+            <Icon name="check" />
+          </span>
+        </button>
+      {/each}
+    </div>
+  {/if}
 </div>

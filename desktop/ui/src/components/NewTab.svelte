@@ -1,12 +1,12 @@
 <script>
   import { tick, untrack } from "svelte";
-  import { cubicOut } from "svelte/easing";
   import { fly } from "svelte/transition";
+  import { easeOutExpo, motionDuration, popover } from "../lib/motion.js";
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
-  import { openContextMenu } from "../lib/contextMenu.svelte.ts";
+  import { isContextMenuOpen, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     NEWTAB_SHORTCUTS_PRESETS,
     buildNewTabTiles,
@@ -44,12 +44,6 @@
   let shortcutTitleEl = $state(null);
   let showCustomize = $state(false);
 
-  const motionDuration = (ms) =>
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-      ? 0
-      : ms;
-
   let effectiveMode = $derived(normalizeNewTabShortcutsMode(shortcutsMode));
   let effectiveLimit = $derived(clampNewTabShortcutsLimit(shortcutsLimit));
   let showAddTile = $derived(effectiveMode !== "recent");
@@ -80,7 +74,7 @@
   }
 
   export function handleEscape() {
-    if (document.getElementById("context-menu")) {
+    if (isContextMenuOpen()) {
       return false;
     }
     if (showForm) {
@@ -209,7 +203,7 @@
     id="shortcut-form"
     class={["shortcut-form", inDrawer && "newtab-drawer-form"]}
     autocomplete="off"
-    transition:fly={{ y: -8, duration: motionDuration(220), easing: cubicOut }}
+    transition:popover={{ y: -8, startScale: 0.96, duration: 200 }}
     onsubmit={submitShortcutForm}
   >
     <input
@@ -368,7 +362,7 @@
       id="newtab-customize-drawer"
       class="newtab-customize-drawer"
       aria-label={t("customizeNewTab", lang)}
-      transition:fly={{ x: 24, duration: motionDuration(240), easing: cubicOut }}
+      transition:fly={{ x: 24, duration: motionDuration(220), easing: easeOutExpo }}
     >
       <div class="newtab-drawer-header">
         <h2 class="newtab-drawer-title">{t("customizeNewTab", lang)}</h2>

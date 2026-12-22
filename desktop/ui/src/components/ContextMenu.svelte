@@ -1,7 +1,12 @@
 <script>
   import { onMount, tick } from "svelte";
   import Icon from "./Icon.svelte";
-  import { closeContextMenu, contextMenuState } from "../lib/contextMenu.svelte.ts";
+  import {
+    closeContextMenu,
+    contextMenuState,
+    finishHtmlContextMenuClose,
+  } from "../lib/contextMenu.svelte.ts";
+  import { popover } from "../lib/motion.js";
 
   let menuEl = $state(null);
   let left = $state(8);
@@ -59,6 +64,14 @@
     style:left={`${left}px`}
     style:top={`${top}px`}
     bind:this={menuEl}
+    transition:popover={{ y: -8, startScale: 0.95, duration: 160 }}
+    onintrostart={(e) => {
+      e.currentTarget.style.pointerEvents = "";
+    }}
+    onoutrostart={(e) => {
+      e.currentTarget.style.pointerEvents = "none";
+    }}
+    onoutroend={() => finishHtmlContextMenuClose()}
     onmousedown={(event) => {
       if (contextMenuState.preserveFocus) event.preventDefault();
     }}

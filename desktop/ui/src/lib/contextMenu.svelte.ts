@@ -1,4 +1,5 @@
 import { invoke, listen } from "./api.js";
+import { createOverlayHold } from "./motion.js";
 import type {
   ContextMenuItem,
   ContextMenuOptions,
@@ -17,11 +18,22 @@ export const contextMenuState = $state({
 let nativeMenuOpen = false;
 let nativeListenersReady = false;
 let menuGen = 0;
+let htmlMenuGen = 0;
 const nativeActions = new Map<number, () => void | Promise<void>>();
 let nativeOnClose: (() => void) | null = null;
+const htmlOverlayHold = createOverlayHold(() =>
+  finishHtmlContextMenuClose(htmlMenuGen),
+);
 
 export function isContextMenuOpen(): boolean {
   return contextMenuState.open || nativeMenuOpen;
+}
+
+export function finishHtmlContextMenuClose(gen = htmlMenuGen): void {
+  htmlOverlayHold.cancel();
+  if (gen !== htmlMenuGen || contextMenuState.open) return;
+  contextMenuState.items = [];
+  contextMenuState.overlayHeight = 0;
 }
 
 function ensureNativeListeners() {
@@ -63,6 +75,8 @@ function openHtmlContextMenu(
   items: ContextMenuItem[],
   options: ContextMenuOptions,
 ) {
+  htmlMenuGen += 1;
+  htmlOverlayHold.hold();
   const needsOverlay = options.needsOverlay ?? true;
   const overlayHeight = needsOverlay
     ? (options.overlayHeight ?? estimateMenuHeight(items))
@@ -118,6 +132,8 @@ export function openContextMenu(
   invoke("show_context_menu", { items: payload, x, y })
     .then((handled) => {
       if (handled) {
+        htmlMenuGen += 1;
+        htmlOverlayHold.cancel();
         contextMenuState.open = false;
         contextMenuState.items = [];
         contextMenuState.overlayHeight = 0;
@@ -147,8 +163,7 @@ export function closeContextMenu(): boolean {
   }
   if (!contextMenuState.open) return closed;
   contextMenuState.open = false;
-  contextMenuState.items = [];
   contextMenuState.preserveFocus = false;
-  contextMenuState.overlayHeight = 0;
+  htmlOverlayHold.release(160);
   return true;
 }

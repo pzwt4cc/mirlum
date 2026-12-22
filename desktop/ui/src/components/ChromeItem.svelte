@@ -5,6 +5,7 @@
   import { invoke } from "../lib/api.js";
   import { isContextMenuOpen } from "../lib/contextMenu.svelte.ts";
   import { t } from "../lib/i18n.js";
+  import { popover } from "../lib/motion.js";
   import {
     INTERNAL_BOOKMARKS,
     INTERNAL_DOWNLOADS,
@@ -36,6 +37,7 @@
     lang = "en",
     customizing = false,
     historyPopupOpen = false,
+    downloadsPopupOpen = false,
     onOpenUrl = () => {},
     onOpenInternal = () => {},
     onCreateNewTab = () => {},
@@ -46,8 +48,10 @@
     onZoomStep = () => {},
     onResetZoom = () => {},
     onZoomPopupChange = () => {},
+    onZoomPopupOutroEnd = () => {},
     onSuggestionsState = () => {},
     onToggleHistoryPopup = () => {},
+    onToggleDownloadsPopup = () => {},
   } = $props();
 
   let addressInputEl = $state(null);
@@ -55,6 +59,7 @@
   let zoomControlEl = $state(null);
   let suggestRef = $state(null);
   let historyBtnEl = $state(null);
+  let downloadsBtnEl = $state(null);
   let inputValue = $state("");
   let focused = $state(false);
   let suggestOpen = $state(false);
@@ -260,7 +265,16 @@
             onclick={() => setZoomPopupOpen(!zoomPopupOpen)}
           >{zoomPercent}%</button>
           {#if zoomPopupOpen}
-            <div id="zoom-popup" class="zoom-popup" role="dialog" aria-label={t("zoomControls", lang)}>
+            <div
+              id="zoom-popup"
+              class="zoom-popup"
+              role="dialog"
+              aria-label={t("zoomControls", lang)}
+              transition:popover={{ y: -8, startScale: 0.95, duration: 160 }}
+              onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+              onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
+              onoutroend={() => { if (!zoomPopupOpen) onZoomPopupOutroEnd(); }}
+            >
               <button
                 id="zoom-out-btn"
                 class="zoom-popup-btn"
@@ -355,13 +369,14 @@
 {:else if itemKey === "downloads"}
   <button
     id="downloads-btn"
-    class={["icon-btn", isDownloads && "active", hasActiveDownload && "has-badge"]}
+    class={["icon-btn", (isDownloads || downloadsPopupOpen) && "active", hasActiveDownload && "has-badge"]}
     type="button"
     aria-label={t("downloads", lang)}
     title={t("downloads", lang)}
-    aria-expanded={isDownloads}
-    aria-controls="downloads-panel"
-    onclick={() => onOpenInternal(INTERNAL_DOWNLOADS)}
+    aria-expanded={downloadsPopupOpen}
+    aria-controls="downloads-popup"
+    bind:this={downloadsBtnEl}
+    onclick={() => onToggleDownloadsPopup(downloadsBtnEl?.getBoundingClientRect() || null, zone)}
   >
     <Icon name="download" />
     {#if hasActiveDownload}

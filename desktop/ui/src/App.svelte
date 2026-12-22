@@ -1,5 +1,7 @@
 <script>
   import { onMount, tick } from "svelte";
+  import { fly } from "svelte/transition";
+  import { createOverlayHold, easeOutExpo, motionDuration, pinForOutro, popover, unpinForIntro } from "./lib/motion.js";
   import Icon from "./components/Icon.svelte";
   import TabBar from "./components/TabBar.svelte";
   import Toolbar from "./components/Toolbar.svelte";
@@ -29,6 +31,7 @@
     MENU_OVERLAY_HEIGHT,
     CUSTOMIZE_OVERLAY_HEIGHT,
     HISTORY_POPUP_OVERLAY_HEIGHT,
+    DOWNLOADS_POPUP_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
     DEFAULT_TAB_BAR_LAYOUT,
@@ -62,8 +65,45 @@
   let focusTimer = null;
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
+  let zoomOverlayActive = $state(false);
   let historyPopupOpen = $state(false);
+  let historyOverlayActive = $state(false);
+  let downloadsPopupOpen = $state(false);
+  let downloadsOverlayActive = $state(false);
+  let findOverlayPos = $state(null);
   let customizingToolbar = $state(false);
+  let customizeOverlayActive = $state(false);
+
+  const findOverlayHold = createOverlayHold(() => {
+    if (!findOpen) {
+      findOverlayPos = null;
+      syncOverlayHeight();
+    }
+  });
+  const zoomOverlayHold = createOverlayHold(() => {
+    if (!zoomPopupOpen) {
+      zoomOverlayActive = false;
+      syncOverlayHeight();
+    }
+  });
+  const historyOverlayHold = createOverlayHold(() => {
+    if (!historyPopupOpen) {
+      historyOverlayActive = false;
+      syncOverlayHeight();
+    }
+  });
+  const downloadsOverlayHold = createOverlayHold(() => {
+    if (!downloadsPopupOpen) {
+      downloadsOverlayActive = false;
+      syncOverlayHeight();
+    }
+  });
+  const customizeOverlayHold = createOverlayHold(() => {
+    if (!customizingToolbar) {
+      customizeOverlayActive = false;
+      syncOverlayHeight();
+    }
+  });
   let windowControlsMode = $state("full");
   let wheelAccum = 0;
   let wheelLastAt = 0;
@@ -129,22 +169,20 @@
 
   function syncOverlayHeight() {
     let height = 0;
-    const bottomHeight = findOpen && findBarPosition === "bottom" ? FIND_BAR_HEIGHT : 0;
-    const ctxH = contextMenuState.open ? contextMenuState.overlayHeight : 0;
-    if (suggestOverlayHeight > 0) {
-      height = suggestOverlayHeight;
-    } else if (historyPopupOpen) {
-      height = Math.max(HISTORY_POPUP_OVERLAY_HEIGHT, ctxH);
-    } else if (customizingToolbar) {
-      height = Math.max(CUSTOMIZE_OVERLAY_HEIGHT, ctxH);
-    } else if (ctxH > 0) {
-      height = ctxH;
-    } else if (menuOpen && settings.tab_position === "top") {
-      height = MENU_OVERLAY_HEIGHT;
-    } else if (zoomPopupOpen) {
-      height = ZOOM_POPUP_OVERLAY_HEIGHT;
-    } else if (findOpen && findBarPosition === "top") {
-      height = FIND_BAR_HEIGHT;
+    const bottomHeight =
+      (findOpen && findBarPosition === "bottom") || findOverlayPos === "bottom"
+        ? FIND_BAR_HEIGHT
+        : 0;
+    const ctxH = contextMenuState.overlayHeight;
+    if (suggestOverlayHeight > 0) height = Math.max(height, suggestOverlayHeight);
+    if (historyOverlayActive) height = Math.max(height, HISTORY_POPUP_OVERLAY_HEIGHT);
+    if (downloadsOverlayActive) height = Math.max(height, DOWNLOADS_POPUP_OVERLAY_HEIGHT);
+    if (customizeOverlayActive) height = Math.max(height, CUSTOMIZE_OVERLAY_HEIGHT);
+    if (ctxH > 0) height = Math.max(height, ctxH);
+    if (menuOpen && settings.tab_position === "top") height = Math.max(height, MENU_OVERLAY_HEIGHT);
+    if (zoomOverlayActive) height = Math.max(height, ZOOM_POPUP_OVERLAY_HEIGHT);
+    if ((findOpen && findBarPosition === "top") || findOverlayPos === "top") {
+      height = Math.max(height, FIND_BAR_HEIGHT);
     }
     if (height !== lastOverlayHeight || bottomHeight !== lastBottomOverlayHeight) {
       lastOverlayHeight = height;
@@ -160,8 +198,11 @@
     settingsStore.set({ ...settings, ...next });
     if (next.tab_position && next.tab_position !== prevPos) {
       tabBarRef?.hideMenus();
+      toolbarRef?.closeHistoryPopup();
+      toolbarRef?.closeDownloadsPopup();
       syncOverlayHeight();
     } else if (next.find_bar_position && next.find_bar_position !== prevFindPos) {
+      if (findOpen) findOverlayPos = next.find_bar_position === "bottom" ? "bottom" : "top";
       syncOverlayHeight();
     }
     if (next.newtab_suggestions_enabled === false) {
@@ -192,6 +233,12 @@
     if (customizingToolbar === active) return;
     if (!active) tabBarRef?.clearDragIndicator();
     customizingToolbar = active;
+    if (active) {
+      customizeOverlayHold.hold();
+      customizeOverlayActive = true;
+    } else {
+      customizeOverlayHold.release(170);
+    }
     invoke("set_customizing_toolbar", { active }).catch(() => {});
     syncOverlayHeight();
   }
@@ -298,7 +345,9 @@
     if (internalPageForUrl(nav.url) !== "") return;
     hideAllSuggestions();
     const wasOpen = findOpen;
+    findOverlayHold.hold();
     findOpen = true;
+    findOverlayPos = findBarPosition;
     syncOverlayHeight();
     await tick();
     findInputEl?.focus();
@@ -313,7 +362,7 @@
     findOpen = false;
     findCount = null;
     invoke("find_finish").catch(() => {});
-    syncOverlayHeight();
+    findOverlayHold.release(200);
   }
 
   function handleEscape() {
@@ -324,6 +373,9 @@
     if (newTabRef?.handleEscape()) return true;
     if (tabBarRef?.handleEscape()) return true;
     if (closeContextMenu()) {
+      return true;
+    }
+    if (toolbarRef?.closeDownloadsPopup()) {
       return true;
     }
     if (toolbarRef?.closeHistoryPopup()) {
@@ -541,6 +593,7 @@
     toolbarRef?.closeZoomPopup();
     toolbarRef?.hideSuggestions();
     toolbarRef?.closeHistoryPopup();
+    toolbarRef?.closeDownloadsPopup();
     tabBarRef?.hideMenus();
 
     const isEditable = el.getAttribute("contenteditable") === "true";
@@ -672,6 +725,11 @@
       document.removeEventListener("contextmenu", onGlobalContextmenu);
       window.removeEventListener("wheel", onGlobalWheel);
       if (focusTimer) clearTimeout(focusTimer);
+      findOverlayHold.cancel();
+      zoomOverlayHold.cancel();
+      historyOverlayHold.cancel();
+      downloadsOverlayHold.cancel();
+      customizeOverlayHold.cancel();
       for (const un of unlisteners) un();
     };
   });
@@ -703,6 +761,7 @@
     {toolbarLayout}
     customizing={customizingToolbar}
     {historyPopupOpen}
+    {downloadsPopupOpen}
     bind:this={tabBarRef}
     onCustomizeStart={() => setCustomizingToolbar(true)}
     onCustomizeDone={() => setCustomizingToolbar(false)}
@@ -727,13 +786,21 @@
     }}
     onZoomPopupChange={(open) => {
       zoomPopupOpen = open;
-      syncOverlayHeight();
+      if (open) {
+        zoomOverlayHold.hold();
+        zoomOverlayActive = true;
+        syncOverlayHeight();
+      } else {
+        zoomOverlayHold.release(160);
+      }
     }}
+    onZoomPopupOutroEnd={() => zoomOverlayHold.now()}
     onSuggestionsState={(st) => {
       suggestOverlayHeight = st.height;
       syncOverlayHeight();
     }}
     onToggleHistoryPopup={(rect, zone) => toolbarRef?.toggleHistoryPopup(rect, zone)}
+    onToggleDownloadsPopup={(rect, zone) => toolbarRef?.toggleDownloadsPopup(rect, zone)}
     onFocusAddress={() => urlbarRef?.focus()}
     onMenuChange={(open) => {
       menuOpen = open;
@@ -775,8 +842,15 @@
     }}
     onZoomPopupChange={(open) => {
       zoomPopupOpen = open;
-      syncOverlayHeight();
+      if (open) {
+        zoomOverlayHold.hold();
+        zoomOverlayActive = true;
+        syncOverlayHeight();
+      } else {
+        zoomOverlayHold.release(160);
+      }
     }}
+    onZoomPopupOutroEnd={() => zoomOverlayHold.now()}
     onSuggestionsState={(st) => {
       suggestOverlayHeight = st.height;
       syncOverlayHeight();
@@ -788,11 +862,39 @@
     onResetLayouts={resetLayouts}
     onHistoryPopupChange={(open) => {
       historyPopupOpen = open;
-      syncOverlayHeight();
+      if (open) {
+        historyOverlayHold.hold();
+        historyOverlayActive = true;
+        syncOverlayHeight();
+      } else {
+        historyOverlayHold.release(180);
+      }
     }}
+    onHistoryPopupOutroEnd={() => historyOverlayHold.now()}
+    onDownloadsPopupChange={(open) => {
+      downloadsPopupOpen = open;
+      if (open) {
+        downloadsOverlayHold.hold();
+        downloadsOverlayActive = true;
+        syncOverlayHeight();
+      } else {
+        downloadsOverlayHold.release(180);
+      }
+    }}
+    onDownloadsPopupOutroEnd={() => downloadsOverlayHold.now()}
   />
 
-  <div id="find-bar" class="find-bar" role="search" aria-label={t("findInPage", lang)} hidden={!findOpen}>
+  {#if findOpen}
+  <div
+    id="find-bar"
+    class="find-bar"
+    role="search"
+    aria-label={t("findInPage", lang)}
+    transition:fly={{ y: findBarPosition === "bottom" ? 10 : -10, duration: motionDuration(200), easing: easeOutExpo }}
+    onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+    onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
+    onoutroend={() => { if (!findOpen) findOverlayHold.now(); }}
+  >
     <span class={["find-count", findCount === 0 && "empty"]} hidden={findCount === null || !findQuery}>
       {findCount === 0 ? "0" : findCount >= 1000 ? "1000+" : findCount}
     </span>
@@ -840,6 +942,7 @@
       <Icon name="close" />
     </button>
   </div>
+  {/if}
 
   <NewTab
     visible={isNewTab}
@@ -856,7 +959,16 @@
     onUpdateSetting={updateSetting}
   />
 
-  <section id="library-panel" class="library-panel" aria-label={t("historyAndBookmarks", lang)} hidden={!isLibrary} style:zoom={isZoomModified(pageZoom) ? pageZoom : undefined}>
+  {#if isLibrary}
+  <section
+    id="library-panel"
+    class="library-panel"
+    aria-label={t("historyAndBookmarks", lang)}
+    style:zoom={isZoomModified(pageZoom) ? pageZoom : undefined}
+    transition:popover={{ y: 10, startScale: 0.96, duration: 220 }}
+    onintrostart={(e) => unpinForIntro(e.currentTarget)}
+    onoutrostart={(e) => pinForOutro(e.currentTarget)}
+  >
     <div class="library-header">
       <div class="library-tabs" role="tablist" aria-label="Library sections">
         <button
@@ -950,8 +1062,18 @@
       {/if}
     </div>
   </section>
+  {/if}
 
-  <section id="downloads-panel" class="library-panel" aria-label={t("downloads", lang)} hidden={!isDownloads} style:zoom={isZoomModified(pageZoom) ? pageZoom : undefined}>
+  {#if isDownloads}
+  <section
+    id="downloads-panel"
+    class="library-panel"
+    aria-label={t("downloads", lang)}
+    style:zoom={isZoomModified(pageZoom) ? pageZoom : undefined}
+    transition:popover={{ y: 10, startScale: 0.96, duration: 220 }}
+    onintrostart={(e) => unpinForIntro(e.currentTarget)}
+    onoutrostart={(e) => pinForOutro(e.currentTarget)}
+  >
     <div class="library-header">
       <span class="settings-title">{t("downloads", lang)}</span>
       <div class="library-header-actions">
@@ -999,6 +1121,7 @@
       {/if}
     </div>
   </section>
+  {/if}
 
   <SettingsModal
     visible={isSettings}

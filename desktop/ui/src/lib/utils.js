@@ -10,6 +10,7 @@ export const MENU_OVERLAY_HEIGHT = 220;
 export const ZOOM_POPUP_OVERLAY_HEIGHT = 56;
 export const CUSTOMIZE_OVERLAY_HEIGHT = 132;
 export const HISTORY_POPUP_OVERLAY_HEIGHT = 348;
+export const DOWNLOADS_POPUP_OVERLAY_HEIGHT = 368;
 const MAX_LAYOUT_SPACERS = 8;
 
 export const DEFAULT_TAB_BAR_LAYOUT = ["tabs", "new-tab"];

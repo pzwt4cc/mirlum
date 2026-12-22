@@ -7,6 +7,7 @@ const INTERNAL_SETTINGS = "mirlum://settings";
 const SUGGESTION_ROW_HEIGHT = 42;
 const SUGGESTION_MAX_HEIGHT = 268;
 const FIND_BAR_HEIGHT = 40;
+const MENU_OVERLAY_HEIGHT = 120;
 
 const chrome = document.getElementById("chrome");
 const tabPositionBtn = document.getElementById("tab-position-btn");
@@ -25,6 +26,14 @@ const findInput = document.getElementById("find-input");
 const findPrevBtn = document.getElementById("find-prev-btn");
 const findNextBtn = document.getElementById("find-next-btn");
 const findCloseBtn = document.getElementById("find-close-btn");
+const tabContextMenu = document.getElementById("tab-context-menu");
+const ctxPinBtn = document.getElementById("ctx-pin");
+const ctxDupBtn = document.getElementById("ctx-dup");
+const ctxCloseBtn = document.getElementById("ctx-close");
+const newtabPage = document.getElementById("newtab-page");
+const newtabSearchForm = document.getElementById("newtab-search-form");
+const newtabSearchInput = document.getElementById("newtab-search-input");
+const newtabGrid = document.getElementById("newtab-grid");
 const suggestionsBox = document.getElementById("suggestions");
 const libraryPanel = document.getElementById("library-panel");
 const libraryTabBookmarks = document.getElementById("library-tab-bookmarks");
@@ -51,6 +60,7 @@ let library = { history: [], bookmarks: [] };
 let activeInternalPage = "";
 let activeTabLoading = false;
 let findOpen = false;
+let contextMenuTabId = null;
 let escapeHandledAt = 0;
 let activeLibraryTab = "history";
 let suggestions = [];
@@ -128,12 +138,35 @@ function applyFilterStatus(status) {
   filtersStatus.textContent = status.message || "";
 }
 
+function hideTabContextMenu() {
+  if (contextMenuTabId === null) {
+    return;
+  }
+  contextMenuTabId = null;
+  tabContextMenu.hidden = true;
+  syncOverlayHeight();
+}
+
+function openTabContextMenu(tab, x, y) {
+  contextMenuTabId = tab.id;
+  ctxPinBtn.textContent = tab.pinned ? "Unpin tab" : "Pin tab";
+  ctxCloseBtn.disabled = Boolean(tab.pinned);
+  const maxLeft = Math.max(8, window.innerWidth - 160);
+  const maxTop = Math.max(8, window.innerHeight - 110);
+  tabContextMenu.style.left = `${Math.min(x, maxLeft)}px`;
+  tabContextMenu.style.top = `${Math.min(y, maxTop)}px`;
+  tabContextMenu.hidden = false;
+  syncOverlayHeight();
+}
+
 function syncOverlayHeight() {
   let height = 0;
   suggestionsBox.style.height = "";
   if (suggestions.length > 0) {
     height = Math.min(SUGGESTION_MAX_HEIGHT, suggestions.length * SUGGESTION_ROW_HEIGHT + 12);
     suggestionsBox.style.height = `${height}px`;
+  } else if (contextMenuTabId !== null && tabPosition === "top") {
+    height = MENU_OVERLAY_HEIGHT;
   } else if (findOpen) {
     height = FIND_BAR_HEIGHT;
   }
@@ -165,7 +198,51 @@ function closeFindBar() {
   syncOverlayHeight();
 }
 
+function renderNewTabGrid() {
+  newtabGrid.replaceChildren();
+  const seen = new Set();
+  const items = [];
+  for (const b of library.bookmarks) {
+    if (items.length >= 8) break;
+    if (!seen.has(b.url)) {
+      seen.add(b.url);
+      items.push(b);
+    }
+  }
+  const sortedHistory = [...library.history].sort((a, b) => (b.visit_count || 1) - (a.visit_count || 1));
+  for (const h of sortedHistory) {
+    if (items.length >= 8) break;
+    if (!seen.has(h.url)) {
+      seen.add(h.url);
+      items.push(h);
+    }
+  }
+  for (const entry of items) {
+    const tile = document.createElement("button");
+    tile.className = "newtab-tile";
+    tile.type = "button";
+    tile.title = entry.url;
+    const title = document.createElement("span");
+    title.className = "newtab-tile-title";
+    title.textContent = entryTitle(entry);
+    const host = document.createElement("span");
+    host.className = "newtab-tile-url";
+    try {
+      host.textContent = new URL(entry.url).hostname || entry.url;
+    } catch {
+      host.textContent = entry.url;
+    }
+    tile.append(title, host);
+    tile.addEventListener("click", (event) => {
+      openUrl(entry.url, event.ctrlKey || event.metaKey);
+    });
+    newtabGrid.append(tile);
+  }
+}
+
 function syncInternalPage(url) {
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  const isNewTab = Boolean(activeTab && !activeTab.has_webview && (url || "") === "");
   const nextPage = internalPageForUrl(url);
   const changed = nextPage !== activeInternalPage;
   activeInternalPage = nextPage;
@@ -173,8 +250,12 @@ function syncInternalPage(url) {
   const isLibrary = nextPage === INTERNAL_HISTORY || nextPage === INTERNAL_BOOKMARKS;
   const isSettings = nextPage === INTERNAL_SETTINGS;
 
+  newtabPage.hidden = !isNewTab;
   libraryPanel.hidden = !isLibrary;
   settingsPanel.hidden = !isSettings;
+  if (isNewTab) {
+    renderNewTabGrid();
+  }
   libraryBtn.classList.toggle("active", isLibrary);
   libraryBtn.setAttribute("aria-expanded", String(isLibrary));
   settingsBtn.classList.toggle("active", isSettings);
@@ -212,7 +293,8 @@ function applyNavState(payload) {
   }
   activeTabLoading = Boolean(payload.loading);
   setLoading(activeTabLoading);
-  const internal = internalPageForUrl(currentUrl) !== "";
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  const internal = internalPageForUrl(currentUrl) !== "" || Boolean(activeTab && !activeTab.has_webview && currentUrl === "");
   backBtn.disabled = internal || !payload.can_go_back;
   forwardBtn.disabled = internal || !payload.can_go_forward;
   reloadBtn.disabled = internal || currentUrl.length === 0;
@@ -250,24 +332,37 @@ function renderTabs(snapshot) {
   for (const tab of snapshot.tabs) {
     const isActive = tab.id === activeId;
     const item = document.createElement("div");
-    item.className = isActive ? "tab active" : "tab";
+    const classes = ["tab"];
+    if (isActive) classes.push("active");
+    if (tab.pinned) classes.push("pinned");
+    item.className = classes.join(" ");
     item.setAttribute("role", "tab");
     item.setAttribute("aria-selected", String(isActive));
     item.title = tab.title || tab.url || "New Tab";
 
+    if (tab.pinned) {
+      const pinDot = document.createElement("span");
+      pinDot.className = "tab-pin-dot";
+      item.append(pinDot);
+    }
+
     const titleSpan = document.createElement("span");
     titleSpan.className = "tab-title";
     titleSpan.textContent = tabLabel(tab);
+    item.append(titleSpan);
 
-    const closeBtn = document.createElement("button");
-    closeBtn.className = "tab-close";
-    closeBtn.type = "button";
-    closeBtn.setAttribute("aria-label", "Close tab");
-    closeBtn.textContent = "\u00d7";
-    closeBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      invoke("tab_close", { id: tab.id }).catch(() => {});
-    });
+    if (!tab.pinned) {
+      const closeBtn = document.createElement("button");
+      closeBtn.className = "tab-close";
+      closeBtn.type = "button";
+      closeBtn.setAttribute("aria-label", "Close tab");
+      closeBtn.textContent = "\u00d7";
+      closeBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        invoke("tab_close", { id: tab.id }).catch(() => {});
+      });
+      item.append(closeBtn);
+    }
 
     item.addEventListener("click", () => {
       if (!isActive) {
@@ -275,7 +370,18 @@ function renderTabs(snapshot) {
       }
     });
 
-    item.append(titleSpan, closeBtn);
+    item.addEventListener("auxclick", (event) => {
+      if (event.button === 1 && !tab.pinned) {
+        event.preventDefault();
+        invoke("tab_close", { id: tab.id }).catch(() => {});
+      }
+    });
+
+    item.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openTabContextMenu(tab, event.clientX, event.clientY);
+    });
+
     tabList.append(item);
   }
 
@@ -459,6 +565,9 @@ function applyLibraryState(snapshot) {
   if (activeInternalPage === INTERNAL_HISTORY || activeInternalPage === INTERNAL_BOOKMARKS) {
     renderLibrary();
   }
+  if (!newtabPage.hidden) {
+    renderNewTabGrid();
+  }
 }
 
 function openUrl(url, inNewTab) {
@@ -507,6 +616,10 @@ function handleEscape() {
     return false;
   }
   escapeHandledAt = now;
+  if (contextMenuTabId !== null) {
+    hideTabContextMenu();
+    return true;
+  }
   if (suggestions.length > 0) {
     hideSuggestions();
     return true;
@@ -549,6 +662,9 @@ document.addEventListener("keydown", (event) => {
   if (ctrl && event.key === "Tab") {
     event.preventDefault();
     invoke("tab_cycle", { forward: !event.shiftKey }).catch(() => {});
+  } else if (ctrl && event.shiftKey && (key === "t" || key === "е")) {
+    event.preventDefault();
+    invoke("tab_reopen_closed").catch(() => {});
   } else if (ctrl && !event.shiftKey && (key === "t" || key === "е")) {
     event.preventDefault();
     invoke("tab_create", { url: null }).then(() => {
@@ -694,6 +810,46 @@ findNextBtn.addEventListener("click", () => {
 
 findCloseBtn.addEventListener("click", () => {
   closeFindBar();
+});
+
+document.addEventListener("click", (event) => {
+  if (contextMenuTabId !== null && !tabContextMenu.contains(event.target)) {
+    hideTabContextMenu();
+  }
+});
+
+ctxPinBtn.addEventListener("click", () => {
+  const id = contextMenuTabId;
+  hideTabContextMenu();
+  if (id !== null) {
+    invoke("tab_toggle_pin", { id }).catch(() => {});
+  }
+});
+
+ctxDupBtn.addEventListener("click", () => {
+  const id = contextMenuTabId;
+  hideTabContextMenu();
+  if (id !== null) {
+    invoke("tab_duplicate", { id }).catch(() => {});
+  }
+});
+
+ctxCloseBtn.addEventListener("click", () => {
+  const id = contextMenuTabId;
+  hideTabContextMenu();
+  if (id !== null) {
+    invoke("tab_close", { id }).catch(() => {});
+  }
+});
+
+newtabSearchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const value = newtabSearchInput.value.trim();
+  if (!value) {
+    return;
+  }
+  newtabSearchInput.value = "";
+  openUrl(value, false);
 });
 
 historyClearBtn.addEventListener("click", () => {

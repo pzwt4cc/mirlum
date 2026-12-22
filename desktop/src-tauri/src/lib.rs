@@ -131,7 +131,11 @@ fn active_tab_is_internal(app: &AppHandle) -> bool {
         .0
         .lock()
         .ok()
-        .and_then(|store| store.active().map(|tab| is_internal_url(&tab.url)))
+        .and_then(|store| {
+            store
+                .active()
+                .map(|tab| is_internal_url(&tab.url) || (tab.url.is_empty() && !tab.has_webview))
+        })
         .unwrap_or(false)
 }
 
@@ -810,6 +814,31 @@ fn create_tab_webview(
         )
         .map_err(|e| e.to_string())?;
 
+    #[cfg(target_os = "linux")]
+    {
+        let create_app = app.clone();
+        let _ = content_webview.with_webview(move |platform| {
+            use webkit2gtk::{URIRequestExt, WebViewExt};
+            let view = platform.inner();
+            let app_for_create = create_app.clone();
+            view.connect_create(move |_wv, action| {
+                let uri = action
+                    .request()
+                    .and_then(|req| req.uri())
+                    .map(|g| g.to_string());
+                if let Some(target_uri) = uri {
+                    if target_uri.starts_with("http://") || target_uri.starts_with("https://") {
+                        let next_app = app_for_create.clone();
+                        glib::idle_add_local_once(move || {
+                            let _ = tab_create(next_app, Some(target_uri));
+                        });
+                    }
+                }
+                None
+            });
+        });
+    }
+
     if let Ok(mut store) = app.state::<TabsState>().0.lock() {
         if let Some(tab) = store.get_mut(tab_id) {
             tab.has_webview = true;
@@ -1409,6 +1438,7 @@ enum ShortcutAction {
     FocusAddress,
     Find,
     Reload,
+    ReopenClosed,
     GoBack,
     GoForward,
     ZoomIn,
@@ -1428,6 +1458,9 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
     let alt = mods.contains(ModifierType::MOD1_MASK);
     let lower = key.to_lower();
 
+    if ctrl && !alt && shift && (lower == keys::t || lower == keys::Cyrillic_ie) {
+        return Some(ShortcutAction::ReopenClosed);
+    }
     if ctrl && !alt && (key == keys::Tab || key == keys::ISO_Left_Tab) {
         let forward = !shift && key != keys::ISO_Left_Tab;
         return Some(ShortcutAction::CycleTab(forward));
@@ -1516,6 +1549,9 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
             ShortcutAction::Reload => {
                 let _ = reload(app_handle);
             }
+            ShortcutAction::ReopenClosed => {
+                let _ = tab_reopen_closed(app_handle);
+            }
             ShortcutAction::GoBack => {
                 let _ = go_back(app_handle);
             }
@@ -1562,7 +1598,67 @@ fn tab_switch(app: AppHandle, id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn tab_toggle_pin(app: AppHandle, id: u64) -> Result<(), String> {
+    app.state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.toggle_pin(id))
+        .map_err(|e| e.to_string())?;
+    emit_tabs_snapshot(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn tab_duplicate(app: AppHandle, id: u64) -> Result<(), String> {
+    let dup_url = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|store| store.get(id).map(|t| t.url.clone()))
+        .map_err(|e| e.to_string())?;
+    let Some(url) = dup_url else {
+        return Ok(());
+    };
+    let target = if url.is_empty() { None } else { Some(url) };
+    let _ = tab_create(app, target)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
+    let reopened = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.reopen_closed())
+        .map_err(|e| e.to_string())?;
+    let Some(tab) = reopened else {
+        return Ok(());
+    };
+    let url = tab.url.clone();
+    if !url.is_empty() {
+        navigate(app, url)?;
+    } else {
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            sync_layout(&app, &window);
+        }
+        emit_tabs_snapshot(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
+    let is_pinned = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|store| store.get(id).map(|t| t.pinned))
+        .unwrap_or(false);
+    if is_pinned {
+        return Ok(());
+    }
     let closed = app
         .state::<TabsState>()
         .0
@@ -1822,6 +1918,9 @@ pub fn run() {
             find_previous,
             find_finish,
             stop_loading,
+            tab_toggle_pin,
+            tab_duplicate,
+            tab_reopen_closed,
             tab_close,
             navigate,
             go_back,
@@ -1931,6 +2030,10 @@ mod tests {
         assert_eq!(match_shortcut(keys::minus, ctrl_num), Some(ShortcutAction::ZoomOut));
         assert_eq!(match_shortcut(keys::_0, ctrl_num), Some(ShortcutAction::ZoomReset));
         assert_eq!(match_shortcut(keys::Escape, ModifierType::empty()), Some(ShortcutAction::Escape));
+        assert_eq!(
+            match_shortcut(keys::T, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::ReopenClosed)
+        );
         assert_eq!(match_shortcut(keys::t, ModifierType::empty()), None);
     }
 }

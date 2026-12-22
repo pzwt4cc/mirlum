@@ -123,6 +123,7 @@ body {
     left: 220px;
 }
 
+.chrome[data-tab-position="left"] .newtab-page,
 .chrome[data-tab-position="left"] .library-panel,
 .chrome[data-tab-position="left"] .settings-panel {
     grid-column: 2;
@@ -165,6 +166,27 @@ body {
     background: var(--surface-alt);
     border-color: var(--border);
     color: var(--text);
+}
+
+.tab.pinned {
+    width: 96px;
+    min-width: 72px;
+    max-width: 112px;
+    flex: 0 0 auto;
+    padding: 0 8px;
+}
+
+.chrome[data-tab-position="left"] .tab.pinned {
+    width: 100%;
+    max-width: none;
+}
+
+.tab-pin-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
 }
 
 .tab-title {
@@ -372,6 +394,8 @@ body {
     max-height: calc(100% - 82px);
 }
 
+.tab-context-menu[hidden],
+.newtab-page[hidden],
 .find-bar[hidden],
 .suggestions[hidden],
 .library-panel[hidden],
@@ -688,4 +712,120 @@ body {
 .text-btn:disabled {
     opacity: 0.5;
     cursor: default;
+}
+
+.tab-context-menu {
+    position: fixed;
+    top: 34px;
+    left: 8px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    min-width: 150px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+}
+
+.ctx-item {
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.ctx-item:hover:not(:disabled) {
+    background: var(--surface-alt);
+}
+
+.ctx-item:disabled {
+    color: var(--muted);
+    opacity: 0.5;
+    cursor: default;
+}
+
+.newtab-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 24px;
+    background: var(--bg);
+    overflow-y: auto;
+}
+
+.newtab-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    width: 100%;
+    max-width: 640px;
+}
+
+.newtab-brand {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text);
+}
+
+.newtab-search-form {
+    width: 100%;
+}
+
+.newtab-search-input {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+}
+
+.newtab-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+    width: 100%;
+}
+
+.newtab-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-input);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.newtab-tile:hover {
+    background: var(--surface-alt);
+    border-color: var(--accent);
+}
+
+.newtab-tile-title {
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.newtab-tile-url {
+    font-size: 11px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }

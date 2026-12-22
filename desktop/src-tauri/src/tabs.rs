@@ -9,6 +9,7 @@ pub struct TabInfo {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub has_webview: bool,
+    pub pinned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -23,10 +24,13 @@ pub struct CloseResult {
     pub active_tab_id: u64,
 }
 
+const MAX_CLOSED_STACK: usize = 20;
+
 pub struct TabStore {
     next_id: u64,
     tabs: Vec<TabInfo>,
     active_tab_id: u64,
+    closed_stack: Vec<String>,
 }
 
 impl Default for TabStore {
@@ -42,6 +46,7 @@ impl TabStore {
             next_id: 2,
             tabs: vec![first],
             active_tab_id: 1,
+            closed_stack: Vec::new(),
         }
     }
 
@@ -58,6 +63,7 @@ impl TabStore {
             can_go_back: false,
             can_go_forward: false,
             has_webview: false,
+            pinned: false,
         }
     }
 
@@ -125,9 +131,40 @@ impl TabStore {
         Some(next_id)
     }
 
+    pub fn toggle_pin(&mut self, id: u64) -> Option<bool> {
+        let idx = self.tabs.iter().position(|tab| tab.id == id)?;
+        let next = !self.tabs[idx].pinned;
+        self.tabs[idx].pinned = next;
+        let tab = self.tabs.remove(idx);
+        if next {
+            let insert_at = self.tabs.iter().take_while(|t| t.pinned).count();
+            self.tabs.insert(insert_at, tab);
+        } else {
+            let insert_at = self.tabs.iter().take_while(|t| t.pinned).count();
+            self.tabs.insert(insert_at, tab);
+        }
+        Some(next)
+    }
+
+    pub fn duplicate(&mut self, id: u64) -> Option<TabInfo> {
+        let url = self.get(id)?.url.clone();
+        Some(self.create(url))
+    }
+
+    pub fn reopen_closed(&mut self) -> Option<TabInfo> {
+        let url = self.closed_stack.pop()?;
+        Some(self.create(url))
+    }
+
     pub fn close(&mut self, id: u64) -> Option<CloseResult> {
         let idx = self.tabs.iter().position(|tab| tab.id == id)?;
         let removed = self.tabs.remove(idx);
+        if !removed.url.trim().is_empty() {
+            self.closed_stack.push(removed.url.clone());
+            if self.closed_stack.len() > MAX_CLOSED_STACK {
+                self.closed_stack.remove(0);
+            }
+        }
         if self.tabs.is_empty() {
             let replacement = self.create(String::new());
             return Some(CloseResult {
@@ -211,5 +248,26 @@ mod tests {
         assert_eq!(store.select_by_index(1), Some(2));
         assert_eq!(store.select_by_index(7), None);
         assert_eq!(store.select_by_index(8), Some(3));
+    }
+
+    #[test]
+    fn pins_duplicates_and_reopens_closed_tabs() {
+        let mut store = TabStore::new();
+        if let Some(t) = store.get_mut(1) {
+            t.url = "https://one.example/".to_string();
+        }
+        store.create("https://two.example/".to_string());
+        assert_eq!(store.toggle_pin(2), Some(true));
+        assert_eq!(store.snapshot().tabs[0].id, 2);
+        assert!(store.snapshot().tabs[0].pinned);
+
+        let dup = store.duplicate(2).unwrap();
+        assert_eq!(dup.url, "https://two.example/");
+
+        store.close(dup.id);
+        let reopened = store.reopen_closed().unwrap();
+        assert_eq!(reopened.url, "https://two.example/");
+        assert_eq!(store.toggle_pin(2), Some(false));
+        assert!(!store.get(2).unwrap().pinned);
     }
 }

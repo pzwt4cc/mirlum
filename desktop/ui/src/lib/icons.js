@@ -145,4 +145,11 @@ export const ICONS = {
     { tag: "rect", x: "3", y: "4", width: "18", height: "16", rx: "2" },
     { tag: "path", d: "M3 15h18" },
   ],
+  incognito: [
+    { tag: "path", d: "M3 11h18" },
+    { tag: "path", d: "M6 11l1.5-5h9L18 11" },
+    { tag: "circle", cx: "8", cy: "16.5", r: "2.5" },
+    { tag: "circle", cx: "16", cy: "16.5", r: "2.5" },
+    { tag: "path", d: "M10.5 16.5h3" },
+  ],
 };

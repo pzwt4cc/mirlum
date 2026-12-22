@@ -113,6 +113,7 @@
     }
   });
   let windowControlsMode = $state("full");
+  let incognito = $state(false);
   let wheelAccum = 0;
   let wheelLastAt = 0;
 
@@ -144,6 +145,7 @@
   let tabBarLayout = $derived(chromeLayouts.tab_bar_layout);
   let tabBarRightLayout = $derived(chromeLayouts.tab_bar_right_layout);
   let toolbarLayout = $derived(chromeLayouts.toolbar_layout);
+  let sidebarCollapsed = $derived(settings.tab_position === "left" && Boolean(settings.sidebar_collapsed));
   let toolbarCollapsed = $derived(settings.tab_position === "top" && !customizingToolbar && toolbarLayout.length === 0);
   let urlbarRef = $derived(settings.tab_position === "top" && tabBarLayout.includes("urlbar") ? tabBarRef : toolbarRef);
 
@@ -169,6 +171,11 @@
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = lang;
     document.documentElement.dataset.smoothScroll = settings.smooth_scrolling !== false ? "on" : "off";
+    if (incognito) {
+      document.documentElement.dataset.incognito = "true";
+    } else {
+      delete document.documentElement.dataset.incognito;
+    }
   });
 
   $effect(() => {
@@ -272,6 +279,7 @@
   function applySettings(next) {
     if (!next) return;
     const prevPos = settings.tab_position;
+    const prevSidebarCollapsed = Boolean(settings.sidebar_collapsed);
     const prevFindPos = settings.find_bar_position;
     const prevBookmarksMode = settings.bookmarks_bar_mode;
     settingsStore.set({ ...settings, ...next });
@@ -280,6 +288,15 @@
       toolbarRef?.closeHistoryPopup();
       toolbarRef?.closeDownloadsPopup();
       syncOverlayHeight();
+    } else if (
+      typeof next.sidebar_collapsed === "boolean" &&
+      next.sidebar_collapsed !== prevSidebarCollapsed
+    ) {
+      tabBarRef?.hideMenus();
+      toolbarRef?.closeHistoryPopup();
+      toolbarRef?.closeDownloadsPopup();
+      urlbarRef?.closeZoomPopup();
+      hideAllSuggestions();
     } else if (next.find_bar_position && next.find_bar_position !== prevFindPos) {
       if (findOpen) findOverlayPos = next.find_bar_position === "bottom" ? "bottom" : "top";
       syncOverlayHeight();
@@ -304,6 +321,15 @@
     updateSetting({
       bookmarks_bar_mode: bookmarksBarMode === "always" ? "hidden" : "always",
     });
+  }
+
+  function toggleSidebar() {
+    if (settings.tab_position !== "left") return;
+    updateSetting({ sidebar_collapsed: !settings.sidebar_collapsed });
+  }
+
+  function openIncognitoWindow() {
+    invoke("open_incognito_window").catch(() => {});
   }
 
   function updateLayouts(tab_bar_layout, tab_bar_right_layout, toolbar_layout) {
@@ -524,6 +550,17 @@
     } else if (ctrl && event.shiftKey && (event.code === "KeyB" || (!event.code && (key === "b" || key === "и")))) {
       event.preventDefault();
       toggleBookmarksBar();
+    } else if (
+      ctrl &&
+      !event.shiftKey &&
+      settings.tab_position === "left" &&
+      (event.code === "KeyS" || (!event.code && (key === "s" || key === "ы")))
+    ) {
+      event.preventDefault();
+      toggleSidebar();
+    } else if (ctrl && event.shiftKey && (event.code === "KeyN" || (!event.code && (key === "n" || key === "т")))) {
+      event.preventDefault();
+      openIncognitoWindow();
     } else if (
       (ctrl && event.shiftKey && (key === "i" || key === "ш")) ||
       (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F12")
@@ -800,6 +837,7 @@
     });
     sub("open-settings", () => openInternalTab(INTERNAL_SETTINGS));
     sub("toggle-bookmarks-bar", () => toggleBookmarksBar());
+    sub("toggle-sidebar", () => toggleSidebar());
     sub("escape-pressed", () => handleEscape());
 
     document.addEventListener("keydown", onGlobalKeydown);
@@ -808,6 +846,11 @@
     document.addEventListener("contextmenu", onGlobalContextmenu);
     window.addEventListener("wheel", onGlobalWheel, { passive: false });
 
+    invoke("get_incognito_mode")
+      .then((value) => {
+        incognito = Boolean(value);
+      })
+      .catch(() => {});
     invoke("get_window_controls_mode")
       .then((value) => {
         if (value === "close-only" || value === "full") windowControlsMode = value;
@@ -841,6 +884,8 @@
   id="chrome"
   class="chrome"
   data-tab-position={settings.tab_position}
+  data-sidebar-collapsed={sidebarCollapsed ? "true" : undefined}
+  data-incognito={incognito ? "true" : undefined}
   data-suggestions-mode={settings.address_suggestions_mode}
   data-toolbar-empty={toolbarCollapsed ? "true" : undefined}
   data-bookmarks-bar={showBookmarksBar ? "true" : undefined}
@@ -851,6 +896,8 @@
     {folders}
     {activeTabId}
     tabPosition={settings.tab_position}
+    {sidebarCollapsed}
+    {incognito}
     {windowControlsMode}
     {lang}
     {nav}
@@ -875,6 +922,8 @@
     onCreateNewTab={createNewTab}
     onNewFolder={() => tabBarRef?.createNewFolder()}
     onToggleTabPosition={() => updateSetting({ tab_position: settings.tab_position === "left" ? "top" : "left" })}
+    onToggleSidebar={toggleSidebar}
+    onOpenIncognito={openIncognitoWindow}
     onToggleAdblock={() => updateSetting({ adblock_enabled: !settings.adblock_enabled })}
     onToggleBookmark={() => {
       if (!isHttpUrl(nav.url)) return;
@@ -911,6 +960,7 @@
     {settings}
     {activeInternalPage}
     {activeTabId}
+    {incognito}
     {windowControlsMode}
     {lang}
     {tabBarLayout}
@@ -945,6 +995,7 @@
     onUpdateLayouts={updateLayouts}
     onUpdateSetting={updateSetting}
     onResetLayouts={resetLayouts}
+    onOpenIncognito={openIncognitoWindow}
     onHistoryPopupChange={handleHistoryPopupChange}
     onHistoryPopupOutroEnd={() => historyOverlayHold.now()}
     onDownloadsPopupChange={handleDownloadsPopupChange}
@@ -1043,6 +1094,7 @@
 
   <NewTab
     visible={isNewTab}
+    {incognito}
     zoom={pageZoom}
     {tabs}
     {library}
@@ -1239,6 +1291,7 @@
     onDataStatus={(msg) => dataStatusStore.set(msg)}
     onFilterStatus={(st) => filterStatusStore.set(st)}
     onCustomizeToolbar={() => setCustomizingToolbar(true)}
+    onOpenIncognito={openIncognitoWindow}
   />
 
 

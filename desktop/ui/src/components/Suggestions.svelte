@@ -30,6 +30,7 @@
     compact = false,
     isOverlay = false,
     isLeft = false,
+    sidebarCollapsed = false,
     theme = "dark",
     anchorEl = null,
     onStateChange = () => {},
@@ -72,7 +73,7 @@
     const rect = anchorEl?.getBoundingClientRect() || null;
     const y = rect ? Math.round(rect.bottom + ANCHOR_GAP) : resolveToolbarBottom() + POPUP_GAP;
     if (compact) {
-      const leftBound = isLeft ? 228 + 12 : 12;
+      const leftBound = isLeft ? (sidebarCollapsed ? 52 : 228) + 12 : 12;
       const rightBound = window.innerWidth - 12;
       const width = Math.min(640, Math.max(160, rightBound - leftBound));
       const x = Math.round(leftBound + (rightBound - leftBound - width) / 2);

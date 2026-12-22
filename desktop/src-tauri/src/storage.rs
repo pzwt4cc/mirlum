@@ -73,6 +73,7 @@ pub struct LibraryStore {
     shortcuts: Vec<ShortcutEntry>,
     history_dirty: bool,
     history_last_saved: Option<Instant>,
+    history_disabled: bool,
 }
 
 impl Default for LibraryStore {
@@ -220,6 +221,7 @@ impl LibraryStore {
             shortcuts: Vec::new(),
             history_dirty: false,
             history_last_saved: None,
+            history_disabled: false,
         }
     }
 
@@ -234,10 +236,28 @@ impl LibraryStore {
             shortcuts,
             history_dirty: false,
             history_last_saved: None,
+            history_disabled: false,
+        }
+    }
+
+    pub fn load_incognito(dir: PathBuf) -> Self {
+        let bookmarks = persist::read_json_or_default(&dir.join(BOOKMARKS_FILE));
+        Self {
+            dir: Some(dir),
+            history: Vec::new(),
+            bookmarks,
+            shortcuts: Vec::new(),
+            history_dirty: false,
+            history_last_saved: None,
+            history_disabled: true,
         }
     }
 
     fn save_history(&mut self) {
+        if self.history_disabled {
+            self.history_dirty = false;
+            return;
+        }
         if let Some(dir) = &self.dir {
             if let Err(err) = persist::write_json_atomic(&dir.join(HISTORY_FILE), &self.history) {
                 eprintln!("library history write error: {err}");
@@ -328,6 +348,9 @@ impl LibraryStore {
     }
 
     pub fn record_visit(&mut self, url: &str, title: &str) -> bool {
+        if self.history_disabled {
+            return false;
+        }
         let trimmed = url.trim();
         if !is_http_url(trimmed) {
             return false;
@@ -373,6 +396,9 @@ impl LibraryStore {
     }
 
     pub fn delete_history(&mut self, url: &str) -> bool {
+        if self.history_disabled {
+            return false;
+        }
         let trimmed = url.trim();
         if let Some(idx) = self.history.iter().position(|item| item.url == trimmed) {
             self.history.remove(idx);
@@ -388,6 +414,9 @@ impl LibraryStore {
     }
 
     pub fn update_title(&mut self, url: &str, title: &str) -> bool {
+        if self.history_disabled {
+            return false;
+        }
         let trimmed_url = url.trim();
         let trimmed_title = title.trim();
         if !is_http_url(trimmed_url) || trimmed_title.is_empty() {
@@ -407,11 +436,17 @@ impl LibraryStore {
     }
 
     pub fn clear_history(&mut self) {
+        if self.history_disabled {
+            return;
+        }
         self.history.clear();
         self.save_history();
     }
 
     pub fn clear_history_since(&mut self, since_secs: u64) -> usize {
+        if self.history_disabled {
+            return 0;
+        }
         let before = self.history.len();
         self.history.retain(|item| item.visited_at < since_secs);
         let removed = before.saturating_sub(self.history.len());
@@ -697,6 +732,36 @@ mod tests {
         let reloaded = LibraryStore::load(dir.clone());
         assert_eq!(reloaded.list_bookmarks().len(), 1);
         assert_eq!(reloaded.list_bookmarks()[0].title, "Renamed Title");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn incognito_store_never_records_or_overwrites_history() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("mirlum-incognito-lib-{stamp}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut normal = LibraryStore::load(dir.clone());
+        assert!(normal.record_visit("https://existing.example/", "Existing"));
+        assert!(normal.toggle_bookmark("https://bookmarked.example/", "Saved"));
+        normal.flush_history();
+
+        let mut incog = LibraryStore::load_incognito(dir.clone());
+        assert!(incog.list_history("", 20).is_empty());
+        assert_eq!(incog.list_bookmarks().len(), 1);
+        assert!(!incog.record_visit("https://secret.example/", "Secret"));
+        assert!(!incog.update_title("https://secret.example/", "Updated"));
+        incog.clear_history();
+        assert_eq!(incog.clear_history_since(0), 0);
+        incog.flush_history();
+
+        let reloaded = LibraryStore::load(dir.clone());
+        assert_eq!(reloaded.list_history("", 20).len(), 1);
+        assert_eq!(reloaded.list_history("", 20)[0].url, "https://existing.example/");
 
         let _ = fs::remove_dir_all(&dir);
     }

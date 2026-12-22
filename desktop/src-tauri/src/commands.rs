@@ -58,6 +58,21 @@ fn detect_window_controls_mode(is_windows: bool, envs: &[(&str, &str)]) -> &'sta
 }
 
 #[tauri::command]
+pub(crate) fn get_incognito_mode(app: AppHandle) -> bool {
+    crate::is_incognito(&app)
+}
+
+#[tauri::command]
+pub(crate) fn open_incognito_window() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::process::Command::new(exe)
+        .arg("--incognito")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub(crate) fn get_window_controls_mode() -> &'static str {
     let is_windows = cfg!(target_os = "windows");
     let owned: Vec<(&str, String)> = WM_SOCKET_VARS
@@ -84,6 +99,7 @@ pub(crate) fn update_settings(
     patch: settings::SettingsPatch,
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
+    let sidebar_collapsed_changed = patch.sidebar_collapsed.is_some();
     let find_pos_changed = patch.find_bar_position.is_some();
     let bookmarks_bar_changed = patch.bookmarks_bar_mode.is_some();
     let layout_changed = patch.toolbar_layout.is_some() || patch.tab_bar_layout.is_some() || patch.tab_bar_right_layout.is_some();
@@ -106,7 +122,7 @@ pub(crate) fn update_settings(
     if smooth_changed {
         apply_smooth_scrolling(&app, next.smooth_scrolling);
     }
-    if pos_changed || layout_changed || find_pos_changed || bookmarks_bar_changed {
+    if pos_changed || sidebar_collapsed_changed || layout_changed || find_pos_changed || bookmarks_bar_changed {
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }

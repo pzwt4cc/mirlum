@@ -33,6 +33,7 @@ export const settingsStore = writable({
   smooth_scrolling: true,
   find_bar_position: "top",
   bookmarks_bar_mode: "always",
+  sidebar_collapsed: false,
 });
 export const libraryStore = writable({
   history: [],

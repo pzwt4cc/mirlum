@@ -16,6 +16,7 @@ pub const TOOLBAR_HEIGHT: f64 = 44.0;
 pub const BOOKMARKS_BAR_HEIGHT: f64 = 32.0;
 pub const CHROME_TOP_HEIGHT: f64 = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT;
 pub const SIDEBAR_WIDTH: f64 = 228.0;
+pub const SIDEBAR_COLLAPSED_WIDTH: f64 = 52.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
@@ -43,6 +44,7 @@ pub fn compute_layout(
     full_ui: bool,
     collapsed_toolbar: bool,
     bookmarks_bar: bool,
+    sidebar_collapsed: bool,
 ) -> Layout {
     let width = snap_nonneg(width, 1.0);
     let bookmarks_extra = if bookmarks_bar { BOOKMARKS_BAR_HEIGHT } else { 0.0 };
@@ -85,7 +87,12 @@ pub fn compute_layout(
         settings::TabPosition::Left => {
             let base = TOOLBAR_HEIGHT + bookmarks_extra;
             let height = snap_nonneg(height, base);
-            let sidebar = SIDEBAR_WIDTH.min(width);
+            let sidebar_target = if sidebar_collapsed {
+                SIDEBAR_COLLAPSED_WIDTH
+            } else {
+                SIDEBAR_WIDTH
+            };
+            let sidebar = sidebar_target.min(width);
             let content_y = (base + overlay).min(height);
             Layout {
                 ui_width: width,
@@ -325,11 +332,11 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                 let tabs_guard = tabs_state.0.try_lock().ok()?;
                 let active_id = tabs_guard.active_id();
                 let active_url = tabs_guard.active().map(|tab| tab.url.as_str());
-                let (position, full_ui, collapsed_toolbar, bookmarks_bar) =
+                let (position, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed) =
                     layout_inputs(settings_guard.settings(), customizing, active_url);
-                Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar))
+                Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed))
             })();
-            if let Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar)) = maybe_state {
+            if let Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed)) = maybe_state {
                 let origin = Some((alloc.x(), alloc.y()));
                 let layout = compute_layout(
                     width,
@@ -340,6 +347,7 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                     full_ui,
                     collapsed_toolbar,
                     bookmarks_bar,
+                    sidebar_collapsed,
                 );
                 let _ = sync_gtk_fixed_bounds(
                     UI_LABEL,
@@ -418,7 +426,7 @@ fn layout_inputs(
     current: &settings::AppSettings,
     customizing: bool,
     active_url: Option<&str>,
-) -> (settings::TabPosition, bool, bool, bool) {
+) -> (settings::TabPosition, bool, bool, bool, bool) {
     let position = current.tab_position;
     let active_blank = active_url.map(is_blank_url).unwrap_or(false);
     let full_ui = active_url
@@ -431,10 +439,13 @@ fn layout_inputs(
         settings::BookmarksBarMode::NewTab => active_blank,
         settings::BookmarksBarMode::Hidden => false,
     };
-    (position, full_ui, collapsed_toolbar, bookmarks_bar)
+    let sidebar_collapsed = position == settings::TabPosition::Left && current.sidebar_collapsed;
+    (position, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed)
 }
 
-fn snapshot_layout_state(app: &AppHandle) -> (settings::TabPosition, bool, bool, bool, Option<u64>) {
+fn snapshot_layout_state(
+    app: &AppHandle,
+) -> (settings::TabPosition, bool, bool, bool, bool, Option<u64>) {
     let customizing = app
         .state::<ToolbarCustomizing>()
         .0
@@ -446,7 +457,7 @@ fn snapshot_layout_state(app: &AppHandle) -> (settings::TabPosition, bool, bool,
         .ok()
         .map(|store| (Some(store.active_id()), store.active().map(|t| t.url.clone())))
         .unwrap_or((None, None));
-    let (position, full_ui, collapsed_toolbar, bookmarks_bar) = app
+    let (position, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed) = app
         .state::<SettingsState>()
         .0
         .lock()
@@ -456,13 +467,14 @@ fn snapshot_layout_state(app: &AppHandle) -> (settings::TabPosition, bool, bool,
             let defaults = settings::AppSettings::default();
             layout_inputs(&defaults, customizing, active_url.as_deref())
         });
-    (position, full_ui, collapsed_toolbar, bookmarks_bar, active_id)
+    (position, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed, active_id)
 }
 
 pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
     let (width, height) = current_container_size(window);
     let (top_overlay, bottom_overlay) = overlay_heights(app);
-    let (position, full_ui, collapsed_toolbar, bookmarks_bar, _) = snapshot_layout_state(app);
+    let (position, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed, _) =
+        snapshot_layout_state(app);
     compute_layout(
         width,
         height,
@@ -472,12 +484,14 @@ pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
         full_ui,
         collapsed_toolbar,
         bookmarks_bar,
+        sidebar_collapsed,
     )
 }
 
 pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
     let (top_overlay, bottom_overlay) = overlay_heights(app);
-    let (position, full_ui, collapsed_toolbar, bookmarks_bar, active_id) = snapshot_layout_state(app);
+    let (position, full_ui, collapsed_toolbar, bookmarks_bar, sidebar_collapsed, active_id) =
+        snapshot_layout_state(app);
     let layout = compute_layout(
         width,
         height,
@@ -487,6 +501,7 @@ pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height
         full_ui,
         collapsed_toolbar,
         bookmarks_bar,
+        sidebar_collapsed,
     );
     if let Some(ui) = window.get_webview(UI_LABEL) {
         apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
@@ -518,14 +533,14 @@ pub fn sync_layout(app: &AppHandle, window: &Window) {
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_layout, BOOKMARKS_BAR_HEIGHT, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH, TAB_BAR_HEIGHT,
-        TOOLBAR_HEIGHT,
+        compute_layout, BOOKMARKS_BAR_HEIGHT, CHROME_TOP_HEIGHT, SIDEBAR_COLLAPSED_WIDTH,
+        SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TOOLBAR_HEIGHT,
     };
     use crate::settings::TabPosition;
 
     #[test]
     fn computes_top_and_left_tab_layouts() {
-        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, false, false);
+        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, false, false, false);
         assert_eq!(top.ui_width, 1200.0);
         assert_eq!(top.ui_height, CHROME_TOP_HEIGHT);
         assert_eq!(top.content_x, 0.0);
@@ -535,12 +550,12 @@ mod tests {
         assert_eq!(top.content_x + top.content_width, top.ui_width);
         assert_eq!(top.content_y + top.content_height, 800.0);
 
-        let top_bm = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, false, true);
+        let top_bm = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, false, true, false);
         assert_eq!(top_bm.ui_height, CHROME_TOP_HEIGHT + BOOKMARKS_BAR_HEIGHT);
         assert_eq!(top_bm.content_y, CHROME_TOP_HEIGHT + BOOKMARKS_BAR_HEIGHT);
         assert_eq!(top_bm.content_height, 800.0 - CHROME_TOP_HEIGHT - BOOKMARKS_BAR_HEIGHT);
 
-        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, 0.0, false, false, false);
+        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, 0.0, false, false, false, false);
         assert_eq!(left.ui_width, 1200.0);
         assert_eq!(left.ui_height, 800.0);
         assert_eq!(left.content_x, SIDEBAR_WIDTH);
@@ -550,34 +565,39 @@ mod tests {
         assert_eq!(left.content_x + left.content_width, left.ui_width);
         assert_eq!(left.content_y + left.content_height, left.ui_height);
 
-        let left_bm = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, 0.0, false, false, true);
+        let left_rail = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, 0.0, false, false, false, true);
+        assert_eq!(left_rail.content_x, SIDEBAR_COLLAPSED_WIDTH);
+        assert_eq!(left_rail.content_width, 1200.0 - SIDEBAR_COLLAPSED_WIDTH);
+        assert_eq!(left_rail.content_y, TOOLBAR_HEIGHT);
+
+        let left_bm = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, 0.0, false, false, true, false);
         assert_eq!(left_bm.content_x, SIDEBAR_WIDTH);
         assert_eq!(left_bm.content_y, TOOLBAR_HEIGHT + BOOKMARKS_BAR_HEIGHT);
         assert_eq!(left_bm.content_height, 800.0 - TOOLBAR_HEIGHT - BOOKMARKS_BAR_HEIGHT);
 
-        let collapsed = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, true, false);
+        let collapsed = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, true, false, false);
         assert_eq!(collapsed.ui_height, TAB_BAR_HEIGHT);
         assert_eq!(collapsed.content_y, TAB_BAR_HEIGHT);
         assert_eq!(collapsed.content_height, 800.0 - TAB_BAR_HEIGHT);
 
-        let collapsed_bm = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, true, true);
+        let collapsed_bm = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, false, true, true, false);
         assert_eq!(collapsed_bm.ui_height, TAB_BAR_HEIGHT + BOOKMARKS_BAR_HEIGHT);
         assert_eq!(collapsed_bm.content_y, TAB_BAR_HEIGHT + BOOKMARKS_BAR_HEIGHT);
 
-        let left_collapsed = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, 0.0, false, true, false);
+        let left_collapsed = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, 0.0, false, true, false, false);
         assert_eq!(left_collapsed.content_y, TOOLBAR_HEIGHT);
 
-        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, true, false, true);
+        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 0.0, true, false, true, false);
         assert_eq!(internal.ui_width, 1200.0);
         assert_eq!(internal.ui_height, 800.0);
         assert_eq!(internal.content_height, 0.0);
 
-        let top_bottom = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 44.0, false, false, false);
+        let top_bottom = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, 44.0, false, false, false, false);
         assert_eq!(top_bottom.ui_height, 800.0);
         assert_eq!(top_bottom.content_y, CHROME_TOP_HEIGHT);
         assert_eq!(top_bottom.content_height, 800.0 - CHROME_TOP_HEIGHT - 44.0);
 
-        let left_bottom = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, 44.0, false, false, false);
+        let left_bottom = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, 44.0, false, false, false, false);
         assert_eq!(left_bottom.ui_height, 800.0);
         assert_eq!(left_bottom.content_y, TOOLBAR_HEIGHT);
         assert_eq!(left_bottom.content_height, 800.0 - TOOLBAR_HEIGHT - 44.0);
@@ -594,7 +614,7 @@ mod tests {
             let rw = w.round();
             let rh = h.round();
 
-            let top = compute_layout(w, h, TabPosition::Top, overlay, 0.0, false, false, false);
+            let top = compute_layout(w, h, TabPosition::Top, overlay, 0.0, false, false, false, false);
             assert_eq!(top.ui_width.fract(), 0.0);
             assert_eq!(top.ui_height.fract(), 0.0);
             assert_eq!(top.content_x.fract(), 0.0);
@@ -604,7 +624,7 @@ mod tests {
             assert_eq!(top.content_x + top.content_width, rw);
             assert_eq!(top.content_y + top.content_height, rh);
 
-            let left = compute_layout(w, h, TabPosition::Left, overlay, 0.0, false, false, false);
+            let left = compute_layout(w, h, TabPosition::Left, overlay, 0.0, false, false, false, false);
             assert_eq!(left.content_x.fract(), 0.0);
             assert_eq!(left.content_y.fract(), 0.0);
             assert_eq!(left.content_width.fract(), 0.0);
@@ -623,7 +643,7 @@ mod tests {
             (100.0, 50.0, 500.0),
         ] {
             for pos in [TabPosition::Top, TabPosition::Left] {
-                let lay = compute_layout(w, h, pos, ov, 0.0, false, false, false);
+                let lay = compute_layout(w, h, pos, ov, 0.0, false, false, false, false);
                 assert!(lay.ui_width >= 1.0);
                 assert!(lay.content_x >= 0.0);
                 assert!(lay.content_y >= 0.0);

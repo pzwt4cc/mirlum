@@ -68,6 +68,7 @@ export interface Settings {
   smooth_scrolling: boolean;
   find_bar_position: FindBarPosition;
   bookmarks_bar_mode: BookmarksBarMode;
+  sidebar_collapsed: boolean;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -217,6 +218,8 @@ export interface FolderPopupItem {
 }
 
 export interface IpcCommandMap {
+  get_incognito_mode: { args: Record<string, never>; result: boolean };
+  open_incognito_window: { args: Record<string, never>; result: void };
   get_window_controls_mode: {
     args: Record<string, never>;
     result: WindowControlsMode;
@@ -413,6 +416,7 @@ export interface IpcEventMap {
   "focus-find": void;
   "open-settings": void;
   "toggle-bookmarks-bar": void;
+  "toggle-sidebar": void;
   "escape-pressed": void;
   "window-maximized": boolean;
 }

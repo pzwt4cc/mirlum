@@ -42,6 +42,7 @@
     onDataStatus = () => {},
     onFilterStatus = () => {},
     onCustomizeToolbar = () => {},
+    onOpenIncognito = () => {},
   } = $props();
 
   let lang = $derived(settings.language || "en");
@@ -224,6 +225,19 @@
                 onblur={() => (homePageFocused = false)}
                 onchange={() => onUpdateSetting({ home_page: homePageValue.trim() })}
               />
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("privateBrowsing", lang)}</span>
+                <span class="settings-item-desc">{t("privateBrowsingDesc", lang)}</span>
+              </div>
+              <button
+                id="settings-open-incognito-btn"
+                class="text-btn"
+                type="button"
+                onclick={onOpenIncognito}
+              >{t("newIncognitoWindow", lang)}</button>
             </div>
           </div>
         </div>

@@ -22,7 +22,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
-use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, toggle_devtools, zoom_adjust};
+use commands::{go_back, go_forward, open_incognito_window, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, toggle_devtools, zoom_adjust};
 #[cfg(target_os = "linux")]
 use layout::cache_native_webview;
 #[cfg(not(target_os = "linux"))]
@@ -143,6 +143,24 @@ pub(crate) struct ToolbarCustomizing(pub(crate) AtomicBool);
 #[derive(Default)]
 pub(crate) struct FilterSyncBusy(pub(crate) AtomicBool);
 
+#[derive(Default)]
+pub(crate) struct IncognitoMode(pub(crate) bool);
+
+pub(crate) fn is_incognito(app: &AppHandle) -> bool {
+    app.state::<IncognitoMode>().0
+}
+
+fn has_incognito_flag<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter().any(|arg| {
+        let s = arg.as_ref();
+        s == "--incognito" || s == "--private"
+    })
+}
+
 const SESSION_FILE: &str = "session.json";
 const FOLDERS_FILE: &str = "folders.json";
 const SESSION_DEBOUNCE: Duration = Duration::from_millis(600);
@@ -212,6 +230,9 @@ fn flush_session_path(app: &AppHandle, path: &Path) {
 }
 
 fn persist_session(app: &AppHandle, force: bool) {
+    if is_incognito(app) {
+        return;
+    }
     if force {
         let path = {
             let state = app.state::<SessionState>();
@@ -281,6 +302,9 @@ pub(crate) fn persist_zoom(app: &AppHandle, url: &str, factor: f64) {
         .lock()
         .ok()
         .and_then(|mut store| store.set(url, factor));
+    if is_incognito(app) {
+        return;
+    }
     let Some(gen) = gen else {
         return;
     };
@@ -453,7 +477,7 @@ fn hook_context_downloads(app: AppHandle, context: &webkit2gtk::WebContext) {
     if !inserted {
         return;
     }
-    if context.favicon_database_directory().is_none() {
+    if !is_incognito(&app) && context.favicon_database_directory().is_none() {
         if let Ok(cache) = app.path().app_cache_dir() {
             let fav_dir = cache.join("favicons");
             let _ = std::fs::create_dir_all(&fav_dir);
@@ -594,6 +618,9 @@ pub(crate) fn emit_tabs_snapshot(app: &AppHandle) {
 }
 
 fn record_finished_visit(app: &AppHandle, url: &str, title: &str) {
+    if is_incognito(app) {
+        return;
+    }
     let recorded = app
         .state::<LibraryState>()
         .0
@@ -757,14 +784,16 @@ fn update_tab_title(app: &AppHandle, tab_id: u64, title: String) {
             current_url = tab.url.clone();
         }
     }
-    let changed = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| store.update_title(&current_url, &title))
-        .unwrap_or(false);
-    if changed {
-        emit_library_snapshot(app);
+    if !is_incognito(app) {
+        let changed = app
+            .state::<LibraryState>()
+            .0
+            .lock()
+            .map(|mut store| store.update_title(&current_url, &title))
+            .unwrap_or(false);
+        if changed {
+            emit_library_snapshot(app);
+        }
     }
     emit_tabs_snapshot(app);
 }
@@ -1164,7 +1193,7 @@ pub(crate) fn create_tab_webview(
     let title_app = app.clone();
     let nav_label = label.clone();
 
-    let builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(blank))
+    let mut builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(blank))
         .background_color(BG_COLOR)
         .on_navigation(move |next_url| {
             let next = next_url.as_str();
@@ -1198,6 +1227,9 @@ pub(crate) fn create_tab_webview(
         .on_document_title_changed(move |_wv, title| {
             update_tab_title(&title_app, tab_id, title);
         });
+    if is_incognito(app) {
+        builder = builder.incognito(true);
+    }
 
     hide_all_tabs(app, window);
 
@@ -1505,6 +1537,8 @@ enum ShortcutAction {
     ZoomReset,
     ToggleDevTools,
     ToggleBookmarksBar,
+    ToggleSidebar,
+    NewIncognitoWindow,
     Escape,
 }
 
@@ -1527,6 +1561,9 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
     }
     if ctrl && !alt && shift && (lower == keys::b || lower == keys::Cyrillic_i) {
         return Some(ShortcutAction::ToggleBookmarksBar);
+    }
+    if ctrl && !alt && shift && (lower == keys::n || lower == keys::Cyrillic_te) {
+        return Some(ShortcutAction::NewIncognitoWindow);
     }
     if !ctrl && !alt && !shift && key == keys::F12 {
         return Some(ShortcutAction::ToggleDevTools);
@@ -1566,6 +1603,7 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
             keys::f | keys::Cyrillic_a => Some(ShortcutAction::Find),
             keys::comma | keys::Cyrillic_be => Some(ShortcutAction::OpenSettings),
             keys::r | keys::Cyrillic_ka => Some(ShortcutAction::Reload),
+            keys::s | keys::Cyrillic_yeru => Some(ShortcutAction::ToggleSidebar),
             _ => None,
         };
     }
@@ -1645,6 +1683,16 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
             ShortcutAction::ToggleBookmarksBar => {
                 let _ = app_handle.emit_to(UI_LABEL, "toggle-bookmarks-bar", ());
             }
+            ShortcutAction::ToggleSidebar => {
+                if tab_position(&app_handle) == settings::TabPosition::Left {
+                    let _ = app_handle.emit_to(UI_LABEL, "toggle-sidebar", ());
+                } else {
+                    return glib::Propagation::Proceed;
+                }
+            }
+            ShortcutAction::NewIncognitoWindow => {
+                let _ = open_incognito_window();
+            }
             ShortcutAction::Escape => {
                 let _ = app_handle.emit_to(UI_LABEL, "escape-pressed", ());
                 return glib::Propagation::Proceed;
@@ -1660,6 +1708,7 @@ fn attach_shortcuts(_window: &Window, _app: AppHandle) {}
 
 
 pub fn run() {
+    let incognito = has_incognito_flag(std::env::args().skip(1));
     tauri::Builder::default()
         .manage(FilterState::default())
         .manage(TabsState::default())
@@ -1669,81 +1718,92 @@ pub fn run() {
         .manage(UiOverlay::default())
         .manage(ToolbarCustomizing::default())
         .manage(FilterSyncBusy::default())
+        .manage(IncognitoMode(incognito))
         .manage(SessionState::default())
         .manage(DownloadsState::default())
-        .setup(|app| {
+        .setup(move |app| {
             let mut initial_nav: Option<(u64, Url)> = None;
             if let Ok(data_dir) = app.path().app_data_dir() {
                 let loaded_settings = {
-                    let store = settings::SettingsStore::load(data_dir.clone());
+                    let store = if incognito {
+                        settings::SettingsStore::load_readonly(data_dir.clone())
+                    } else {
+                        settings::SettingsStore::load(data_dir.clone())
+                    };
                     let s = store.get();
                     if let Ok(mut guard) = app.state::<SettingsState>().0.lock() {
                         *guard = store;
                     }
                     s
                 };
-                if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
-                    *guard = storage::LibraryStore::load(data_dir.clone());
-                }
-                if let Ok(mut guard) = app.state::<ZoomState>().0.lock() {
-                    *guard = zoom::ZoomStore::load(data_dir.join(zoom::ZOOM_FILE));
-                }
-                let folders_path = data_dir.join(FOLDERS_FILE);
-                if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                    guard.load_folders(folders_path);
-                }
-                let session_path = data_dir.join(SESSION_FILE);
-                if let Some(session) = tabs::TabStore::load_session(&session_path) {
-                    if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                        guard.restore_with_mode(session, loaded_settings.startup_mode, is_restorable_url);
+                if incognito {
+                    if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
+                        *guard = storage::LibraryStore::load_incognito(data_dir.clone());
                     }
-                }
-                if loaded_settings.startup_mode == settings::StartupMode::Clean
-                    && !loaded_settings.home_page.trim().is_empty()
-                {
-                    let active_id = app
-                        .state::<TabsState>()
-                        .0
-                        .lock()
-                        .ok()
-                        .map(|guard| guard.active_id());
-                    let home = &loaded_settings.home_page;
-                    if let Some(aid) = active_id {
-                        if let Some(internal) = normalize_internal_url(home) {
-                            if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                                if let Some(tab) = guard.get_mut(aid) {
-                                    tab.url = internal.to_string();
-                                    tab.title = internal_tab_title(internal).to_string();
+                } else {
+                    if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
+                        *guard = storage::LibraryStore::load(data_dir.clone());
+                    }
+                    if let Ok(mut guard) = app.state::<ZoomState>().0.lock() {
+                        *guard = zoom::ZoomStore::load(data_dir.join(zoom::ZOOM_FILE));
+                    }
+                    let folders_path = data_dir.join(FOLDERS_FILE);
+                    if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                        guard.load_folders(folders_path);
+                    }
+                    let session_path = data_dir.join(SESSION_FILE);
+                    if let Some(session) = tabs::TabStore::load_session(&session_path) {
+                        if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                            guard.restore_with_mode(session, loaded_settings.startup_mode, is_restorable_url);
+                        }
+                    }
+                    if loaded_settings.startup_mode == settings::StartupMode::Clean
+                        && !loaded_settings.home_page.trim().is_empty()
+                    {
+                        let active_id = app
+                            .state::<TabsState>()
+                            .0
+                            .lock()
+                            .ok()
+                            .map(|guard| guard.active_id());
+                        let home = &loaded_settings.home_page;
+                        if let Some(aid) = active_id {
+                            if let Some(internal) = normalize_internal_url(home) {
+                                if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                                    if let Some(tab) = guard.get_mut(aid) {
+                                        tab.url = internal.to_string();
+                                        tab.title = internal_tab_title(internal).to_string();
+                                    }
                                 }
-                            }
-                        } else if let Some(target) = resolve_target_url(home, loaded_settings.search_engine) {
-                            if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                                if let Some(tab) = guard.get_mut(aid) {
-                                    tab.url = target.to_string();
+                            } else if let Some(target) = resolve_target_url(home, loaded_settings.search_engine) {
+                                if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                                    if let Some(tab) = guard.get_mut(aid) {
+                                        tab.url = target.to_string();
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                apply_saved_zooms(app.handle());
-                if let Ok(mut guard) = app.state::<SessionState>().0.lock() {
-                    guard.path = Some(session_path);
+                    apply_saved_zooms(app.handle());
+                    if let Ok(mut guard) = app.state::<SessionState>().0.lock() {
+                        guard.path = Some(session_path);
+                    }
+                    initial_nav = app
+                        .state::<TabsState>()
+                        .0
+                        .lock()
+                        .ok()
+                        .and_then(|guard| {
+                            guard.active().and_then(|tab| {
+                                if tab.url.starts_with("http://") || tab.url.starts_with("https://") {
+                                    Url::parse(&tab.url).ok().map(|u| (tab.id, u))
+                                } else {
+                                    None
+                                }
+                            })
+                        });
                 }
-                initial_nav = app
-                    .state::<TabsState>()
-                    .0
-                    .lock()
-                    .ok()
-                    .and_then(|guard| {
-                        guard.active().and_then(|tab| {
-                            if tab.url.starts_with("http://") || tab.url.starts_with("https://") {
-                                Url::parse(&tab.url).ok().map(|u| (tab.id, u))
-                            } else {
-                                None
-                            }
-                        })
-                    });
             }
             let (initial_theme, initial_smooth_scroll) = app
                 .state::<SettingsState>()
@@ -1755,7 +1815,7 @@ pub fn run() {
                 })
                 .unwrap_or((settings::Theme::Dark, true));
             let window = WindowBuilder::new(app, WINDOW_LABEL)
-                .title("Mirlum")
+                .title(if incognito { "Mirlum (Incognito)" } else { "Mirlum" })
                 .decorations(false)
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(640.0, 420.0)
@@ -1833,12 +1893,14 @@ pub fn run() {
                         }
                     }
                     WindowEvent::CloseRequested { .. } => {
-                        persist_session(&app_handle, true);
-                        if let Ok(mut store) = app_handle.state::<LibraryState>().0.lock() {
-                            store.flush_history();
-                        }
-                        if let Ok(mut store) = app_handle.state::<ZoomState>().0.lock() {
-                            store.flush();
+                        if !is_incognito(&app_handle) {
+                            persist_session(&app_handle, true);
+                            if let Ok(mut store) = app_handle.state::<LibraryState>().0.lock() {
+                                store.flush_history();
+                            }
+                            if let Ok(mut store) = app_handle.state::<ZoomState>().0.lock() {
+                                store.flush();
+                            }
                         }
                     }
                     _ => {}
@@ -1870,6 +1932,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_incognito_mode,
+            commands::open_incognito_window,
             commands::get_window_controls_mode,
             commands::get_settings,
             commands::update_settings,
@@ -2037,6 +2101,16 @@ mod tests {
             match_shortcut(keys::Cyrillic_i, ctrl_num | ModifierType::SHIFT_MASK),
             Some(ShortcutAction::ToggleBookmarksBar)
         );
+        assert_eq!(match_shortcut(keys::s, ctrl_num), Some(ShortcutAction::ToggleSidebar));
+        assert_eq!(match_shortcut(keys::Cyrillic_yeru, ctrl_num), Some(ShortcutAction::ToggleSidebar));
+        assert_eq!(
+            match_shortcut(keys::N, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::NewIncognitoWindow)
+        );
+        assert_eq!(
+            match_shortcut(keys::Cyrillic_te, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::NewIncognitoWindow)
+        );
         assert_eq!(match_shortcut(keys::Escape, ModifierType::empty()), Some(ShortcutAction::Escape));
         assert_eq!(
             match_shortcut(keys::T, ctrl_num | ModifierType::SHIFT_MASK),
@@ -2118,5 +2192,15 @@ mod tests {
         assert!(light.contains("background:#eeeeec"));
         assert!(light.contains("color:#1b1b1b"));
         assert!(!light.contains("href=\"javascript:"));
+    }
+
+    #[test]
+    fn detects_incognito_cli_flags() {
+        use super::has_incognito_flag;
+
+        assert!(!has_incognito_flag(Vec::<&str>::new()));
+        assert!(!has_incognito_flag(["--foo", "https://example.com"]));
+        assert!(has_incognito_flag(["--incognito"]));
+        assert!(has_incognito_flag(["--private"]));
     }
 }

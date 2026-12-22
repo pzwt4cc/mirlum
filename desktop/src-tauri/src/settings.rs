@@ -472,6 +472,14 @@ where
     Ok(value.as_bool().unwrap_or(true))
 }
 
+fn deserialize_bool_false<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
+}
+
 fn default_true() -> bool {
     true
 }
@@ -530,6 +538,8 @@ pub struct AppSettings {
     pub find_bar_position: FindBarPosition,
     #[serde(default, deserialize_with = "deserialize_bookmarks_bar_mode")]
     pub bookmarks_bar_mode: BookmarksBarMode,
+    #[serde(default, deserialize_with = "deserialize_bool_false")]
+    pub sidebar_collapsed: bool,
 }
 
 impl Default for AppSettings {
@@ -555,6 +565,7 @@ impl Default for AppSettings {
             smooth_scrolling: true,
             find_bar_position: FindBarPosition::Top,
             bookmarks_bar_mode: BookmarksBarMode::Always,
+            sidebar_collapsed: false,
         }
     }
 }
@@ -585,6 +596,7 @@ pub struct SettingsPatch {
     pub smooth_scrolling: Option<bool>,
     pub find_bar_position: Option<FindBarPosition>,
     pub bookmarks_bar_mode: Option<BookmarksBarMode>,
+    pub sidebar_collapsed: Option<bool>,
 }
 
 fn deserialize_opt_layout<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -644,6 +656,12 @@ impl SettingsStore {
             path: Some(path),
             settings,
         }
+    }
+
+    pub fn load_readonly(dir: PathBuf) -> Self {
+        let mut store = Self::load(dir);
+        store.path = None;
+        store
     }
 
     fn save(&self) {
@@ -749,6 +767,9 @@ impl SettingsStore {
         if let Some(mode) = patch.bookmarks_bar_mode {
             self.settings.bookmarks_bar_mode = mode;
         }
+        if let Some(collapsed) = patch.sidebar_collapsed {
+            self.settings.sidebar_collapsed = collapsed;
+        }
         self.save();
         self.settings.clone()
     }
@@ -815,6 +836,7 @@ mod tests {
             smooth_scrolling: Some(false),
             find_bar_position: Some(FindBarPosition::Bottom),
             bookmarks_bar_mode: Some(BookmarksBarMode::NewTab),
+            sidebar_collapsed: Some(true),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -839,6 +861,7 @@ mod tests {
         assert!(!got.smooth_scrolling);
         assert_eq!(got.find_bar_position, FindBarPosition::Bottom);
         assert_eq!(got.bookmarks_bar_mode, BookmarksBarMode::NewTab);
+        assert!(got.sidebar_collapsed);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -876,6 +899,7 @@ mod tests {
         assert!(loaded.smooth_scrolling);
         assert_eq!(loaded.find_bar_position, FindBarPosition::Top);
         assert_eq!(loaded.bookmarks_bar_mode, BookmarksBarMode::Always);
+        assert!(!loaded.sidebar_collapsed);
 
         let legacy_newtab = r#"{
             "toolbar_layout": ["back", "urlbar", "new-tab"]
@@ -1206,6 +1230,39 @@ mod tests {
             BookmarksBarMode::Hidden
         );
         assert_eq!(SettingsStore::load(dir.clone()).get().bookmarks_bar_mode, BookmarksBarMode::Hidden);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_sidebar_collapsed_default_and_persistence() {
+        let dir = temp_dir("settings-sidebar-collapsed");
+
+        fs::write(dir.join("settings.json"), "{}").unwrap();
+        assert!(!SettingsStore::load(dir.clone()).get().sidebar_collapsed);
+
+        fs::write(dir.join("settings.json"), r#"{"sidebar_collapsed": "yes"}"#).unwrap();
+        assert!(!SettingsStore::load(dir.clone()).get().sidebar_collapsed);
+
+        fs::write(dir.join("settings.json"), r#"{"sidebar_collapsed": 1}"#).unwrap();
+        assert!(!SettingsStore::load(dir.clone()).get().sidebar_collapsed);
+
+        fs::write(dir.join("settings.json"), r#"{"sidebar_collapsed": true}"#).unwrap();
+        assert!(SettingsStore::load(dir.clone()).get().sidebar_collapsed);
+
+        let mut ro = SettingsStore::load_readonly(dir.clone());
+        assert!(!ro.update(SettingsPatch {
+            sidebar_collapsed: Some(false),
+            ..Default::default()
+        }).sidebar_collapsed);
+        assert!(SettingsStore::load(dir.clone()).get().sidebar_collapsed);
+
+        let mut store = SettingsStore::load(dir.clone());
+        assert!(!store.update(SettingsPatch {
+            sidebar_collapsed: Some(false),
+            ..Default::default()
+        }).sidebar_collapsed);
+        assert!(!SettingsStore::load(dir.clone()).get().sidebar_collapsed);
 
         let _ = fs::remove_dir_all(&dir);
     }

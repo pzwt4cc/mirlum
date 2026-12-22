@@ -54,6 +54,7 @@
     },
     activeInternalPage = "",
     activeTabId = null,
+    incognito = false,
     windowControlsMode = "full",
     lang = "en",
     tabBarLayout = ["tabs", "new-tab"],
@@ -76,6 +77,7 @@
     onUpdateLayouts = () => {},
     onUpdateSetting = () => {},
     onResetLayouts = () => {},
+    onOpenIncognito = () => {},
     onHistoryPopupChange = () => {},
     onHistoryPopupOutroEnd = () => {},
     onDownloadsPopupChange = () => {},
@@ -119,6 +121,7 @@
   let paletteDragOver = $state(false);
 
   let isLeft = $derived(settings.tab_position === "left");
+  let sidebarWidth = $derived(isLeft ? (settings.sidebar_collapsed ? 52 : 228) : 0);
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
   let isEmpty = $derived(toolbarLayout.length === 0);
   let isCollapsed = $derived(!isLeft && !customizing && isEmpty);
@@ -147,6 +150,7 @@
     settings,
     activeInternalPage,
     activeTabId,
+    incognito,
     lang,
     customizing,
     historyPopupOpen,
@@ -385,7 +389,7 @@
   }
 
   function resolvePopupLeft(rect, width) {
-    const minLeft = isLeft ? 236 : 8;
+    const minLeft = isLeft ? sidebarWidth + 8 : 8;
     const maxLeft = Math.max(minLeft, window.innerWidth - (width + 8));
     const rawLeft = rect ? rect.right - width : maxLeft;
     return Math.round(Math.max(minLeft, Math.min(rawLeft, maxLeft)));
@@ -609,6 +613,7 @@
       onRemove: removeItemAt,
       onReset: onResetLayouts,
       onUpdateSetting,
+      onNewIncognito: onOpenIncognito,
     });
     openContextMenu({ x, y }, items, { needsOverlay: true });
   }

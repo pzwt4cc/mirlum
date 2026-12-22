@@ -173,6 +173,39 @@
     padding-right: 54px;
 }
 
+.address-wrap.is-incognito {
+    gap: 6px;
+}
+
+.incognito-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-pill);
+    background: var(--bg-active);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.35;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.incognito-pill svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.address-input.has-incognito {
+    flex: 1 1 0;
+    width: auto;
+    padding-left: 12px;
+}
+
 .address-input:focus {
     background: var(--bg-elevated);
     border-color: var(--border-focus);
@@ -579,6 +612,11 @@
 .chrome[data-tab-position="left"] .customize-bar {
     top: 44px;
     left: 228px;
+    transition: left var(--t-med) var(--ease);
+}
+
+.chrome[data-tab-position="left"][data-sidebar-collapsed="true"] .customize-bar {
+    left: 52px;
 }
 
 .chrome[data-tab-position="left"][data-bookmarks-bar="true"] .customize-bar {

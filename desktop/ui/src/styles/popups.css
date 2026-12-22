@@ -31,6 +31,10 @@
     left: 228px;
 }
 
+.chrome[data-suggestions-mode="compact"][data-tab-position="left"][data-sidebar-collapsed="true"] .address-wrap > .suggestions {
+    left: 52px;
+}
+
 .suggestions-card {
     display: flex;
     flex-direction: column;

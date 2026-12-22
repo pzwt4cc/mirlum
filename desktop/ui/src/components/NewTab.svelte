@@ -22,6 +22,7 @@
 
   let {
     visible = false,
+    incognito = false,
     zoom = 1,
     tabs = [],
     library = { history: [], bookmarks: [], shortcuts: [] },
@@ -240,7 +241,14 @@
 >
   <div class="newtab-main">
   <div class="newtab-inner" style:zoom={isZoomModified(zoom) ? zoom : undefined}>
-    <h1 class="newtab-brand">Mirlum</h1>
+    <div class="newtab-brand-wrap">
+      {#if incognito}
+        <span class="newtab-incognito-icon" aria-hidden="true">
+          <Icon name="incognito" />
+        </span>
+      {/if}
+      <h1 class="newtab-brand">Mirlum</h1>
+    </div>
     <form
       id="newtab-search-form"
       class="newtab-search-form"
@@ -291,6 +299,12 @@
       </div>
     </form>
 
+    {#if incognito}
+      <div class="newtab-incognito-card" role="status">
+        <p class="newtab-incognito-title">{t("incognitoMode", lang)}</p>
+        <p class="newtab-incognito-desc">{t("incognitoDesc", lang)}</p>
+      </div>
+    {:else}
     <div id="newtab-grid" class="newtab-grid">
       {#each tiles as tile (normalizeTileUrl(tile.entry.url))}
         <div
@@ -346,9 +360,10 @@
     {#if showForm && !showCustomize}
       {@render shortcutForm(false)}
     {/if}
+    {/if}
   </div>
 
-  {#if !showCustomize}
+  {#if !incognito && !showCustomize}
     <button
       id="newtab-customize-btn"
       class="newtab-customize-btn"
@@ -367,7 +382,7 @@
 </section>
 {/if}
 
-{#if visible && showCustomize}
+{#if visible && !incognito && showCustomize}
   <aside
     id="newtab-customize-drawer"
     class="newtab-customize-drawer"

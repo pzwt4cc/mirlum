@@ -35,6 +35,8 @@
     folders = [],
     activeTabId = null,
     tabPosition = "top",
+    sidebarCollapsed = false,
+    incognito = false,
     windowControlsMode = "full",
     lang = "en",
     nav = { url: "", loading: false, can_go_back: false, can_go_forward: false, zoom: 1 },
@@ -66,6 +68,8 @@
     onCreateNewTab = () => {},
     onNewFolder = () => {},
     onToggleTabPosition = () => {},
+    onToggleSidebar = () => {},
+    onOpenIncognito = () => {},
     onToggleAdblock = () => {},
     onToggleBookmark = () => {},
     onZoomStep = () => {},
@@ -139,6 +143,7 @@
     settings,
     activeInternalPage,
     activeTabId,
+    incognito,
     lang,
     customizing,
     historyPopupOpen,
@@ -632,6 +637,40 @@
   }
 
   function handleTabBarContextMenu(event) {
+    if (tabPosition === "left") {
+      const el = event.target instanceof Element ? event.target : null;
+      if (el?.closest("input, textarea, [contenteditable='true'], .tab, .folder-header")) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      openContextMenu(
+        event,
+        [
+          {
+            id: "sidebar-ctx-new-tab",
+            label: t("newTab", lang),
+            icon: "plus",
+            action: () => createNewTab(),
+          },
+          {
+            id: "sidebar-ctx-incognito",
+            label: t("newIncognitoWindow", lang),
+            icon: "incognito",
+            action: () => onOpenIncognito(),
+          },
+          { type: "separator" },
+          {
+            id: "sidebar-ctx-toggle",
+            label: sidebarCollapsed ? t("expandSidebar", lang) : t("collapseSidebar", lang),
+            icon: "sidebar",
+            action: () => onToggleSidebar(),
+          },
+        ],
+        { needsOverlay: false }
+      );
+      return;
+    }
     if (tabPosition !== "top") return;
     const el = event.target instanceof Element ? event.target : null;
     if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .tab, .folder-chip, .zoom-popup, .suggestions, .history-popup, .downloads-popup")) {
@@ -678,6 +717,7 @@
       onRemove: (idx) => removeZoneItemAt(zone, idx),
       onReset: onResetLayouts,
       onUpdateSetting,
+      onNewIncognito: onOpenIncognito,
     });
     openContextMenu({ x, y }, items, { needsOverlay: true });
   }
@@ -874,7 +914,18 @@
     <div class="sidebar-header" data-tauri-drag-region in:fly={{ x: -10, duration: motionDuration(200), easing: easeOutExpo }}>
       <span class="sidebar-brand" data-tauri-drag-region>Mirlum</span>
       <div class="sidebar-actions">
-        <button id="sidebar-new-folder-btn" class="icon-btn" type="button" aria-label={t("newFolder", lang)} title={t("newFolder", lang)} onclick={createNewFolder}>
+        <button
+          id="sidebar-toggle-btn"
+          class="icon-btn sidebar-toggle-btn"
+          type="button"
+          aria-label={sidebarCollapsed ? t("expandSidebar", lang) : t("collapseSidebar", lang)}
+          aria-expanded={!sidebarCollapsed}
+          title={`${sidebarCollapsed ? t("expandSidebar", lang) : t("collapseSidebar", lang)} (Ctrl+S)`}
+          onclick={onToggleSidebar}
+        >
+          <Icon name="chevronLeft" />
+        </button>
+        <button id="sidebar-new-folder-btn" class="icon-btn sidebar-extra-action" type="button" aria-label={t("newFolder", lang)} title={t("newFolder", lang)} onclick={createNewFolder}>
           <Icon name="folderPlus" />
         </button>
         <button id="sidebar-new-tab-btn" class="icon-btn" type="button" aria-label={t("newTab", lang)} title={t("newTab", lang)} onclick={() => createNewTab()}>

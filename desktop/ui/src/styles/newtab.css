@@ -31,6 +31,29 @@
     max-width: 560px;
 }
 
+.newtab-brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.newtab-incognito-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+}
+
+.newtab-incognito-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
 .newtab-brand {
     margin: 0;
     font-size: 26px;
@@ -38,6 +61,30 @@
     letter-spacing: 0.04em;
     color: var(--text-primary);
     user-select: none;
+}
+
+.newtab-incognito-card {
+    width: 100%;
+    padding: 16px 18px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    text-align: center;
+}
+
+.newtab-incognito-title {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text-primary);
+}
+
+.newtab-incognito-desc {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
 }
 
 .newtab-search-form {
@@ -268,6 +315,10 @@
 .chrome[data-tab-position="left"] .newtab-customize-drawer {
     top: 44px;
     max-width: calc(100% - 252px);
+}
+
+.chrome[data-tab-position="left"][data-sidebar-collapsed="true"] .newtab-customize-drawer {
+    max-width: calc(100% - 76px);
 }
 
 .newtab-drawer-header {

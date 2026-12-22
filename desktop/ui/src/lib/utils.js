@@ -356,6 +356,7 @@ export function buildChromeContextMenu({
   onRemove,
   onReset,
   onUpdateSetting,
+  onNewIncognito,
 }) {
   const items = [];
   const removable = key && key !== "tabs" && key !== "urlbar";
@@ -405,6 +406,14 @@ export function buildChromeContextMenu({
 
   if (!isEditing) {
     if (items.length > 0) items.push({ type: "separator" });
+    if (typeof onNewIncognito === "function") {
+      items.push({
+        id: "chrome-ctx-incognito",
+        label: tr("newIncognitoWindow"),
+        icon: "incognito",
+        action: () => onNewIncognito(),
+      });
+    }
     items.push({
       id: "chrome-ctx-customize",
       label: tr("customizeToolbar"),

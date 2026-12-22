@@ -40,6 +40,7 @@
     },
     activeInternalPage = "",
     activeTabId = null,
+    incognito = false,
     lang = "en",
     customizing = false,
     historyPopupOpen = false,
@@ -103,6 +104,7 @@
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let isLeft = $derived(settings.tab_position === "left");
+  let sidebarCollapsed = $derived(isLeft && Boolean(settings.sidebar_collapsed));
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
 
   function clearFlashTimer() {
@@ -115,7 +117,7 @@
   function resolveZoomGeometry() {
     const y = resolveToolbarBottom() + POPUP_GAP;
     const wrapRect = addressWrapEl?.getBoundingClientRect();
-    const minLeft = isLeft ? 236 : 8;
+    const minLeft = isLeft ? (sidebarCollapsed ? 52 : 228) + 8 : 8;
     const maxLeft = Math.max(minLeft, window.innerWidth - ZOOM_POPUP_WIDTH - 8);
     const rawLeft = wrapRect ? wrapRect.right - ZOOM_POPUP_WIDTH : maxLeft;
     const x = Math.round(Math.max(minLeft, Math.min(rawLeft, maxLeft)));
@@ -388,13 +390,20 @@
       onOpenUrl(val, false);
     }}
   >
-    <div class="address-wrap" bind:this={addressWrapEl}>
-      <span class="address-icon" aria-hidden="true">
-        <Icon name="search" />
-      </span>
+    <div class={["address-wrap", incognito && "is-incognito"]} bind:this={addressWrapEl}>
+      {#if incognito}
+        <span class="incognito-pill" title={t("incognitoMode", lang)}>
+          <Icon name="incognito" />
+          <span class="incognito-pill-text">{t("incognito", lang)}</span>
+        </span>
+      {:else}
+        <span class="address-icon" aria-hidden="true">
+          <Icon name="search" />
+        </span>
+      {/if}
       <input
         id="address-input"
-        class={["address-input", showZoomBadge && "has-zoom"]}
+        class={["address-input", showZoomBadge && "has-zoom", incognito && "has-incognito"]}
         type="text"
         placeholder={t("addressPlaceholder", lang)}
         spellcheck="false"
@@ -489,6 +498,7 @@
         compact={settings.address_suggestions_mode === "compact"}
         isOverlay={true}
         {isLeft}
+        {sidebarCollapsed}
         {theme}
         anchorEl={addressWrapEl}
         {lang}

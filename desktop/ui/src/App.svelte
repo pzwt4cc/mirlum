@@ -945,10 +945,7 @@
     onHistoryCleared={applyLibraryState}
     onDataStatus={(msg) => dataStatusStore.set(msg)}
     onFilterStatus={(st) => filterStatusStore.set(st)}
-    onCustomizeToolbar={() => {
-      customizingToolbar = true;
-      syncOverlayHeight();
-    }}
+    onCustomizeToolbar={() => setCustomizingToolbar(true)}
   />
 
 

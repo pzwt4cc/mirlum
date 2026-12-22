@@ -97,6 +97,37 @@ struct NavState {
     can_go_forward: bool,
 }
 
+fn normalize_internal_url(raw: &str) -> Option<&'static str> {
+    match raw.trim().trim_end_matches('/').to_ascii_lowercase().as_str() {
+        "mirlum://history" => Some("mirlum://history"),
+        "mirlum://bookmarks" => Some("mirlum://bookmarks"),
+        "mirlum://settings" => Some("mirlum://settings"),
+        _ => None,
+    }
+}
+
+fn is_internal_url(url: &str) -> bool {
+    normalize_internal_url(url).is_some()
+}
+
+fn internal_tab_title(url: &str) -> &'static str {
+    match url {
+        "mirlum://history" => "History",
+        "mirlum://bookmarks" => "Bookmarks",
+        "mirlum://settings" => "Settings",
+        _ => "Mirlum",
+    }
+}
+
+fn active_tab_is_internal(app: &AppHandle) -> bool {
+    app.state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|store| store.active().map(|tab| is_internal_url(&tab.url)))
+        .unwrap_or(false)
+}
+
 fn resolve_target_url(raw: &str, engine: storage::SearchEngine) -> Option<Url> {
     let input = raw.trim();
     if input.is_empty() {
@@ -135,8 +166,20 @@ fn compute_layout(
     height: f64,
     position: storage::TabPosition,
     overlay: f64,
+    full_ui: bool,
 ) -> Layout {
     let width = width.max(1.0);
+    if full_ui {
+        let height = height.max(TOOLBAR_HEIGHT);
+        return Layout {
+            ui_width: width,
+            ui_height: height,
+            content_x: 0.0,
+            content_y: height,
+            content_width: 0.0,
+            content_height: 0.0,
+        };
+    }
     let overlay = overlay.max(0.0);
     match position {
         storage::TabPosition::Top => {
@@ -218,6 +261,7 @@ fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
         size.height as f64 / scale,
         tab_position(app),
         overlay_height(app),
+        active_tab_is_internal(app),
     )
 }
 
@@ -228,10 +272,15 @@ fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
 }
 
 fn sync_layout(app: &AppHandle, window: &Window) {
+    let full_ui = active_tab_is_internal(app);
     let layout = logical_layout(app, window);
     if let Some(ui) = window.get_webview(UI_LABEL) {
         let _ = ui.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = ui.set_size(LogicalSize::new(layout.ui_width, layout.ui_height));
+    }
+    if full_ui {
+        hide_all_tabs(app, window);
+        return;
     }
     let active_id = app
         .state::<TabsState>()
@@ -667,6 +716,10 @@ fn spawn_initial_nav_timeout(app: AppHandle) {
 }
 
 fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: u64) {
+    sync_layout(app, window);
+    if active_tab_is_internal(app) {
+        return;
+    }
     for id in existing_tab_ids(app) {
         let label = tabs::TabStore::webview_label(id);
         let Some(webview) = window.get_webview(&label) else {
@@ -1039,12 +1092,16 @@ fn tab_create(app: AppHandle, url: Option<String>) -> Result<u64, String> {
         .lock()
         .map(|mut store| store.create(String::new()).id)
         .map_err(|e| e.to_string())?;
-    emit_tabs_snapshot(&app);
-
-    if let Some(raw) = url {
-        if !raw.trim().is_empty() {
-            navigate(app, raw)?;
+    let has_url = url.as_deref().map(|raw| !raw.trim().is_empty()).unwrap_or(false);
+    if !has_url {
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            sync_layout(&app, &window);
         }
+        emit_tabs_snapshot(&app);
+        return Ok(new_id);
+    }
+    if let Some(raw) = url {
+        navigate(app, raw)?;
     }
     Ok(new_id)
 }
@@ -1219,9 +1276,27 @@ fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
 
 #[tauri::command]
 fn navigate(app: AppHandle, url: String) -> Result<(), String> {
+    let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
+    if let Some(internal) = normalize_internal_url(&url) {
+        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+            if let Some(tab) = store.get_mut(tab_id) {
+                tab.url = internal.to_string();
+                tab.title = internal_tab_title(internal).to_string();
+                tab.loading = false;
+                tab.can_go_back = false;
+                tab.can_go_forward = false;
+            }
+        }
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            sync_layout(&app, &window);
+        }
+        emit_tabs_snapshot(&app);
+        return Ok(());
+    }
+
     let target = resolve_target_url(&url, search_engine(&app))
         .ok_or_else(|| "invalid url".to_string())?;
-    let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
+    let was_internal = active_tab_is_internal(&app);
     let label = tabs::TabStore::webview_label(tab_id);
 
     if let Some(content) = app.get_webview(&label) {
@@ -1237,7 +1312,15 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
         if let Ok(mut store) = app.state::<TabsState>().0.lock() {
             if let Some(tab) = store.get_mut(tab_id) {
                 tab.url = target.to_string();
+                if was_internal {
+                    tab.title.clear();
+                }
                 tab.loading = true;
+            }
+        }
+        if was_internal {
+            if let Some(window) = app.get_window(WINDOW_LABEL) {
+                show_only_active_tab(&app, &window, tab_id);
             }
         }
         emit_tabs_snapshot(&app);
@@ -1248,6 +1331,18 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
         return Ok(());
     }
 
+    if was_internal {
+        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+            if let Some(tab) = store.get_mut(tab_id) {
+                tab.url = target.to_string();
+                tab.title.clear();
+                tab.loading = true;
+            }
+        }
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            sync_layout(&app, &window);
+        }
+    }
     let window = app
         .get_window(WINDOW_LABEL)
         .ok_or_else(|| "window not found".to_string())?;
@@ -1256,6 +1351,9 @@ fn navigate(app: AppHandle, url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn go_back(app: AppHandle) -> Result<(), String> {
+    if active_tab_is_internal(&app) {
+        return Ok(());
+    }
     let Some(tab_id) = active_tab_id(&app) else {
         return Ok(());
     };
@@ -1283,6 +1381,9 @@ fn go_back(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn go_forward(app: AppHandle) -> Result<(), String> {
+    if active_tab_is_internal(&app) {
+        return Ok(());
+    }
     let Some(tab_id) = active_tab_id(&app) else {
         return Ok(());
     };
@@ -1310,6 +1411,9 @@ fn go_forward(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn reload(app: AppHandle) -> Result<(), String> {
+    if active_tab_is_internal(&app) {
+        return Ok(());
+    }
     let Some(tab_id) = active_tab_id(&app) else {
         return Ok(());
     };
@@ -1416,7 +1520,7 @@ mod tests {
 
     #[test]
     fn computes_top_and_left_tab_layouts() {
-        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0);
+        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, false);
         assert_eq!(top.ui_width, 1200.0);
         assert_eq!(top.ui_height, CHROME_TOP_HEIGHT);
         assert_eq!(top.content_x, 0.0);
@@ -1424,13 +1528,18 @@ mod tests {
         assert_eq!(top.content_width, 1200.0);
         assert_eq!(top.content_height, 800.0 - CHROME_TOP_HEIGHT);
 
-        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0);
+        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, false);
         assert_eq!(left.ui_width, 1200.0);
         assert_eq!(left.ui_height, 800.0);
         assert_eq!(left.content_x, SIDEBAR_WIDTH);
         assert_eq!(left.content_y, TOOLBAR_HEIGHT + 200.0);
         assert_eq!(left.content_width, 1200.0 - SIDEBAR_WIDTH);
         assert_eq!(left.content_height, 800.0 - TOOLBAR_HEIGHT - 200.0);
+
+        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, true);
+        assert_eq!(internal.ui_width, 1200.0);
+        assert_eq!(internal.ui_height, 800.0);
+        assert_eq!(internal.content_height, 0.0);
     }
 
     #[test]

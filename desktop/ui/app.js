@@ -1,8 +1,9 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-const LIBRARY_OVERLAY_HEIGHT = 340;
-const SETTINGS_OVERLAY_HEIGHT = 340;
+const INTERNAL_HISTORY = "mirlum://history";
+const INTERNAL_BOOKMARKS = "mirlum://bookmarks";
+const INTERNAL_SETTINGS = "mirlum://settings";
 const SUGGESTION_ROW_HEIGHT = 42;
 const SUGGESTION_MAX_HEIGHT = 268;
 
@@ -23,12 +24,10 @@ const libraryPanel = document.getElementById("library-panel");
 const libraryTabBookmarks = document.getElementById("library-tab-bookmarks");
 const libraryTabHistory = document.getElementById("library-tab-history");
 const historyClearBtn = document.getElementById("history-clear-btn");
-const libraryCloseBtn = document.getElementById("library-close-btn");
 const libraryList = document.getElementById("library-list");
 const libraryEmpty = document.getElementById("library-empty");
 const settingsBtn = document.getElementById("settings-btn");
 const settingsPanel = document.getElementById("settings-panel");
-const settingsCloseBtn = document.getElementById("settings-close-btn");
 const settingsTabTop = document.getElementById("settings-tab-top");
 const settingsTabLeft = document.getElementById("settings-tab-left");
 const searchEngineSelect = document.getElementById("search-engine-select");
@@ -38,12 +37,12 @@ const customFiltersInput = document.getElementById("custom-filters-input");
 const saveCustomBtn = document.getElementById("save-custom-btn");
 
 let currentUrl = "";
+let tabs = [];
 let activeTabId = null;
 let activeTabTitle = "";
 let library = { history: [], bookmarks: [] };
-let libraryOpen = false;
-let settingsOpen = false;
-let activeLibraryTab = "bookmarks";
+let activeInternalPage = "";
+let activeLibraryTab = "history";
 let suggestions = [];
 let selectedSuggestion = -1;
 let suggestRequestId = 0;
@@ -52,6 +51,14 @@ let tabPosition = "top";
 
 function isHttpUrl(url) {
   return url.startsWith("http://") || url.startsWith("https://");
+}
+
+function internalPageForUrl(url) {
+  const normalized = (url || "").trim().replace(/\/+$/, "").toLowerCase();
+  if (normalized === INTERNAL_HISTORY || normalized === INTERNAL_BOOKMARKS || normalized === INTERNAL_SETTINGS) {
+    return normalized;
+  }
+  return "";
 }
 
 function entryTitle(entry) {
@@ -113,22 +120,42 @@ function applyFilterStatus(status) {
 
 function syncOverlayHeight() {
   let height = 0;
-  libraryPanel.style.height = "";
-  settingsPanel.style.height = "";
   suggestionsBox.style.height = "";
-  if (settingsOpen) {
-    height = SETTINGS_OVERLAY_HEIGHT;
-    settingsPanel.style.height = `${height}px`;
-  } else if (libraryOpen) {
-    height = LIBRARY_OVERLAY_HEIGHT;
-    libraryPanel.style.height = `${height}px`;
-  } else if (suggestions.length > 0) {
+  if (suggestions.length > 0) {
     height = Math.min(SUGGESTION_MAX_HEIGHT, suggestions.length * SUGGESTION_ROW_HEIGHT + 12);
     suggestionsBox.style.height = `${height}px`;
   }
   if (height !== lastOverlayHeight) {
     lastOverlayHeight = height;
     invoke("set_ui_overlay", { height }).catch(() => {});
+  }
+}
+
+function syncInternalPage(url) {
+  const nextPage = internalPageForUrl(url);
+  const changed = nextPage !== activeInternalPage;
+  activeInternalPage = nextPage;
+
+  const isLibrary = nextPage === INTERNAL_HISTORY || nextPage === INTERNAL_BOOKMARKS;
+  const isSettings = nextPage === INTERNAL_SETTINGS;
+
+  libraryPanel.hidden = !isLibrary;
+  settingsPanel.hidden = !isSettings;
+  libraryBtn.classList.toggle("active", isLibrary);
+  libraryBtn.setAttribute("aria-expanded", String(isLibrary));
+  settingsBtn.classList.toggle("active", isSettings);
+  settingsBtn.setAttribute("aria-expanded", String(isSettings));
+
+  if (isLibrary) {
+    activeLibraryTab = nextPage === INTERNAL_BOOKMARKS ? "bookmarks" : "history";
+    renderLibrary();
+  }
+  if (isSettings && changed) {
+    invoke("get_custom_filters")
+      .then((text) => {
+        customFiltersInput.value = typeof text === "string" ? text : "";
+      })
+      .catch(() => {});
   }
 }
 
@@ -150,10 +177,12 @@ function applyNavState(payload) {
     input.value = currentUrl;
   }
   setLoading(Boolean(payload.loading));
-  backBtn.disabled = !payload.can_go_back;
-  forwardBtn.disabled = !payload.can_go_forward;
-  reloadBtn.disabled = currentUrl.length === 0;
+  const internal = internalPageForUrl(currentUrl) !== "";
+  backBtn.disabled = internal || !payload.can_go_back;
+  forwardBtn.disabled = internal || !payload.can_go_forward;
+  reloadBtn.disabled = internal || currentUrl.length === 0;
   syncBookmarkButton();
+  syncInternalPage(currentUrl);
 }
 
 function tabLabel(tab) {
@@ -175,6 +204,7 @@ function renderTabs(snapshot) {
   if (!snapshot || !Array.isArray(snapshot.tabs)) {
     return;
   }
+  tabs = snapshot.tabs;
   const activeId = snapshot.active_tab_id;
   activeTabId = activeId;
   tabList.replaceChildren();
@@ -299,55 +329,20 @@ function updateSelectedSuggestion(nextIndex) {
   }
 }
 
-function openLibrary(section) {
-  if (section) {
-    activeLibraryTab = section;
-  }
-  closeSettings();
+function openInternalTab(targetUrl) {
   hideSuggestions();
-  libraryOpen = true;
-  libraryPanel.hidden = false;
-  libraryBtn.classList.add("active");
-  libraryBtn.setAttribute("aria-expanded", "true");
-  renderLibrary();
-  syncOverlayHeight();
-}
-
-function closeLibrary() {
-  if (!libraryOpen) {
+  const isLibrary = targetUrl === INTERNAL_HISTORY || targetUrl === INTERNAL_BOOKMARKS;
+  const existing = tabs.find((tab) => {
+    const page = internalPageForUrl(tab.url);
+    return isLibrary ? (page === INTERNAL_HISTORY || page === INTERNAL_BOOKMARKS) : page === targetUrl;
+  });
+  if (existing) {
+    if (existing.id !== activeTabId) {
+      invoke("tab_switch", { id: existing.id }).catch(() => {});
+    }
     return;
   }
-  libraryOpen = false;
-  libraryPanel.hidden = true;
-  libraryBtn.classList.remove("active");
-  libraryBtn.setAttribute("aria-expanded", "false");
-  syncOverlayHeight();
-}
-
-function openSettings() {
-  closeLibrary();
-  hideSuggestions();
-  settingsOpen = true;
-  settingsPanel.hidden = false;
-  settingsBtn.classList.add("active");
-  settingsBtn.setAttribute("aria-expanded", "true");
-  syncOverlayHeight();
-  invoke("get_custom_filters")
-    .then((text) => {
-      customFiltersInput.value = typeof text === "string" ? text : "";
-    })
-    .catch(() => {});
-}
-
-function closeSettings() {
-  if (!settingsOpen) {
-    return;
-  }
-  settingsOpen = false;
-  settingsPanel.hidden = true;
-  settingsBtn.classList.remove("active");
-  settingsBtn.setAttribute("aria-expanded", "false");
-  syncOverlayHeight();
+  invoke("tab_create", { url: targetUrl }).catch(() => {});
 }
 
 function renderLibrary() {
@@ -420,15 +415,13 @@ function applyLibraryState(snapshot) {
     bookmarks: Array.isArray(snapshot.bookmarks) ? snapshot.bookmarks : [],
   };
   syncBookmarkButton();
-  if (libraryOpen) {
+  if (activeInternalPage === INTERNAL_HISTORY || activeInternalPage === INTERNAL_BOOKMARKS) {
     renderLibrary();
   }
 }
 
 function openUrl(url, inNewTab) {
   hideSuggestions();
-  closeLibrary();
-  closeSettings();
   input.blur();
   if (inNewTab) {
     invoke("tab_create", { url }).catch(() => {});
@@ -439,8 +432,6 @@ function openUrl(url, inNewTab) {
 }
 
 function focusAddress() {
-  closeLibrary();
-  closeSettings();
   input.focus();
   input.select();
 }
@@ -475,13 +466,7 @@ document.addEventListener("keydown", (event) => {
   const alt = event.altKey && !event.ctrlKey && !event.shiftKey;
 
   if (event.key === "Escape") {
-    if (settingsOpen) {
-      event.preventDefault();
-      closeSettings();
-    } else if (libraryOpen) {
-      event.preventDefault();
-      closeLibrary();
-    } else if (suggestions.length > 0) {
+    if (suggestions.length > 0) {
       event.preventDefault();
       hideSuggestions();
     }
@@ -493,8 +478,6 @@ document.addEventListener("keydown", (event) => {
     invoke("tab_cycle", { forward: !event.shiftKey }).catch(() => {});
   } else if (ctrl && !event.shiftKey && (key === "t" || key === "е")) {
     event.preventDefault();
-    closeLibrary();
-    closeSettings();
     invoke("tab_create", { url: null }).then(() => {
       input.focus();
       input.select();
@@ -525,8 +508,6 @@ document.addEventListener("keydown", (event) => {
 });
 
 newTabBtn.addEventListener("click", () => {
-  closeLibrary();
-  closeSettings();
   invoke("tab_create", { url: null })
     .then(() => {
       input.focus();
@@ -551,27 +532,11 @@ bookmarkBtn.addEventListener("click", () => {
 });
 
 libraryBtn.addEventListener("click", () => {
-  if (libraryOpen) {
-    closeLibrary();
-  } else {
-    openLibrary(activeLibraryTab);
-  }
-});
-
-libraryCloseBtn.addEventListener("click", () => {
-  closeLibrary();
+  openInternalTab(INTERNAL_HISTORY);
 });
 
 settingsBtn.addEventListener("click", () => {
-  if (settingsOpen) {
-    closeSettings();
-  } else {
-    openSettings();
-  }
-});
-
-settingsCloseBtn.addEventListener("click", () => {
-  closeSettings();
+  openInternalTab(INTERNAL_SETTINGS);
 });
 
 settingsTabTop.addEventListener("click", () => {
@@ -605,13 +570,11 @@ saveCustomBtn.addEventListener("click", () => {
 });
 
 libraryTabBookmarks.addEventListener("click", () => {
-  activeLibraryTab = "bookmarks";
-  renderLibrary();
+  invoke("navigate", { url: INTERNAL_BOOKMARKS }).catch(() => {});
 });
 
 libraryTabHistory.addEventListener("click", () => {
-  activeLibraryTab = "history";
-  renderLibrary();
+  invoke("navigate", { url: INTERNAL_HISTORY }).catch(() => {});
 });
 
 historyClearBtn.addEventListener("click", () => {
@@ -621,12 +584,6 @@ historyClearBtn.addEventListener("click", () => {
 });
 
 input.addEventListener("input", () => {
-  if (libraryOpen) {
-    closeLibrary();
-  }
-  if (settingsOpen) {
-    closeSettings();
-  }
   const query = input.value.trim();
   if (!query) {
     hideSuggestions();

@@ -1,10 +1,18 @@
+#[derive(Clone)]
+pub struct FilterSpec {
+    pub name: String,
+    pub chunk_count: usize,
+    pub chunks: Option<Vec<String>>,
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashSet;
     use std::ffi::{CStr, CString};
     use std::path::Path;
     use std::ptr;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, OnceLock};
 
     use glib::translate::ToGlibPtr;
     use tauri::Webview;
@@ -13,26 +21,76 @@ mod linux {
         UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebViewExt,
     };
 
+    use super::FilterSpec;
+
     static ATTACHED_IDS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
-    struct SaveCtx {
+    struct Completion {
+        remaining: AtomicUsize,
+        failed_lists: Mutex<Vec<String>>,
+        on_done: Mutex<Option<Box<dyn FnOnce(Vec<String>) + Send>>>,
+    }
+
+    impl Completion {
+        fn new(total: usize, on_done: Option<Box<dyn FnOnce(Vec<String>) + Send>>) -> Arc<Self> {
+            Arc::new(Self {
+                remaining: AtomicUsize::new(total),
+                failed_lists: Mutex::new(Vec::new()),
+                on_done: Mutex::new(on_done),
+            })
+        }
+
+        fn mark_failed(&self, list_name: &str) {
+            if let Ok(mut guard) = self.failed_lists.lock() {
+                if !guard.iter().any(|item| item == list_name) {
+                    guard.push(list_name.to_string());
+                }
+            }
+        }
+
+        fn finish_one(&self) {
+            if self.remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
+                let failed = self
+                    .failed_lists
+                    .lock()
+                    .map(|mut guard| std::mem::take(&mut *guard))
+                    .unwrap_or_default();
+                let callback = self.on_done.lock().ok().and_then(|mut guard| guard.take());
+                if let Some(cb) = callback {
+                    cb(failed);
+                }
+            }
+        }
+    }
+
+    struct FilterCtx {
         id: CString,
+        list_name: String,
         size: usize,
         manager: UserContentManager,
         store: *mut webkit2gtk_sys::WebKitUserContentFilterStore,
+        completion: Arc<Completion>,
     }
 
-    unsafe extern "C" fn on_filter_saved(
-        _source: *mut gobject_sys::GObject,
-        result: *mut gio_sys::GAsyncResult,
-        user_data: glib_sys::gpointer,
+    enum PayloadData {
+        Load,
+        Save(Vec<u8>),
+    }
+
+    struct Payload {
+        id_str: String,
+        id_c: CString,
+        list_name: String,
+        data: PayloadData,
+    }
+
+    unsafe fn finish_filter(
+        ctx: Box<FilterCtx>,
+        filter: *mut webkit2gtk_sys::WebKitUserContentFilter,
+        error: *mut glib_sys::GError,
+        op: &str,
     ) {
-        let ctx = Box::from_raw(user_data.cast::<SaveCtx>());
         let id_text = ctx.id.to_string_lossy();
-        let mut error: *mut glib_sys::GError = ptr::null_mut();
-        let filter = webkit2gtk_sys::webkit_user_content_filter_store_save_finish(
-            ctx.store, result, &mut error,
-        );
         if !filter.is_null() {
             let manager_ptr: *mut webkit2gtk_sys::WebKitUserContentManager =
                 ctx.manager.to_glib_none().0;
@@ -42,10 +100,14 @@ mod linux {
             );
             webkit2gtk_sys::webkit_user_content_manager_add_filter(manager_ptr, filter);
             webkit2gtk_sys::webkit_user_content_filter_unref(filter);
-            eprintln!(
-                "adblock content blocker attached: {id_text} ({} bytes)",
-                ctx.size
-            );
+            if ctx.size > 0 {
+                eprintln!(
+                    "adblock content blocker {op}: {id_text} ({} bytes)",
+                    ctx.size
+                );
+            } else {
+                eprintln!("adblock content blocker {op}: {id_text}");
+            }
         } else if !error.is_null() {
             let msg = if (*error).message.is_null() {
                 "unknown error".to_string()
@@ -55,20 +117,47 @@ mod linux {
                     .into_owned()
             };
             glib_sys::g_error_free(error);
-            eprintln!(
-                "adblock content blocker error ({id_text}, {} bytes): {msg}",
-                ctx.size
-            );
+            ctx.completion.mark_failed(&ctx.list_name);
+            eprintln!("adblock content blocker {op} error ({id_text}): {msg}");
         } else {
-            eprintln!("adblock content blocker error ({id_text}): null filter");
+            ctx.completion.mark_failed(&ctx.list_name);
+            eprintln!("adblock content blocker {op} error ({id_text}): null filter");
         }
         gobject_sys::g_object_unref(ctx.store.cast());
+        ctx.completion.finish_one();
+    }
+
+    unsafe extern "C" fn on_filter_saved(
+        _source: *mut gobject_sys::GObject,
+        result: *mut gio_sys::GAsyncResult,
+        user_data: glib_sys::gpointer,
+    ) {
+        let ctx = Box::from_raw(user_data.cast::<FilterCtx>());
+        let mut error: *mut glib_sys::GError = ptr::null_mut();
+        let filter = webkit2gtk_sys::webkit_user_content_filter_store_save_finish(
+            ctx.store, result, &mut error,
+        );
+        finish_filter(ctx, filter, error, "saved");
+    }
+
+    unsafe extern "C" fn on_filter_loaded(
+        _source: *mut gobject_sys::GObject,
+        result: *mut gio_sys::GAsyncResult,
+        user_data: glib_sys::gpointer,
+    ) {
+        let ctx = Box::from_raw(user_data.cast::<FilterCtx>());
+        let mut error: *mut glib_sys::GError = ptr::null_mut();
+        let filter = webkit2gtk_sys::webkit_user_content_filter_store_load_finish(
+            ctx.store, result, &mut error,
+        );
+        finish_filter(ctx, filter, error, "loaded");
     }
 
     pub fn attach_lists(
         webview: &Webview,
         storage_dir: &Path,
-        lists: &[(String, Vec<String>)],
+        specs: &[FilterSpec],
+        on_done: Option<Box<dyn FnOnce(Vec<String>) + Send>>,
     ) -> Result<(), String> {
         std::fs::create_dir_all(storage_dir).map_err(|e| e.to_string())?;
         let dir_str = storage_dir
@@ -77,22 +166,50 @@ mod linux {
         let dir_c = CString::new(dir_str).map_err(|e| e.to_string())?;
 
         let mut payloads = Vec::new();
-        for (name, chunks) in lists {
-            for (index, json) in chunks.iter().enumerate() {
-                let id_str = format!("mirlum-{name}-{index}");
-                let id_c = CString::new(id_str.as_str()).map_err(|e| e.to_string())?;
-                payloads.push((id_str, id_c, json.as_bytes().to_vec()));
+        for spec in specs {
+            if let Some(chunks) = &spec.chunks {
+                for (index, json) in chunks.iter().enumerate() {
+                    let id_str = format!("mirlum-{}-{index}", spec.name);
+                    let id_c = CString::new(id_str.as_str()).map_err(|e| e.to_string())?;
+                    payloads.push(Payload {
+                        id_str,
+                        id_c,
+                        list_name: spec.name.clone(),
+                        data: PayloadData::Save(json.as_bytes().to_vec()),
+                    });
+                }
+            } else {
+                for index in 0..spec.chunk_count {
+                    let id_str = format!("mirlum-{}-{index}", spec.name);
+                    let id_c = CString::new(id_str.as_str()).map_err(|e| e.to_string())?;
+                    payloads.push(Payload {
+                        id_str,
+                        id_c,
+                        list_name: spec.name.clone(),
+                        data: PayloadData::Load,
+                    });
+                }
             }
         }
+
+        let completion = Completion::new(payloads.len(), on_done);
 
         webview
             .with_webview(move |platform| {
                 let Some(manager) = platform.inner().user_content_manager() else {
                     eprintln!("adblock content blocker error: missing user content manager");
+                    let callback = completion
+                        .on_done
+                        .lock()
+                        .ok()
+                        .and_then(|mut guard| guard.take());
+                    if let Some(cb) = callback {
+                        cb(Vec::new());
+                    }
                     return;
                 };
                 let next_ids: HashSet<String> =
-                    payloads.iter().map(|(id, _, _)| id.clone()).collect();
+                    payloads.iter().map(|item| item.id_str.clone()).collect();
                 let prev_ids = ATTACHED_IDS
                     .get_or_init(|| Mutex::new(HashSet::new()))
                     .lock()
@@ -111,27 +228,64 @@ mod linux {
                         }
                     }
 
+                    if payloads.is_empty() {
+                        let callback = completion
+                            .on_done
+                            .lock()
+                            .ok()
+                            .and_then(|mut guard| guard.take());
+                        if let Some(cb) = callback {
+                            cb(Vec::new());
+                        }
+                        return;
+                    }
+
                     let store =
                         webkit2gtk_sys::webkit_user_content_filter_store_new(dir_c.as_ptr());
-                    for (_id_str, id_c, json_bytes) in payloads {
-                        let size = json_bytes.len();
-                        let bytes = glib_sys::g_bytes_new(json_bytes.as_ptr().cast(), size);
-                        let ctx = Box::new(SaveCtx {
-                            id: id_c.clone(),
-                            size,
-                            manager: manager.clone(),
-                            store,
-                        });
-                        gobject_sys::g_object_ref(store.cast());
-                        webkit2gtk_sys::webkit_user_content_filter_store_save(
-                            store,
-                            id_c.as_ptr(),
-                            bytes,
-                            ptr::null_mut(),
-                            Some(on_filter_saved),
-                            Box::into_raw(ctx).cast(),
-                        );
-                        glib_sys::g_bytes_unref(bytes);
+                    for payload in payloads {
+                        let id_c = payload.id_c;
+                        match payload.data {
+                            PayloadData::Save(json_bytes) => {
+                                let size = json_bytes.len();
+                                let bytes = glib_sys::g_bytes_new(json_bytes.as_ptr().cast(), size);
+                                let ctx = Box::new(FilterCtx {
+                                    id: id_c.clone(),
+                                    list_name: payload.list_name,
+                                    size,
+                                    manager: manager.clone(),
+                                    store,
+                                    completion: Arc::clone(&completion),
+                                });
+                                gobject_sys::g_object_ref(store.cast());
+                                webkit2gtk_sys::webkit_user_content_filter_store_save(
+                                    store,
+                                    id_c.as_ptr(),
+                                    bytes,
+                                    ptr::null_mut(),
+                                    Some(on_filter_saved),
+                                    Box::into_raw(ctx).cast(),
+                                );
+                                glib_sys::g_bytes_unref(bytes);
+                            }
+                            PayloadData::Load => {
+                                let ctx = Box::new(FilterCtx {
+                                    id: id_c.clone(),
+                                    list_name: payload.list_name,
+                                    size: 0,
+                                    manager: manager.clone(),
+                                    store,
+                                    completion: Arc::clone(&completion),
+                                });
+                                gobject_sys::g_object_ref(store.cast());
+                                webkit2gtk_sys::webkit_user_content_filter_store_load(
+                                    store,
+                                    id_c.as_ptr(),
+                                    ptr::null_mut(),
+                                    Some(on_filter_loaded),
+                                    Box::into_raw(ctx).cast(),
+                                );
+                            }
+                        }
                     }
                     gobject_sys::g_object_unref(store.cast());
                 }
@@ -195,8 +349,12 @@ pub use linux::{apply_cosmetic, attach_lists};
 pub fn attach_lists(
     _webview: &tauri::Webview,
     _storage_dir: &std::path::Path,
-    _lists: &[(String, Vec<String>)],
+    _specs: &[FilterSpec],
+    on_done: Option<Box<dyn FnOnce(Vec<String>) + Send>>,
 ) -> Result<(), String> {
+    if let Some(cb) = on_done {
+        cb(Vec::new());
+    }
     Ok(())
 }
 

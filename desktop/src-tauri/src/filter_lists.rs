@@ -1,15 +1,29 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: usize = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    pub len: u64,
+    pub mtime_secs: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestEntry {
+    pub chunk_count: usize,
+    pub stamp: FileStamp,
+}
+
 pub struct FilterList {
     pub name: String,
     pub content: String,
+    pub stamp: Option<FileStamp>,
 }
 
 struct Source {
@@ -47,6 +61,69 @@ const SOURCES: &[Source] = &[
     },
 ];
 
+pub fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    let mtime_secs = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Some(FileStamp {
+        len: meta.len(),
+        mtime_secs,
+    })
+}
+
+pub fn read_manifest(path: &Path) -> HashMap<String, ManifestEntry> {
+    let mut entries = HashMap::new();
+    let Ok(content) = fs::read_to_string(path) else {
+        return entries;
+    };
+    for line in content.lines() {
+        let mut cols = line.split('\t');
+        let (Some(name), Some(chunks), Some(len), Some(mtime)) =
+            (cols.next(), cols.next(), cols.next(), cols.next())
+        else {
+            continue;
+        };
+        if name.is_empty() || cols.next().is_some() {
+            continue;
+        }
+        let (Ok(chunk_count), Ok(len), Ok(mtime_secs)) = (
+            chunks.parse::<usize>(),
+            len.parse::<u64>(),
+            mtime.parse::<u64>(),
+        ) else {
+            continue;
+        };
+        if chunk_count == 0 {
+            continue;
+        }
+        entries.insert(
+            name.to_string(),
+            ManifestEntry {
+                chunk_count,
+                stamp: FileStamp { len, mtime_secs },
+            },
+        );
+    }
+    entries
+}
+
+pub fn write_manifest(path: &Path, entries: &HashMap<String, ManifestEntry>) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut keys: Vec<&String> = entries.keys().collect();
+    keys.sort();
+    let mut out = String::new();
+    for key in keys {
+        let entry = &entries[key];
+        out.push_str(&format!(
+            "{key}\t{}\t{}\t{}\n",
+            entry.chunk_count, entry.stamp.len, entry.stamp.mtime_secs
+        ));
+    }
+    write_atomic(path, &out)
+}
+
 pub fn is_fresh(path: &Path, ttl: Duration) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
@@ -73,7 +150,12 @@ pub fn read_cached(cache_dir: &Path) -> Vec<FilterList> {
         if let Ok(content) = fs::read_to_string(&path) {
             if !content.trim().is_empty() {
                 let name = source.name.trim_end_matches(".txt").to_string();
-                lists.push(FilterList { name, content });
+                let stamp = file_stamp(&path);
+                lists.push(FilterList {
+                    name,
+                    content,
+                    stamp,
+                });
             }
         }
     }
@@ -177,7 +259,11 @@ pub fn refresh_cache(cache_dir: &Path) -> Result<Vec<FilterList>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fetch_with_retry, is_fresh, read_cached, write_atomic, CACHE_TTL};
+    use super::{
+        fetch_with_retry, file_stamp, is_fresh, read_cached, read_manifest, write_atomic,
+        write_manifest, ManifestEntry, CACHE_TTL,
+    };
+    use std::collections::HashMap;
     use std::fs;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -198,6 +284,37 @@ mod tests {
         assert_eq!(lists.len(), 1);
         assert_eq!(lists[0].name, "easylist");
         assert!(lists[0].content.contains("||ads.example.com^"));
+        assert!(lists[0].stamp.is_some());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_and_writes_manifest_with_file_stamp() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("mirlum-manifest-test-{stamp}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let list_path = dir.join("easylist.txt");
+        write_atomic(&list_path, "||ads.example.com^\n").unwrap();
+        let file = file_stamp(&list_path).unwrap();
+
+        let mut entries = HashMap::new();
+        entries.insert(
+            "easylist".to_string(),
+            ManifestEntry {
+                chunk_count: 2,
+                stamp: file,
+            },
+        );
+
+        let manifest_path = dir.join("manifest.tsv");
+        write_manifest(&manifest_path, &entries).unwrap();
+        let loaded = read_manifest(&manifest_path);
+        assert_eq!(loaded, entries);
 
         let _ = fs::remove_dir_all(&dir);
     }

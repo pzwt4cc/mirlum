@@ -90,9 +90,11 @@
   let zoomPercent = $derived(Math.round((nav.zoom ?? 1) * 100));
   let zoomChanged = $derived(isZoomModified(nav.zoom));
   let showZoomBadge = $derived(zoomChanged || zoomFlash || zoomPopupOpen);
-  let canBookmark = $derived(isHttpUrl(nav.url));
+  let canBookmark = $derived(itemKey === "bookmark" && isHttpUrl(nav.url));
   let bookmarked = $derived(canBookmark && bookmarks.some((b) => b.url === nav.url));
-  let activeDownloads = $derived(downloads.filter((d) => d.status === "downloading"));
+  let activeDownloads = $derived(
+    itemKey === "downloads" ? downloads.filter((d) => d.status === "downloading") : []
+  );
   let hasActiveDownload = $derived(activeDownloads.length > 0);
   let activeDownloadProgress = $derived.by(() => {
     if (activeDownloads.length === 0) return 0;

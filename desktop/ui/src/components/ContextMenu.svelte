@@ -1,5 +1,5 @@
 <script>
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import Icon from "./Icon.svelte";
   import {
     closeContextMenu,
@@ -43,7 +43,8 @@
     if (contextMenuState.open) closeContextMenu();
   }
 
-  onMount(() => {
+  $effect(() => {
+    if (!contextMenuState.open) return;
     document.addEventListener("pointerdown", onDocumentPointerDown, true);
     window.addEventListener("blur", onWindowClose);
     window.addEventListener("resize", onWindowClose);

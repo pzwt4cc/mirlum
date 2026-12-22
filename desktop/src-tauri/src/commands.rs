@@ -249,25 +249,34 @@ pub(crate) fn set_ui_overlay(
     height: f64,
     bottom_height: Option<f64>,
 ) -> Result<(), String> {
+    let mut changed = false;
     if let Ok(mut guard) = app.state::<UiOverlay>().0.lock() {
-        guard.0 = height.max(0.0);
-        if let Some(bottom) = bottom_height {
-            guard.1 = bottom.max(0.0);
+        let next_top = height.max(0.0);
+        let next_bottom = bottom_height.map(|b| b.max(0.0)).unwrap_or(guard.1);
+        if (guard.0 - next_top).abs() >= 0.01 || (guard.1 - next_bottom).abs() >= 0.01 {
+            guard.0 = next_top;
+            guard.1 = next_bottom;
+            changed = true;
         }
     }
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        sync_layout(&app, &window);
+    if changed {
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            sync_layout(&app, &window);
+        }
     }
     Ok(())
 }
 
 #[tauri::command]
 pub(crate) fn set_customizing_toolbar(app: AppHandle, active: bool) -> Result<(), String> {
-    app.state::<crate::ToolbarCustomizing>()
+    let prev = app
+        .state::<crate::ToolbarCustomizing>()
         .0
-        .store(active, Ordering::Release);
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        sync_layout(&app, &window);
+        .swap(active, Ordering::AcqRel);
+    if prev != active {
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            sync_layout(&app, &window);
+        }
     }
     Ok(())
 }

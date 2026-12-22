@@ -2387,20 +2387,28 @@ svg * {
 }
 
 .newtab-customize-drawer {
-    position: absolute;
-    top: 0;
+    position: fixed;
+    top: 80px;
     right: 0;
     bottom: 0;
-    z-index: 12;
+    z-index: 18;
     display: flex;
     flex-direction: column;
     width: 300px;
     max-width: calc(100% - 48px);
-    height: 100%;
     min-height: 0;
     border-left: 1px solid var(--border-strong);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
+}
+
+.chrome[data-toolbar-empty="true"] .newtab-customize-drawer {
+    top: 36px;
+}
+
+.chrome[data-tab-position="left"] .newtab-customize-drawer {
+    top: 44px;
+    max-width: calc(100% - 252px);
 }
 
 .newtab-drawer-header {

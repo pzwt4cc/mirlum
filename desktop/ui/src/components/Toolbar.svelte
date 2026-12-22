@@ -130,6 +130,7 @@
   let layoutEntries = $derived(buildLayoutEntries(displayLayout));
   let hiddenKeys = $derived(hiddenChromeKeys(tabBarLayout, tabBarRightLayout, toolbarLayout));
   let historyPopupItems = $derived.by(() => {
+    if (!historyPopupOpen || nativeHistorySupported !== false) return [];
     const q = historyQuery.trim().toLowerCase();
     const list = q
       ? history.filter((entry) => matchesHistoryQuery(entry, q))
@@ -637,7 +638,6 @@
 
   $effect(() => {
     if (!historyPopupOpen) return;
-    const _count = historyPopupItems.length;
     const curTheme = theme;
     const curLang = lang;
     const curHist = history;
@@ -658,6 +658,7 @@
       return;
     }
     if (nativeHistorySupported !== false) return;
+    const _count = historyPopupItems.length;
     tick().then(() => {
       if (historyPopupOpen && historyPopupEl) {
         onHistoryPopupChange(true, measurePopupOverlay(historyPopupEl, HISTORY_POPUP_OVERLAY_HEIGHT));

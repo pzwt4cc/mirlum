@@ -151,6 +151,7 @@
   let urlbarRef = $derived(settings.tab_position === "top" && tabBarLayout.includes("urlbar") ? tabBarRef : toolbarRef);
 
   let filteredLibrary = $derived.by(() => {
+    if (!isLibrary) return [];
     const source = activeLibraryTab === "bookmarks" ? library.bookmarks : library.history;
     const needle = librarySearch.trim().toLowerCase();
     if (!needle) return source;

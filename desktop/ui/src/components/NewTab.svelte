@@ -370,136 +370,136 @@
     </button>
   {/if}
   </div>
-
-  {#if showCustomize}
-    <aside
-      id="newtab-customize-drawer"
-      class="newtab-customize-drawer"
-      aria-label={t("customizeNewTab", lang)}
-      transition:fly={{ x: 24, duration: motionDuration(220), easing: easeOutExpo }}
-    >
-      <div class="newtab-drawer-header">
-        <h2 class="newtab-drawer-title">{t("customizeNewTab", lang)}</h2>
-        <button
-          id="newtab-drawer-close-btn"
-          class="icon-btn"
-          type="button"
-          title={t("close", lang)}
-          aria-label={t("close", lang)}
-          onclick={() => (showCustomize = false)}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
-
-      <div class="newtab-drawer-body">
-        <div class="newtab-customize-group">
-          <span class="newtab-customize-label">{t("shortcutsSource", lang)}</span>
-          <div class="newtab-mode-list" role="radiogroup" aria-label={t("shortcutsSource", lang)}>
-            {#each modeOptions as opt (opt.value)}
-              <button
-                class={["newtab-mode-option", effectiveMode === opt.value && "active"]}
-                type="button"
-                role="radio"
-                aria-checked={effectiveMode === opt.value}
-                onclick={() => {
-                  if (opt.value === "recent" && showForm) hideShortcutForm();
-                  onUpdateSetting({ new_tab_shortcuts_mode: opt.value });
-                }}
-              >
-                <span>{opt.label}</span>
-                {#if effectiveMode === opt.value}
-                  <Icon name="check" />
-                {/if}
-              </button>
-            {/each}
-          </div>
-        </div>
-
-        <div class="newtab-customize-group">
-          <span class="newtab-customize-label">{t("shortcutsCount", lang)}</span>
-          <div class="segmented" role="group" aria-label={t("shortcutsCount", lang)}>
-            {#each NEWTAB_SHORTCUTS_PRESETS as count (count)}
-              <button
-                class={["segmented-btn", effectiveLimit === count && "active"]}
-                type="button"
-                aria-pressed={effectiveLimit === count}
-                onclick={() => onUpdateSetting({ new_tab_shortcuts_limit: count })}
-              >{count}</button>
-            {/each}
-          </div>
-        </div>
-
-        {#if showAddTile}
-          <div class="newtab-customize-group" transition:slide={{ duration: motionDuration(200), easing: easeOutExpo }}>
-            <div class="newtab-drawer-section-head">
-              <span class="newtab-customize-label">{t("customShortcuts", lang)}</span>
-            </div>
-
-            {#if showForm}
-              {@render shortcutForm(true)}
-            {:else}
-              <button
-                id="newtab-drawer-add-btn"
-                class="newtab-drawer-add-btn"
-                type="button"
-                in:fade={{ duration: motionDuration(160) }}
-                onclick={() => openShortcutForm()}
-              >
-                <Icon name="plus" />
-                <span>{t("addShortcut", lang)}</span>
-              </button>
-            {/if}
-
-            {#if customShortcuts.length > 0}
-              <div class="newtab-shortcut-list">
-                {#each customShortcuts as item (item.id)}
-                  <div
-                    class="newtab-shortcut-row"
-                    animate:flip={{ duration: motionDuration(200), easing: easeOutExpo }}
-                    transition:popover={{ y: -4, startScale: 0.96, duration: 170 }}
-                  >
-                    <span class="newtab-shortcut-monogram">
-                      {#if monogramChar(item.url)}
-                        {monogramChar(item.url)}
-                      {:else}
-                        <Icon name="globe" />
-                      {/if}
-                    </span>
-                    <div class="newtab-shortcut-meta">
-                      <span class="newtab-shortcut-name">{entryTitle(item)}</span>
-                      <span class="newtab-shortcut-url">{hostFromUrl(item.url)}</span>
-                    </div>
-                    <div class="newtab-shortcut-actions">
-                      <button
-                        class="icon-btn"
-                        type="button"
-                        title={t("editShortcut", lang)}
-                        aria-label={t("editShortcut", lang)}
-                        onclick={() => openShortcutForm(item)}
-                      >
-                        <Icon name="pencil" />
-                      </button>
-                      <button
-                        class="icon-btn"
-                        type="button"
-                        title={t("removeShortcut", lang)}
-                        aria-label={t("removeShortcut", lang)}
-                        onclick={() => removeShortcut(item.id)}
-                      >
-                        <Icon name="trash" />
-                      </button>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {:else}
-              <p class="newtab-drawer-empty" in:fade={{ duration: motionDuration(150) }}>{t("noCustomShortcuts", lang)}</p>
-            {/if}
-          </div>
-        {/if}
-      </div>
-    </aside>
-  {/if}
 </section>
+{/if}
+
+{#if visible && showCustomize}
+  <aside
+    id="newtab-customize-drawer"
+    class="newtab-customize-drawer"
+    aria-label={t("customizeNewTab", lang)}
+    transition:fly={{ x: 24, duration: motionDuration(220), easing: easeOutExpo }}
+  >
+    <div class="newtab-drawer-header">
+      <h2 class="newtab-drawer-title">{t("customizeNewTab", lang)}</h2>
+      <button
+        id="newtab-drawer-close-btn"
+        class="icon-btn"
+        type="button"
+        title={t("close", lang)}
+        aria-label={t("close", lang)}
+        onclick={() => (showCustomize = false)}
+      >
+        <Icon name="close" />
+      </button>
+    </div>
+
+    <div class="newtab-drawer-body">
+      <div class="newtab-customize-group">
+        <span class="newtab-customize-label">{t("shortcutsSource", lang)}</span>
+        <div class="newtab-mode-list" role="radiogroup" aria-label={t("shortcutsSource", lang)}>
+          {#each modeOptions as opt (opt.value)}
+            <button
+              class={["newtab-mode-option", effectiveMode === opt.value && "active"]}
+              type="button"
+              role="radio"
+              aria-checked={effectiveMode === opt.value}
+              onclick={() => {
+                if (opt.value === "recent" && showForm) hideShortcutForm();
+                onUpdateSetting({ new_tab_shortcuts_mode: opt.value });
+              }}
+            >
+              <span>{opt.label}</span>
+              {#if effectiveMode === opt.value}
+                <Icon name="check" />
+              {/if}
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="newtab-customize-group">
+        <span class="newtab-customize-label">{t("shortcutsCount", lang)}</span>
+        <div class="segmented" role="group" aria-label={t("shortcutsCount", lang)}>
+          {#each NEWTAB_SHORTCUTS_PRESETS as count (count)}
+            <button
+              class={["segmented-btn", effectiveLimit === count && "active"]}
+              type="button"
+              aria-pressed={effectiveLimit === count}
+              onclick={() => onUpdateSetting({ new_tab_shortcuts_limit: count })}
+            >{count}</button>
+          {/each}
+        </div>
+      </div>
+
+      {#if showAddTile}
+        <div class="newtab-customize-group" transition:slide={{ duration: motionDuration(200), easing: easeOutExpo }}>
+          <div class="newtab-drawer-section-head">
+            <span class="newtab-customize-label">{t("customShortcuts", lang)}</span>
+          </div>
+
+          {#if showForm}
+            {@render shortcutForm(true)}
+          {:else}
+            <button
+              id="newtab-drawer-add-btn"
+              class="newtab-drawer-add-btn"
+              type="button"
+              in:fade={{ duration: motionDuration(160) }}
+              onclick={() => openShortcutForm()}
+            >
+              <Icon name="plus" />
+              <span>{t("addShortcut", lang)}</span>
+            </button>
+          {/if}
+
+          {#if customShortcuts.length > 0}
+            <div class="newtab-shortcut-list">
+              {#each customShortcuts as item (item.id)}
+                <div
+                  class="newtab-shortcut-row"
+                  animate:flip={{ duration: motionDuration(200), easing: easeOutExpo }}
+                  transition:popover={{ y: -4, startScale: 0.96, duration: 170 }}
+                >
+                  <span class="newtab-shortcut-monogram">
+                    {#if monogramChar(item.url)}
+                      {monogramChar(item.url)}
+                    {:else}
+                      <Icon name="globe" />
+                    {/if}
+                  </span>
+                  <div class="newtab-shortcut-meta">
+                    <span class="newtab-shortcut-name">{entryTitle(item)}</span>
+                    <span class="newtab-shortcut-url">{hostFromUrl(item.url)}</span>
+                  </div>
+                  <div class="newtab-shortcut-actions">
+                    <button
+                      class="icon-btn"
+                      type="button"
+                      title={t("editShortcut", lang)}
+                      aria-label={t("editShortcut", lang)}
+                      onclick={() => openShortcutForm(item)}
+                    >
+                      <Icon name="pencil" />
+                    </button>
+                    <button
+                      class="icon-btn"
+                      type="button"
+                      title={t("removeShortcut", lang)}
+                      aria-label={t("removeShortcut", lang)}
+                      onclick={() => removeShortcut(item.id)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {:else}
+            <p class="newtab-drawer-empty" in:fade={{ duration: motionDuration(150) }}>{t("noCustomShortcuts", lang)}</p>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  </aside>
 {/if}

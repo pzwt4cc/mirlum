@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div id="chrome" class="chrome" data-tab-position="top">
+    <div id="chrome" class="chrome" data-tab-position="top" data-suggestions-mode="full">
       <nav class="tab-bar" aria-label="Tabs">
         <div class="sidebar-header">
           <span class="sidebar-brand">Mirlum</span>
@@ -68,6 +68,9 @@
               </svg>
             </span>
             <input id="address-input" class="address-input" type="text" placeholder="Search or enter address" spellcheck="false" aria-label="Address" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false" />
+            <div id="suggestions" class="suggestions" role="listbox" hidden>
+              <div id="suggestions-card" class="suggestions-card"></div>
+            </div>
           </div>
         </form>
         <div class="toolbar-actions">
@@ -145,9 +148,6 @@
         <button id="ctx-close" class="ctx-item" type="button" role="menuitem">Close tab</button>
       </div>
       <div id="folder-dropdown" class="popover-menu folder-dropdown" role="menu" hidden></div>
-      <div id="suggestions" class="suggestions" role="listbox" hidden>
-        <div id="suggestions-card" class="suggestions-card"></div>
-      </div>
       <section id="newtab-page" class="newtab-page" aria-label="New Tab" hidden>
         <div class="newtab-inner">
           <h1 class="newtab-brand">Mirlum</h1>
@@ -159,7 +159,10 @@
                   <path d="m20 20-3.5-3.5" />
                 </svg>
               </span>
-              <input id="newtab-search-input" class="address-input newtab-search-input" type="text" placeholder="Search or enter address" spellcheck="false" aria-label="Search or enter address" />
+              <input id="newtab-search-input" class="address-input newtab-search-input" type="text" placeholder="Search or enter address" spellcheck="false" aria-label="Search or enter address" aria-autocomplete="list" aria-controls="newtab-suggestions" aria-expanded="false" />
+              <div id="newtab-suggestions" class="suggestions newtab-suggestions" role="listbox" hidden>
+                <div id="newtab-suggestions-card" class="suggestions-card"></div>
+              </div>
             </div>
           </form>
           <div id="newtab-grid" class="newtab-grid"></div>
@@ -201,129 +204,179 @@
         <div class="library-header">
           <span class="settings-title">Settings</span>
         </div>
-        <div class="settings-body">
-          <div class="settings-section">
-            <h2 class="settings-section-title">Appearance</h2>
-            <div class="settings-card">
-              <div class="settings-item">
-                <div class="settings-item-meta">
-                  <span class="settings-item-label">Tab position</span>
-                  <span class="settings-item-desc">Show tabs along the top edge or inside a left sidebar</span>
-                </div>
-                <div class="segmented" role="group" aria-label="Tab position">
-                  <button id="settings-tab-top" class="segmented-btn active" type="button">Top</button>
-                  <button id="settings-tab-left" class="segmented-btn" type="button">Left</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-section">
-            <h2 class="settings-section-title">Search &amp; Startup</h2>
-            <div class="settings-card">
-              <div class="settings-item">
-                <div class="settings-item-meta">
-                  <span id="search-engine-label" class="settings-item-label">Default search engine</span>
-                  <span class="settings-item-desc">Used for queries entered in the address bar and New Tab</span>
-                </div>
-                <div id="search-engine-select" class="custom-select" data-value="duckduckgo">
-                  <button
-                    id="search-engine-trigger"
-                    class="custom-select-trigger"
-                    type="button"
-                    aria-haspopup="listbox"
-                    aria-expanded="false"
-                    aria-labelledby="search-engine-label search-engine-value"
-                  >
-                    <span id="search-engine-value" class="custom-select-value">DuckDuckGo</span>
-                    <span class="custom-select-chevron" aria-hidden="true">
-                      <svg viewBox="0 0 24 24">
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </span>
-                  </button>
-                  <div id="search-engine-menu" class="custom-select-menu" role="listbox" aria-labelledby="search-engine-label" hidden></div>
-                </div>
-              </div>
-              <div class="settings-item">
-                <div class="settings-item-meta">
-                  <label class="settings-item-label" for="home-page-input">Home page</label>
-                  <span class="settings-item-desc">Leave empty to start on the built-in New Tab page</span>
-                </div>
-                <input id="home-page-input" class="settings-input" type="text" placeholder="Blank / New Tab" spellcheck="false" />
-              </div>
-              <div class="settings-item">
-                <div class="settings-item-meta">
-                  <label class="settings-item-label" for="restore-session-toggle">Restore session</label>
-                  <span class="settings-item-desc">Reopen your previous tabs and folders on launch</span>
-                </div>
-                <input id="restore-session-toggle" class="toggle-switch" type="checkbox" />
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-section">
-            <h2 class="settings-section-title">Ad Blocker</h2>
-            <div class="settings-card">
-              <div class="settings-item">
-                <div class="settings-item-meta">
-                  <label class="settings-item-label" for="adblock-enabled-toggle">Enable ad blocker</label>
-                  <span class="settings-item-desc">Apply content blocking rules across open tabs</span>
-                </div>
-                <input id="adblock-enabled-toggle" class="toggle-switch" type="checkbox" />
-              </div>
-              <div class="settings-item settings-item-stack">
-                <div class="settings-item-head">
+        <div class="settings-shell">
+          <nav class="settings-nav" role="tablist" aria-label="Settings categories">
+            <button class="settings-nav-btn active" type="button" role="tab" aria-selected="true" data-settings-tab="appearance">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M9 4v16" />
+              </svg>
+              <span>Appearance</span>
+            </button>
+            <button class="settings-nav-btn" type="button" role="tab" aria-selected="false" data-settings-tab="search">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <span>Search &amp; Startup</span>
+            </button>
+            <button class="settings-nav-btn" type="button" role="tab" aria-selected="false" data-settings-tab="adblock">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
+              </svg>
+              <span>Ad Blocker</span>
+            </button>
+            <button class="settings-nav-btn" type="button" role="tab" aria-selected="false" data-settings-tab="data">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <ellipse cx="12" cy="5" rx="8" ry="3" />
+                <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+                <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
+              </svg>
+              <span>Data</span>
+            </button>
+          </nav>
+          <div class="settings-content">
+            <div class="settings-section" role="tabpanel" data-settings-pane="appearance">
+              <h2 class="settings-section-title">Appearance</h2>
+              <div class="settings-card">
+                <div class="settings-item">
                   <div class="settings-item-meta">
-                    <span class="settings-item-label">Filter lists</span>
-                    <span id="filters-status" class="settings-item-desc"></span>
+                    <span class="settings-item-label">Tab position</span>
+                    <span class="settings-item-desc">Show tabs along the top edge or inside a left sidebar</span>
                   </div>
-                  <button id="refresh-filters-btn" class="text-btn" type="button">Refresh lists</button>
+                  <div class="segmented" role="group" aria-label="Tab position">
+                    <button id="settings-tab-top" class="segmented-btn active" type="button" aria-pressed="true">Top</button>
+                    <button id="settings-tab-left" class="segmented-btn" type="button" aria-pressed="false">Left</button>
+                  </div>
                 </div>
-                <div id="filter-lists-info" class="filter-lists-info"></div>
-              </div>
-              <div class="settings-item settings-item-stack">
-                <div class="settings-item-head">
+                <div class="settings-item">
                   <div class="settings-item-meta">
-                    <label class="settings-item-label" for="custom-filters-input">Custom filters (custom.txt)</label>
-                    <span class="settings-item-desc">One filter rule per line, applied after saving</span>
+                    <span class="settings-item-label">Address bar suggestions</span>
+                    <span class="settings-item-desc">Match the address bar width or use a centered compact dropdown</span>
                   </div>
-                  <button id="save-custom-btn" class="text-btn primary-btn" type="button">Save &amp; apply</button>
+                  <div class="segmented" role="group" aria-label="Address bar suggestions width">
+                    <button id="settings-suggest-full" class="segmented-btn active" type="button" aria-pressed="true">Full width</button>
+                    <button id="settings-suggest-compact" class="segmented-btn" type="button" aria-pressed="false">Compact</button>
+                  </div>
                 </div>
-                <textarea id="custom-filters-input" class="settings-textarea" rows="6" spellcheck="false" placeholder="||example.com^"></textarea>
               </div>
             </div>
-          </div>
 
-          <div class="settings-section">
-            <h2 class="settings-section-title">Data</h2>
-            <div class="settings-card">
-              <div class="settings-item">
-                <div class="settings-item-meta">
-                  <span class="settings-item-label">Browsing history</span>
-                  <span class="settings-item-desc">Remove all locally stored visited URLs</span>
+            <div class="settings-section" role="tabpanel" data-settings-pane="search" hidden>
+              <h2 class="settings-section-title">Search &amp; Startup</h2>
+              <div class="settings-card">
+                <div class="settings-item">
+                  <div class="settings-item-meta">
+                    <span id="search-engine-label" class="settings-item-label">Default search engine</span>
+                    <span class="settings-item-desc">Used for queries entered in the address bar and New Tab</span>
+                  </div>
+                  <div id="search-engine-select" class="custom-select" data-value="duckduckgo">
+                    <button
+                      id="search-engine-trigger"
+                      class="custom-select-trigger"
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded="false"
+                      aria-labelledby="search-engine-label search-engine-value"
+                    >
+                      <span id="search-engine-value" class="custom-select-value">DuckDuckGo</span>
+                      <span class="custom-select-chevron" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </span>
+                    </button>
+                    <div id="search-engine-menu" class="custom-select-menu" role="listbox" aria-labelledby="search-engine-label" hidden></div>
+                  </div>
                 </div>
-                <div class="inline-confirm" data-confirm-group="history">
-                  <button id="settings-clear-history-btn" class="text-btn" type="button">Clear history</button>
-                  <div id="confirm-history-actions" class="inline-confirm-actions" hidden>
-                    <button id="confirm-history-cancel" class="text-btn" type="button">Cancel</button>
-                    <button id="confirm-history-yes" class="text-btn primary-btn" type="button">Confirm</button>
+                <div class="settings-item">
+                  <div class="settings-item-meta">
+                    <label class="settings-item-label" for="newtab-suggestions-toggle">New Tab suggestions</label>
+                    <span class="settings-item-desc">Show open tabs, history, and bookmarks below the New Tab search bar</span>
+                  </div>
+                  <input id="newtab-suggestions-toggle" class="toggle-switch" type="checkbox" checked />
+                </div>
+                <div class="settings-item">
+                  <div class="settings-item-meta">
+                    <label class="settings-item-label" for="home-page-input">Home page</label>
+                    <span class="settings-item-desc">Leave empty to start on the built-in New Tab page</span>
+                  </div>
+                  <input id="home-page-input" class="settings-input" type="text" placeholder="Blank / New Tab" spellcheck="false" />
+                </div>
+                <div class="settings-item">
+                  <div class="settings-item-meta">
+                    <label class="settings-item-label" for="restore-session-toggle">Restore session</label>
+                    <span class="settings-item-desc">Reopen your previous tabs and folders on launch</span>
+                  </div>
+                  <input id="restore-session-toggle" class="toggle-switch" type="checkbox" />
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section" role="tabpanel" data-settings-pane="adblock" hidden>
+              <h2 class="settings-section-title">Ad Blocker</h2>
+              <div class="settings-card">
+                <div class="settings-item">
+                  <div class="settings-item-meta">
+                    <label class="settings-item-label" for="adblock-enabled-toggle">Enable ad blocker</label>
+                    <span class="settings-item-desc">Apply content blocking rules across open tabs</span>
+                  </div>
+                  <input id="adblock-enabled-toggle" class="toggle-switch" type="checkbox" />
+                </div>
+                <div class="settings-item settings-item-stack">
+                  <div class="settings-item-head">
+                    <div class="settings-item-meta">
+                      <span class="settings-item-label">Filter lists</span>
+                      <span id="filters-status" class="settings-item-desc"></span>
+                    </div>
+                    <button id="refresh-filters-btn" class="text-btn" type="button">Refresh lists</button>
+                  </div>
+                  <div id="filter-lists-info" class="filter-lists-info"></div>
+                </div>
+                <div class="settings-item settings-item-stack">
+                  <div class="settings-item-head">
+                    <div class="settings-item-meta">
+                      <label class="settings-item-label" for="custom-filters-input">Custom filters (custom.txt)</label>
+                      <span class="settings-item-desc">One filter rule per line, applied after saving</span>
+                    </div>
+                    <button id="save-custom-btn" class="text-btn primary-btn" type="button">Save &amp; apply</button>
+                  </div>
+                  <textarea id="custom-filters-input" class="settings-textarea" rows="6" spellcheck="false" placeholder="||example.com^"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section" role="tabpanel" data-settings-pane="data" hidden>
+              <h2 class="settings-section-title">Data</h2>
+              <div class="settings-card">
+                <div class="settings-item">
+                  <div class="settings-item-meta">
+                    <span class="settings-item-label">Browsing history</span>
+                    <span class="settings-item-desc">Remove all locally stored visited URLs</span>
+                  </div>
+                  <div class="inline-confirm" data-confirm-group="history">
+                    <button id="settings-clear-history-btn" class="text-btn" type="button">Clear history</button>
+                    <div id="confirm-history-actions" class="inline-confirm-actions" hidden>
+                      <button id="confirm-history-cancel" class="text-btn" type="button">Cancel</button>
+                      <button id="confirm-history-yes" class="text-btn primary-btn" type="button">Confirm</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="settings-item">
+                  <div class="settings-item-meta">
+                    <span class="settings-item-label">Filter cache</span>
+                    <span class="settings-item-desc">Delete downloaded filter lists while keeping custom.txt</span>
+                  </div>
+                  <div class="inline-confirm" data-confirm-group="filters">
+                    <button id="clear-filter-cache-btn" class="text-btn" type="button">Clear cache</button>
+                    <div id="confirm-filters-actions" class="inline-confirm-actions" hidden>
+                      <button id="confirm-filters-cancel" class="text-btn" type="button">Cancel</button>
+                      <button id="confirm-filters-yes" class="text-btn primary-btn" type="button">Confirm</button>
+                    </div>
                   </div>
                 </div>
               </div>
-              <div class="settings-item">
-                <div class="settings-item-meta">
-                  <span class="settings-item-label">Filter cache</span>
-                  <span class="settings-item-desc">Delete downloaded filter lists while keeping custom.txt</span>
-                </div>
-                <div class="inline-confirm" data-confirm-group="filters">
-                  <button id="clear-filter-cache-btn" class="text-btn" type="button">Clear cache</button>
-                  <div id="confirm-filters-actions" class="inline-confirm-actions" hidden>
-                    <button id="confirm-filters-cancel" class="text-btn" type="button">Cancel</button>
-                    <button id="confirm-filters-yes" class="text-btn primary-btn" type="button">Confirm</button>
-                  </div>
-                </div>
-              </div>
+              <p id="data-status" class="settings-data-status" aria-live="polite"></p>
             </div>
           </div>
         </div>

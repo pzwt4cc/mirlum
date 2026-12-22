@@ -70,6 +70,10 @@ const ctxCloseBtn = document.getElementById("ctx-close");
 const newtabPage = document.getElementById("newtab-page");
 const newtabSearchForm = document.getElementById("newtab-search-form");
 const newtabSearchInput = document.getElementById("newtab-search-input");
+const newtabSuggestionsBox = document.getElementById("newtab-suggestions");
+const newtabSuggestionsCard = document.getElementById("newtab-suggestions-card");
+const addressWrap = input.parentElement;
+const newtabSearchWrap = newtabSearchInput.parentElement;
 const newtabGrid = document.getElementById("newtab-grid");
 const shortcutForm = document.getElementById("shortcut-form");
 const shortcutTitleInput = document.getElementById("shortcut-title-input");
@@ -88,6 +92,12 @@ const settingsBtn = document.getElementById("settings-btn");
 const settingsPanel = document.getElementById("settings-panel");
 const settingsTabTop = document.getElementById("settings-tab-top");
 const settingsTabLeft = document.getElementById("settings-tab-left");
+const settingsSuggestFull = document.getElementById("settings-suggest-full");
+const settingsSuggestCompact = document.getElementById("settings-suggest-compact");
+const newtabSuggestionsToggle = document.getElementById("newtab-suggestions-toggle");
+const dataStatus = document.getElementById("data-status");
+const settingsNavBtns = Array.from(document.querySelectorAll(".settings-nav-btn"));
+const settingsPanes = Array.from(document.querySelectorAll("[data-settings-pane]"));
 const searchEngineRoot = document.getElementById("search-engine-select");
 const searchEngineTrigger = document.getElementById("search-engine-trigger");
 const searchEngineValue = document.getElementById("search-engine-value");
@@ -133,12 +143,12 @@ let pendingRenameFolderId = null;
 let dragTabId = null;
 let escapeHandledAt = 0;
 let activeLibraryTab = "history";
-let suggestions = [];
-let selectedSuggestion = -1;
-let suggestRequestId = 0;
 let lastOverlayHeight = 0;
 let tabPosition = "top";
 let adblockEnabled = true;
+let addressSuggestionsMode = "full";
+let newtabSuggestionsEnabled = true;
+let activeSettingsCategory = "appearance";
 
 const tabElements = new Map();
 const folderElements = new Map();
@@ -300,7 +310,9 @@ function applyTabPosition(position) {
   tabPositionBtn.setAttribute("aria-label", isLeft ? "Switch to top tabs" : "Switch to sidebar tabs");
   tabPositionBtn.title = isLeft ? "Top tabs" : "Sidebar tabs";
   settingsTabTop.classList.toggle("active", !isLeft);
+  settingsTabTop.setAttribute("aria-pressed", String(!isLeft));
   settingsTabLeft.classList.toggle("active", isLeft);
+  settingsTabLeft.setAttribute("aria-pressed", String(isLeft));
   if (changed) {
     hideFolderDropdown();
     hideTabContextMenu();
@@ -309,10 +321,46 @@ function applyTabPosition(position) {
   }
 }
 
+function applyAddressSuggestionsMode(mode) {
+  const next = mode === "compact" ? "compact" : "full";
+  addressSuggestionsMode = next;
+  chrome.dataset.suggestionsMode = next;
+  const isCompact = next === "compact";
+  settingsSuggestFull.classList.toggle("active", !isCompact);
+  settingsSuggestFull.setAttribute("aria-pressed", String(!isCompact));
+  settingsSuggestCompact.classList.toggle("active", isCompact);
+  settingsSuggestCompact.setAttribute("aria-pressed", String(isCompact));
+  syncOverlayHeight();
+}
+
+function setSettingsCategory(category) {
+  activeSettingsCategory = category;
+  searchEngineControl.close();
+  resetInlineConfirm();
+  for (const btn of settingsNavBtns) {
+    const active = btn.dataset.settingsTab === category;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  }
+  for (const pane of settingsPanes) {
+    pane.hidden = pane.dataset.settingsPane !== category;
+  }
+}
+
 function applySettings(settings) {
   if (!settings) return;
   if (settings.tab_position) {
     applyTabPosition(settings.tab_position);
+  }
+  if (settings.address_suggestions_mode) {
+    applyAddressSuggestionsMode(settings.address_suggestions_mode);
+  }
+  if (typeof settings.newtab_suggestions_enabled === "boolean") {
+    newtabSuggestionsEnabled = settings.newtab_suggestions_enabled;
+    newtabSuggestionsToggle.checked = newtabSuggestionsEnabled;
+    if (!newtabSuggestionsEnabled) {
+      newtabSuggest.hide();
+    }
   }
   if (settings.search_engine) {
     searchEngineControl.setValue(settings.search_engine);
@@ -360,6 +408,9 @@ function applyFilterStatus(status) {
   refreshFiltersBtn.disabled = busy;
   saveCustomBtn.disabled = busy;
   filtersStatus.textContent = status.message || "";
+  if (activeSettingsCategory === "data") {
+    dataStatus.textContent = status.message || "";
+  }
   if (!busy && activeInternalPage === INTERNAL_SETTINGS) {
     loadFilterListsInfo();
   }
@@ -524,9 +575,12 @@ function openFolderDropdown(folder, anchorEl) {
 function syncOverlayHeight() {
   let height = 0;
   suggestionsBox.style.height = "";
-  if (suggestions.length > 0 && !suggestionsBox.hidden) {
-    height = Math.min(SUGGESTION_MAX_HEIGHT, suggestions.length * SUGGESTION_ROW_HEIGHT + 30);
-    suggestionsBox.style.height = `${height}px`;
+  const count = addressSuggest ? addressSuggest.count() : 0;
+  if (count > 0 && !suggestionsBox.hidden) {
+    height = Math.min(SUGGESTION_MAX_HEIGHT, count * SUGGESTION_ROW_HEIGHT + 30);
+    if (addressSuggestionsMode === "compact") {
+      suggestionsBox.style.height = `${height}px`;
+    }
   } else if ((contextMenuTabId !== null || openFolderDropdownId !== null) && tabPosition === "top") {
     height = MENU_OVERLAY_HEIGHT;
   } else if (findOpen) {
@@ -684,6 +738,7 @@ function syncInternalPage(url) {
     renderNewTabGrid();
   } else {
     hideShortcutForm();
+    newtabSuggest.hide();
   }
   if (isDownloads) {
     renderDownloads();
@@ -1153,114 +1208,68 @@ function createEntryText(entry) {
   return wrap;
 }
 
-function hideSuggestions() {
-  suggestRequestId += 1;
-  suggestions = [];
-  selectedSuggestion = -1;
-  suggestionsBox.hidden = true;
-  suggestionsCard.replaceChildren();
-  input.setAttribute("aria-expanded", "false");
-  syncOverlayHeight();
-}
+function buildSuggestionRow(item, isSelected, onPick) {
+  const row = document.createElement("div");
+  row.className = isSelected ? "suggestion-row selected" : "suggestion-row";
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", String(isSelected));
+  row.title = item.url || item.title;
 
-function openSuggestionItem(item, inNewTab) {
-  hideSuggestions();
-  input.blur();
+  const icon = document.createElement("span");
+  icon.className = "suggestion-icon";
   if (item.kind === "tab") {
-    invoke("tab_switch", { id: item.tabId }).catch(() => {});
-    return;
-  }
-  openUrl(item.url, inNewTab);
-}
-
-function renderSuggestions() {
-  suggestionsCard.replaceChildren();
-  if (suggestions.length === 0) {
-    suggestionsBox.hidden = true;
-    input.setAttribute("aria-expanded", "false");
-    syncOverlayHeight();
-    return;
+    icon.append(createSvgIcon(ICONS.tab));
+  } else if (item.is_bookmark) {
+    icon.append(createSvgIcon(ICONS.star));
+  } else if (item.kind === "search") {
+    icon.append(createSvgIcon(ICONS.search));
+  } else {
+    icon.append(createSvgIcon(ICONS.globe));
   }
 
-  suggestions.forEach((item, index) => {
-    const row = document.createElement("div");
-    row.className = index === selectedSuggestion ? "suggestion-row selected" : "suggestion-row";
-    row.setAttribute("role", "option");
-    row.setAttribute("aria-selected", String(index === selectedSuggestion));
-    row.title = item.url || item.title;
+  const text = document.createElement("div");
+  text.className = "suggestion-inline-text";
 
-    const icon = document.createElement("span");
-    icon.className = "suggestion-icon";
-    if (item.kind === "tab") {
-      icon.append(createSvgIcon(ICONS.tab));
-    } else if (item.is_bookmark) {
-      icon.append(createSvgIcon(ICONS.star));
-    } else if (item.kind === "search") {
-      icon.append(createSvgIcon(ICONS.search));
-    } else {
-      icon.append(createSvgIcon(ICONS.globe));
-    }
+  const title = document.createElement("span");
+  title.className = "suggestion-title";
+  title.textContent = entryTitle(item);
+  text.append(title);
 
-    const text = document.createElement("div");
-    text.className = "suggestion-inline-text";
+  if (item.url) {
+    const urlSpan = document.createElement("span");
+    urlSpan.className = "suggestion-url";
+    urlSpan.textContent = item.url;
+    text.append(urlSpan);
+  }
 
-    const title = document.createElement("span");
-    title.className = "suggestion-title";
-    title.textContent = entryTitle(item);
-    text.append(title);
+  row.append(icon, text);
 
-    if (item.url) {
-      const urlSpan = document.createElement("span");
-      urlSpan.className = "suggestion-url";
-      urlSpan.textContent = item.url;
-      text.append(urlSpan);
-    }
+  if (item.kind === "tab") {
+    const kind = document.createElement("span");
+    kind.className = "suggestion-kind";
+    kind.textContent = "Switch";
+    row.append(kind);
+  } else if (item.is_bookmark) {
+    const kind = document.createElement("span");
+    kind.className = "suggestion-kind";
+    kind.textContent = "Bookmark";
+    row.append(kind);
+  }
 
-    row.append(icon, text);
-
-    if (item.kind === "tab") {
-      const kind = document.createElement("span");
-      kind.className = "suggestion-kind";
-      kind.textContent = "Switch";
-      row.append(kind);
-    } else if (item.is_bookmark) {
-      const kind = document.createElement("span");
-      kind.className = "suggestion-kind";
-      kind.textContent = "Bookmark";
-      row.append(kind);
-    }
-
-    row.addEventListener("mousedown", (event) => {
-      event.preventDefault();
-      openSuggestionItem(item, event.ctrlKey || event.metaKey);
-    });
-    suggestionsCard.append(row);
+  row.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    onPick(item, event.ctrlKey || event.metaKey);
   });
-
-  suggestionsBox.hidden = false;
-  input.setAttribute("aria-expanded", "true");
-  syncOverlayHeight();
+  return row;
 }
 
-function updateSelectedSuggestion(nextIndex) {
-  selectedSuggestion = nextIndex;
-  const rows = suggestionsCard.children;
-  for (let i = 0; i < rows.length; i += 1) {
-    const selected = i === selectedSuggestion;
-    rows[i].classList.toggle("selected", selected);
-    rows[i].setAttribute("aria-selected", String(selected));
-  }
-}
-
-function refreshSuggestions(rawQuery) {
-  const query = (rawQuery || "").trim();
-  const needle = query.toLowerCase();
-  const tabMatches = [];
+function matchTabSuggestions(needle) {
+  const matches = [];
   for (const tab of tabs) {
     if (!tab.url && !tab.title) continue;
     const hay = `${tab.title || ""} ${tab.url || ""}`.toLowerCase();
     if (!needle || hay.includes(needle)) {
-      tabMatches.push({
+      matches.push({
         kind: "tab",
         tabId: tab.id,
         title: tabLabel(tab),
@@ -1268,51 +1277,189 @@ function refreshSuggestions(rawQuery) {
         is_bookmark: false,
       });
     }
-    if (tabMatches.length >= 3) break;
+    if (matches.length >= 3) break;
+  }
+  return matches;
+}
+
+function createSuggestionsController({ inputEl, wrapEl, boxEl, cardEl, isEnabled, isOverlay, requireQuery = false, onOpen, onBlur }) {
+  let items = [];
+  let selected = -1;
+  let requestId = 0;
+
+  function syncOverlay() {
+    if (isOverlay) syncOverlayHeight();
   }
 
-  if (!query) {
-    const seen = new Set(tabMatches.map((m) => m.url).filter(Boolean));
-    const extras = [];
-    for (const h of library.history) {
-      if (tabMatches.length + extras.length >= 6) break;
-      if (!seen.has(h.url)) {
-        seen.add(h.url);
-        extras.push({ kind: "history", title: h.title, url: h.url, is_bookmark: false });
-      }
+  function hide() {
+    requestId += 1;
+    items = [];
+    selected = -1;
+    boxEl.hidden = true;
+    cardEl.replaceChildren();
+    inputEl.setAttribute("aria-expanded", "false");
+    syncOverlay();
+  }
+
+  function openItem(item, inNewTab) {
+    hide();
+    inputEl.blur();
+    if (onOpen) onOpen();
+    if (item.kind === "tab") {
+      invoke("tab_switch", { id: item.tabId }).catch(() => {});
+      return;
     }
-    suggestions = [...tabMatches, ...extras];
-    selectedSuggestion = -1;
-    renderSuggestions();
-    return;
+    openUrl(item.url, inNewTab);
   }
 
-  const requestId = suggestRequestId + 1;
-  suggestRequestId = requestId;
-  invoke("get_suggestions", { query })
-    .then((items) => {
-      if (requestId !== suggestRequestId || document.activeElement !== input) return;
-      const remote = Array.isArray(items) ? items : [];
+  function render() {
+    cardEl.replaceChildren();
+    if (!isEnabled() || items.length === 0) {
+      boxEl.hidden = true;
+      inputEl.setAttribute("aria-expanded", "false");
+      syncOverlay();
+      return;
+    }
+    items.forEach((item, index) => {
+      cardEl.append(buildSuggestionRow(item, index === selected, openItem));
+    });
+    boxEl.hidden = false;
+    inputEl.setAttribute("aria-expanded", "true");
+    syncOverlay();
+  }
+
+  function setSelected(nextIndex) {
+    selected = nextIndex;
+    const rows = cardEl.children;
+    for (let i = 0; i < rows.length; i += 1) {
+      const active = i === selected;
+      rows[i].classList.toggle("selected", active);
+      rows[i].setAttribute("aria-selected", String(active));
+    }
+  }
+
+  function refresh(rawQuery) {
+    if (!isEnabled()) {
+      hide();
+      return;
+    }
+    const query = (rawQuery || "").trim();
+    if (!query && requireQuery) {
+      hide();
+      return;
+    }
+    const tabMatches = matchTabSuggestions(query.toLowerCase());
+    if (!query) {
       const seen = new Set(tabMatches.map((m) => m.url).filter(Boolean));
-      const merged = [...tabMatches];
-      for (const item of remote) {
-        if (merged.length >= 6) break;
-        if (!seen.has(item.url)) {
-          seen.add(item.url);
-          merged.push({ ...item, kind: "history" });
+      const extras = [];
+      for (const h of library.history) {
+        if (tabMatches.length + extras.length >= 6) break;
+        if (!seen.has(h.url)) {
+          seen.add(h.url);
+          extras.push({ kind: "history", title: h.title, url: h.url, is_bookmark: false });
         }
       }
-      suggestions = merged;
-      selectedSuggestion = -1;
-      renderSuggestions();
-    })
-    .catch(() => {
-      if (requestId === suggestRequestId) {
-        suggestions = tabMatches;
-        selectedSuggestion = -1;
-        renderSuggestions();
+      items = [...tabMatches, ...extras];
+      selected = -1;
+      render();
+      return;
+    }
+    const currentRequest = requestId + 1;
+    requestId = currentRequest;
+    invoke("get_suggestions", { query })
+      .then((remoteItems) => {
+        if (currentRequest !== requestId || document.activeElement !== inputEl || !isEnabled()) return;
+        const remote = Array.isArray(remoteItems) ? remoteItems : [];
+        const seen = new Set(tabMatches.map((m) => m.url).filter(Boolean));
+        const merged = [...tabMatches];
+        for (const item of remote) {
+          if (merged.length >= 6) break;
+          if (!seen.has(item.url)) {
+            seen.add(item.url);
+            merged.push({ ...item, kind: "history" });
+          }
+        }
+        items = merged;
+        selected = -1;
+        render();
+      })
+      .catch(() => {
+        if (currentRequest === requestId && isEnabled()) {
+          items = tabMatches;
+          selected = -1;
+          render();
+        }
+      });
+  }
+
+  inputEl.addEventListener("focus", () => refresh(inputEl.value));
+  inputEl.addEventListener("input", () => refresh(inputEl.value));
+  inputEl.addEventListener("keydown", (event) => {
+    if (items.length === 0 || boxEl.hidden) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setSelected((selected + 1) % items.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setSelected(selected <= 0 ? items.length - 1 : selected - 1);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+    } else if (event.key === "Enter" && selected >= 0) {
+      const item = items[selected];
+      if (item) {
+        event.preventDefault();
+        openItem(item, event.ctrlKey || event.metaKey);
       }
-    });
+    }
+  });
+  inputEl.addEventListener("blur", () => {
+    hide();
+    if (onBlur) onBlur();
+  });
+
+  return {
+    hide,
+    refresh,
+    count: () => items.length,
+    isOpen: () => items.length > 0 || !boxEl.hidden,
+    contains: (target) => wrapEl.contains(target),
+  };
+}
+
+const addressSuggest = createSuggestionsController({
+  inputEl: input,
+  wrapEl: addressWrap,
+  boxEl: suggestionsBox,
+  cardEl: suggestionsCard,
+  isEnabled: () => true,
+  isOverlay: true,
+  onBlur: () => {
+    input.value = currentUrl;
+  },
+});
+
+const newtabSuggest = createSuggestionsController({
+  inputEl: newtabSearchInput,
+  wrapEl: newtabSearchWrap,
+  boxEl: newtabSuggestionsBox,
+  cardEl: newtabSuggestionsCard,
+  isEnabled: () => newtabSuggestionsEnabled && !newtabPage.hidden,
+  isOverlay: false,
+  requireQuery: true,
+  onOpen: () => {
+    newtabSearchInput.value = "";
+  },
+});
+
+function hideSuggestions() {
+  addressSuggest.hide();
+  newtabSuggest.hide();
+}
+
+function refreshSuggestions(rawQuery) {
+  addressSuggest.refresh(rawQuery);
 }
 
 function openInternalTab(targetUrl) {
@@ -1534,7 +1681,7 @@ function handleEscape() {
     hideTabContextMenu();
     return true;
   }
-  if (suggestions.length > 0 || !suggestionsBox.hidden) {
+  if (addressSuggest.isOpen() || newtabSuggest.isOpen()) {
     hideSuggestions();
     return true;
   }
@@ -1657,6 +1804,30 @@ settingsTabLeft.addEventListener("click", () => {
     .then(applySettings)
     .catch(() => {});
 });
+
+settingsSuggestFull.addEventListener("click", () => {
+  invoke("update_settings", { patch: { address_suggestions_mode: "full" } })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+settingsSuggestCompact.addEventListener("click", () => {
+  invoke("update_settings", { patch: { address_suggestions_mode: "compact" } })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+newtabSuggestionsToggle.addEventListener("change", () => {
+  invoke("update_settings", { patch: { newtab_suggestions_enabled: newtabSuggestionsToggle.checked } })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+for (const btn of settingsNavBtns) {
+  btn.addEventListener("click", () => {
+    setSettingsCategory(btn.dataset.settingsTab);
+  });
+}
 
 function createCustomSelect({ root, trigger, valueEl, menu, options, onChange }) {
   let value = options[0] ? options[0].value : "";
@@ -1831,7 +2002,7 @@ confirmHistoryYes.addEventListener("click", () => {
   invoke("history_clear")
     .then((snap) => {
       applyLibraryState(snap);
-      applyFilterStatus({ busy: false, message: "History cleared" });
+      dataStatus.textContent = "History cleared";
     })
     .catch(() => {});
 });
@@ -1846,7 +2017,9 @@ confirmFiltersCancel.addEventListener("click", resetInlineConfirm);
 confirmFiltersYes.addEventListener("click", () => {
   resetInlineConfirm();
   invoke("clear_filter_cache").catch((err) => {
-    applyFilterStatus({ busy: false, message: String(err) });
+    const msg = String(err);
+    dataStatus.textContent = msg;
+    applyFilterStatus({ busy: false, message: msg });
   });
 });
 
@@ -1890,6 +2063,12 @@ document.addEventListener("click", (event) => {
   }
   if (searchEngineControl.isOpen() && !searchEngineControl.contains(event.target)) {
     searchEngineControl.close();
+  }
+  if (addressSuggest.isOpen() && !addressSuggest.contains(event.target)) {
+    addressSuggest.hide();
+  }
+  if (newtabSuggest.isOpen() && !newtabSuggest.contains(event.target)) {
+    newtabSuggest.hide();
   }
 });
 
@@ -1937,41 +2116,6 @@ historyClearBtn.addEventListener("click", () => {
   invoke("history_clear").then(applyLibraryState).catch(() => {});
 });
 
-input.addEventListener("focus", () => {
-  refreshSuggestions(input.value);
-});
-
-input.addEventListener("input", () => {
-  refreshSuggestions(input.value);
-});
-
-input.addEventListener("keydown", (event) => {
-  if (suggestions.length === 0) return;
-  if (event.key === "ArrowDown") {
-    event.preventDefault();
-    updateSelectedSuggestion((selectedSuggestion + 1) % suggestions.length);
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    const next = selectedSuggestion <= 0 ? suggestions.length - 1 : selectedSuggestion - 1;
-    updateSelectedSuggestion(next);
-  } else if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    hideSuggestions();
-  } else if (event.key === "Enter" && selectedSuggestion >= 0) {
-    const item = suggestions[selectedSuggestion];
-    if (item) {
-      event.preventDefault();
-      openSuggestionItem(item, event.ctrlKey || event.metaKey);
-    }
-  }
-});
-
-input.addEventListener("blur", () => {
-  hideSuggestions();
-  input.value = currentUrl;
-});
-
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const value = input.value.trim();
@@ -1990,6 +2134,7 @@ reloadBtn.addEventListener("click", () => {
   }
 });
 
+setSettingsCategory(activeSettingsCategory);
 invoke("set_ui_overlay", { height: 0 }).catch(() => {});
 invoke("get_tabs_state").then(renderTabs).catch(() => {});
 invoke("get_settings").then(applySettings).catch(() => {});

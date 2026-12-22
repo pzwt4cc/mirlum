@@ -23,6 +23,14 @@ pub enum SearchEngine {
     Startpage,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AddressSuggestionsMode {
+    #[default]
+    Full,
+    Compact,
+}
+
 impl SearchEngine {
     pub fn search_url(self) -> &'static str {
         match self {
@@ -48,6 +56,9 @@ pub struct AppSettings {
     pub home_page: String,
     #[serde(default = "default_true")]
     pub adblock_enabled: bool,
+    pub address_suggestions_mode: AddressSuggestionsMode,
+    #[serde(default = "default_true")]
+    pub newtab_suggestions_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -58,6 +69,8 @@ impl Default for AppSettings {
             restore_session: true,
             home_page: String::new(),
             adblock_enabled: true,
+            address_suggestions_mode: AddressSuggestionsMode::Full,
+            newtab_suggestions_enabled: true,
         }
     }
 }
@@ -70,6 +83,8 @@ pub struct SettingsPatch {
     pub restore_session: Option<bool>,
     pub home_page: Option<String>,
     pub adblock_enabled: Option<bool>,
+    pub address_suggestions_mode: Option<AddressSuggestionsMode>,
+    pub newtab_suggestions_enabled: Option<bool>,
 }
 
 pub struct SettingsStore {
@@ -144,6 +159,12 @@ impl SettingsStore {
         if let Some(adblock_enabled) = patch.adblock_enabled {
             self.settings.adblock_enabled = adblock_enabled;
         }
+        if let Some(mode) = patch.address_suggestions_mode {
+            self.settings.address_suggestions_mode = mode;
+        }
+        if let Some(enabled) = patch.newtab_suggestions_enabled {
+            self.settings.newtab_suggestions_enabled = enabled;
+        }
         self.save();
         self.settings.clone()
     }
@@ -151,18 +172,28 @@ impl SettingsStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppSettings, SearchEngine, SettingsPatch, SettingsStore, TabPosition};
+    use super::{
+        AddressSuggestionsMode, AppSettings, SearchEngine, SettingsPatch, SettingsStore,
+        TabPosition,
+    };
     use std::fs;
+    use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    #[test]
-    fn persists_updates_and_recovers_from_corrupt_file() {
+    fn temp_dir(label: &str) -> PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("mirlum-settings-test-{stamp}"));
+        let dir = std::env::temp_dir().join(format!("mirlum-{label}-{stamp}"));
         fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+
+    #[test]
+    fn persists_updates_and_recovers_from_corrupt_file() {
+        let dir = temp_dir("settings-test");
 
         let corrupt = dir.join("settings.json");
         fs::write(&corrupt, "{not valid json").unwrap();
@@ -175,6 +206,8 @@ mod tests {
             restore_session: Some(false),
             home_page: Some("https://example.com/".to_string()),
             adblock_enabled: Some(false),
+            address_suggestions_mode: Some(AddressSuggestionsMode::Compact),
+            newtab_suggestions_enabled: Some(false),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -184,6 +217,32 @@ mod tests {
         assert!(!got.restore_session);
         assert_eq!(got.home_page, "https://example.com/");
         assert!(!got.adblock_enabled);
+        assert_eq!(got.address_suggestions_mode, AddressSuggestionsMode::Compact);
+        assert!(!got.newtab_suggestions_enabled);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn defaults_new_fields_when_loading_legacy_json() {
+        let dir = temp_dir("settings-legacy");
+        let legacy = r#"{
+            "tab_position": "left",
+            "search_engine": "google",
+            "restore_session": false,
+            "home_page": "https://example.org",
+            "adblock_enabled": false
+        }"#;
+        fs::write(dir.join("settings.json"), legacy).unwrap();
+
+        let loaded = SettingsStore::load(dir.clone()).get();
+        assert_eq!(loaded.tab_position, TabPosition::Left);
+        assert_eq!(loaded.search_engine, SearchEngine::Google);
+        assert!(!loaded.restore_session);
+        assert_eq!(loaded.home_page, "https://example.org");
+        assert!(!loaded.adblock_enabled);
+        assert_eq!(loaded.address_suggestions_mode, AddressSuggestionsMode::Full);
+        assert!(loaded.newtab_suggestions_enabled);
 
         let _ = fs::remove_dir_all(&dir);
     }

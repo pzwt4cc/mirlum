@@ -18,59 +18,86 @@ use crate::{
     UI_LABEL, WINDOW_LABEL,
 };
 
+const WM_SOCKET_VARS: &[&str] = &[
+    "HYPRLAND_INSTANCE_SIGNATURE",
+    "SWAYSOCK",
+    "I3SOCK",
+    "NIRI_SOCKET",
+    "BSPWM_SOCKET",
+    "RIVER_SOCKET",
+    "UMBRIEL_SOCKET",
+];
+const WM_SESSION_VARS: &[&str] = &[
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_DESKTOP",
+    "DESKTOP_SESSION",
+    "WINDOW_MANAGER",
+];
 const TILING_WMS: &[&str] = &[
-    "hyprland", "sway", "i3", "bspwm", "awesome", "dwm", "river", "niri",
+    "hyprland", "sway", "i3", "bspwm", "awesome", "dwm", "river", "niri", "umbriel",
 ];
 const FULL_CONTROL_DES: &[&str] = &[
     "gnome", "kde", "plasma", "xfce", "cinnamon", "mate", "budgie", "lxqt", "cosmic",
 ];
 
-fn detect_window_controls_mode(is_windows: bool, envs: &[(&str, &str)]) -> &'static str {
+fn detect_window_controls_mode_with_reason(
+    is_windows: bool,
+    envs: &[(&str, &str)],
+) -> (&'static str, String) {
     if is_windows {
-        return "full";
-    }
-    let has_socket = envs.iter().any(|(k, v)| {
-        matches!(*k, "HYPRLAND_INSTANCE_SIGNATURE" | "SWAYSOCK" | "I3SOCK") && !v.trim().is_empty()
-    });
-    if has_socket {
-        return "close-only";
+        return ("full", "windows".to_string());
     }
     for (k, v) in envs {
-        if !matches!(*k, "XDG_CURRENT_DESKTOP" | "DESKTOP_SESSION") {
+        if WM_SOCKET_VARS.contains(k) && !v.trim().is_empty() {
+            return ("close-only", format!("socket:{k}"));
+        }
+    }
+    let mut matched_de: Option<String> = None;
+    for (k, v) in envs {
+        if !WM_SESSION_VARS.contains(k) {
             continue;
         }
-        for token in v.split(|c: char| matches!(c, ':' | ';' | '/' | ',') || c.is_whitespace()) {
-            let lower = token.trim().to_ascii_lowercase();
-            if lower.is_empty() {
-                continue;
-            }
-            if TILING_WMS.iter().any(|wm| lower == *wm) {
-                return "close-only";
-            }
-            if FULL_CONTROL_DES.iter().any(|de| lower.contains(de)) {
-                return "full";
+        let lower = v.to_ascii_lowercase();
+        if let Some(wm) = TILING_WMS.iter().find(|wm| lower.contains(*wm)) {
+            return ("close-only", format!("wm:{k}:{wm}"));
+        }
+        if matched_de.is_none() {
+            if let Some(de) = FULL_CONTROL_DES.iter().find(|de| lower.contains(*de)) {
+                matched_de = Some(format!("de:{k}:{de}"));
             }
         }
     }
-    "full"
+    if let Some(reason) = matched_de {
+        return ("full", reason);
+    }
+    ("full", "default".to_string())
+}
+
+#[cfg(test)]
+fn detect_window_controls_mode(is_windows: bool, envs: &[(&str, &str)]) -> &'static str {
+    detect_window_controls_mode_with_reason(is_windows, envs).0
 }
 
 #[tauri::command]
 pub(crate) fn get_window_controls_mode() -> &'static str {
     let is_windows = cfg!(target_os = "windows");
-    let keys = [
-        "HYPRLAND_INSTANCE_SIGNATURE",
-        "SWAYSOCK",
-        "I3SOCK",
-        "XDG_CURRENT_DESKTOP",
-        "DESKTOP_SESSION",
-    ];
-    let owned: Vec<(&str, String)> = keys
+    let owned: Vec<(&str, String)> = WM_SOCKET_VARS
         .iter()
+        .chain(WM_SESSION_VARS.iter())
         .filter_map(|&k| std::env::var(k).ok().map(|v| (k, v)))
         .collect();
     let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    detect_window_controls_mode(is_windows, &refs)
+    let (mode, reason) = detect_window_controls_mode_with_reason(is_windows, &refs);
+    let env_summary = if refs.is_empty() {
+        "<none>".to_string()
+    } else {
+        refs.iter()
+            .map(|(k, v)| format!("{k}={v:?}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    eprintln!("window controls mode: {mode} (reason: {reason}, env: {env_summary})");
+    mode
 }
 
 #[tauri::command]
@@ -1123,22 +1150,62 @@ mod tests {
             "close-only"
         );
         assert_eq!(
+            detect_window_controls_mode(false, &[("NIRI_SOCKET", "/run/niri.sock")]),
+            "close-only"
+        );
+        assert_eq!(
+            detect_window_controls_mode(false, &[("BSPWM_SOCKET", "/tmp/bspwm.sock")]),
+            "close-only"
+        );
+        assert_eq!(
+            detect_window_controls_mode(false, &[("RIVER_SOCKET", "/run/river.sock")]),
+            "close-only"
+        );
+        assert_eq!(
+            detect_window_controls_mode(false, &[("UMBRIEL_SOCKET", "/run/umbriel.sock")]),
+            "close-only"
+        );
+        assert_eq!(
             detect_window_controls_mode(false, &[("SWAYSOCK", "   ")]),
             "full"
         );
 
-        for wm in ["Hyprland", "sway:wlroots", "i3", "bspwm", "awesome", "dwm", "river", "niri"] {
-            assert_eq!(
-                detect_window_controls_mode(false, &[("XDG_CURRENT_DESKTOP", wm)]),
-                "close-only",
-                "expected close-only for XDG_CURRENT_DESKTOP={wm}"
-            );
-            assert_eq!(
-                detect_window_controls_mode(false, &[("DESKTOP_SESSION", wm)]),
-                "close-only",
-                "expected close-only for DESKTOP_SESSION={wm}"
-            );
+        for wm in [
+            "Hyprland",
+            "Hyprland:wlroots",
+            "HYPRLAND-GIT",
+            "sway",
+            "sway:wlroots",
+            "i3",
+            "ubuntu:i3-wm",
+            "bspwm",
+            "awesome",
+            "dwm",
+            "river",
+            "niri",
+            "umbriel",
+        ] {
+            for key in [
+                "XDG_CURRENT_DESKTOP",
+                "XDG_SESSION_DESKTOP",
+                "DESKTOP_SESSION",
+                "WINDOW_MANAGER",
+            ] {
+                assert_eq!(
+                    detect_window_controls_mode(false, &[(key, wm)]),
+                    "close-only",
+                    "expected close-only for {key}={wm}"
+                );
+            }
         }
+
+        assert_eq!(
+            detect_window_controls_mode(
+                false,
+                &[("XDG_CURRENT_DESKTOP", "ubuntu:GNOME"), ("WINDOW_MANAGER", "i3")]
+            ),
+            "close-only"
+        );
 
         for de in ["ubuntu:GNOME", "KDE", "plasma", "XFCE", "X-Cinnamon", "MATE", "Budgie:GNOME", "LXQt", "COSMIC"] {
             assert_eq!(

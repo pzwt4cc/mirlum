@@ -19,6 +19,7 @@
     folders = [],
     activeTabId = null,
     tabPosition = "top",
+    windowControlsMode = "full",
     onFocusAddress = () => {},
     onMenuChange = () => {},
   } = $props();
@@ -477,7 +478,7 @@
 
   {#if tabPosition === "top"}
     <div class="titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
-    <WindowControls />
+    <WindowControls mode={windowControlsMode} />
   {/if}
 </nav>
 

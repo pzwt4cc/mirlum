@@ -1,9 +1,9 @@
 <script>
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
-  import { invoke, listen } from "../lib/api.js";
+  import { listen } from "../lib/api.js";
 
-  let mode = $state("full");
+  let { mode = "full" } = $props();
   let maximized = $state(false);
 
   function currentWindow() {
@@ -21,12 +21,6 @@
   }
 
   onMount(() => {
-    invoke("get_window_controls_mode")
-      .then((value) => {
-        if (value === "close-only" || value === "full") mode = value;
-      })
-      .catch(() => {});
-
     syncMaximized();
 
     let unlisten = null;

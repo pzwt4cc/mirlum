@@ -22,6 +22,7 @@
     settings = { tab_position: "top", adblock_enabled: true, address_suggestions_mode: "full" },
     activeInternalPage = "",
     activeTabId = null,
+    windowControlsMode = "full",
     onOpenUrl = () => {},
     onOpenInternal = () => {},
     onNewFolder = () => {},
@@ -360,7 +361,7 @@
   </div>
 
   {#if isLeft}
-    <WindowControls />
+    <WindowControls mode={windowControlsMode} />
   {/if}
 
   <div class="progress-track" aria-hidden="true">

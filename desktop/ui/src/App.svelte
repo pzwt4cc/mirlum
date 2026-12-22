@@ -46,6 +46,7 @@
   let suggestOverlayHeight = 0;
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
+  let windowControlsMode = $state("full");
   let wheelAccum = 0;
   let wheelLastAt = 0;
 
@@ -315,6 +316,16 @@
     }
   }
 
+  function onGlobalMousedownCapture(event) {
+    if (windowControlsMode !== "close-only" || event.button !== 0 || event.detail < 2) return;
+    if (!(event.target instanceof HTMLElement)) return;
+    const attr = event.target.getAttribute("data-tauri-drag-region");
+    if (attr === "" || attr === "true") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }
+
   function onGlobalClick(event) {
     tabBarRef?.handleOutsideClick(event.target);
     settingsRef?.handleOutsideClick(event.target);
@@ -347,9 +358,15 @@
     sub("escape-pressed", () => handleEscape());
 
     document.addEventListener("keydown", onGlobalKeydown);
+    document.addEventListener("mousedown", onGlobalMousedownCapture, true);
     document.addEventListener("click", onGlobalClick);
     window.addEventListener("wheel", onGlobalWheel, { passive: false });
 
+    invoke("get_window_controls_mode")
+      .then((value) => {
+        if (value === "close-only" || value === "full") windowControlsMode = value;
+      })
+      .catch(() => {});
     invoke("set_ui_overlay", { height: 0 }).catch(() => {});
     invoke("get_tabs_state").then(applyTabsSnapshot).catch(() => {});
     invoke("get_settings").then(applySettings).catch(() => {});
@@ -358,6 +375,7 @@
 
     return () => {
       document.removeEventListener("keydown", onGlobalKeydown);
+      document.removeEventListener("mousedown", onGlobalMousedownCapture, true);
       document.removeEventListener("click", onGlobalClick);
       window.removeEventListener("wheel", onGlobalWheel);
       for (const un of unlisteners) un();
@@ -376,6 +394,7 @@
     {folders}
     {activeTabId}
     tabPosition={settings.tab_position}
+    {windowControlsMode}
     bind:this={tabBarRef}
     onFocusAddress={() => toolbarRef?.focus()}
     onMenuChange={(open) => {
@@ -393,6 +412,7 @@
     {settings}
     {activeInternalPage}
     {activeTabId}
+    {windowControlsMode}
     bind:this={toolbarRef}
     onOpenUrl={openUrl}
     onOpenInternal={openInternalTab}

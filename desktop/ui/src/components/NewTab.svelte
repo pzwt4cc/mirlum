@@ -128,7 +128,7 @@
         onOpenUrl(val, false);
       }}
     >
-      <div class="address-wrap newtab-search-wrap" bind:this={searchWrapEl}>
+      <div class="newtab-search-wrap" bind:this={searchWrapEl}>
         <span class="address-icon" aria-hidden="true">
           <Icon name="search" />
         </span>

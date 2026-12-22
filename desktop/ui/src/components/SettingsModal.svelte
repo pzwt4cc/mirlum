@@ -109,11 +109,9 @@
 </script>
 
 <section id="settings-panel" class="settings-panel" aria-label="Settings" hidden={!visible}>
-  <div class="library-header">
-    <span class="settings-title">Settings</span>
-  </div>
   <div class="settings-shell">
     <nav class="settings-nav" role="tablist" aria-label="Settings categories">
+      <span class="settings-title">Settings</span>
       {#each CATEGORIES as cat}
         <button
           class="settings-nav-btn"

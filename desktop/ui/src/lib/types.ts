@@ -1,5 +1,6 @@
 export type TabPosition = "top" | "left";
 export type FindBarPosition = "top" | "bottom";
+export type BookmarksBarMode = "always" | "new_tab" | "hidden";
 export type SearchEngine = "duckduckgo" | "brave" | "google" | "startpage";
 export type StartupMode = "clean" | "restore";
 export type AddressSuggestionsMode = "full" | "compact";
@@ -66,6 +67,7 @@ export interface Settings {
   new_tab_shortcuts_limit: number;
   smooth_scrolling: boolean;
   find_bar_position: FindBarPosition;
+  bookmarks_bar_mode: BookmarksBarMode;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -302,6 +304,7 @@ export interface IpcEventMap {
   "focus-address": void;
   "focus-find": void;
   "open-settings": void;
+  "toggle-bookmarks-bar": void;
   "escape-pressed": void;
   "window-maximized": boolean;
 }

@@ -6,6 +6,7 @@
   import Icon from "./components/Icon.svelte";
   import TabBar from "./components/TabBar.svelte";
   import Toolbar from "./components/Toolbar.svelte";
+  import BookmarksBar from "./components/BookmarksBar.svelte";
   import NewTab from "./components/NewTab.svelte";
   import SettingsModal from "./components/SettingsModal.svelte";
   import ContextMenu from "./components/ContextMenu.svelte";
@@ -129,6 +130,14 @@
   let lang = $derived(normalizeLang(settings.language));
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
   let findBarPosition = $derived(settings.find_bar_position === "bottom" ? "bottom" : "top");
+  let bookmarksBarMode = $derived(
+    settings.bookmarks_bar_mode === "new_tab" || settings.bookmarks_bar_mode === "hidden"
+      ? settings.bookmarks_bar_mode
+      : "always"
+  );
+  let showBookmarksBar = $derived(
+    bookmarksBarMode === "always" || (bookmarksBarMode === "new_tab" && isNewTab)
+  );
   let chromeLayouts = $derived(sanitizeChromeLayouts(settings.tab_bar_layout, settings.tab_bar_right_layout, settings.toolbar_layout));
   let tabBarLayout = $derived(chromeLayouts.tab_bar_layout);
   let tabBarRightLayout = $derived(chromeLayouts.tab_bar_right_layout);
@@ -196,6 +205,7 @@
     if (!next) return;
     const prevPos = settings.tab_position;
     const prevFindPos = settings.find_bar_position;
+    const prevBookmarksMode = settings.bookmarks_bar_mode;
     settingsStore.set({ ...settings, ...next });
     if (next.tab_position && next.tab_position !== prevPos) {
       tabBarRef?.hideMenus();
@@ -205,6 +215,11 @@
     } else if (next.find_bar_position && next.find_bar_position !== prevFindPos) {
       if (findOpen) findOverlayPos = next.find_bar_position === "bottom" ? "bottom" : "top";
       syncOverlayHeight();
+    } else if (next.bookmarks_bar_mode && next.bookmarks_bar_mode !== prevBookmarksMode) {
+      toolbarRef?.closeHistoryPopup();
+      toolbarRef?.closeDownloadsPopup();
+      urlbarRef?.closeZoomPopup();
+      hideAllSuggestions();
     }
     if (next.newtab_suggestions_enabled === false) {
       newTabRef?.hideSuggestions();
@@ -215,6 +230,12 @@
     invoke("update_settings", { patch })
       .then(applySettings)
       .catch(() => {});
+  }
+
+  function toggleBookmarksBar() {
+    updateSetting({
+      bookmarks_bar_mode: bookmarksBarMode === "always" ? "hidden" : "always",
+    });
   }
 
   function updateLayouts(tab_bar_layout, tab_bar_right_layout, toolbar_layout) {
@@ -431,6 +452,9 @@
     } else if (ctrl && !event.shiftKey && (event.code === "KeyF" || (!event.code && (key === "f" || key === "а")))) {
       event.preventDefault();
       openFindBar();
+    } else if (ctrl && event.shiftKey && (event.code === "KeyB" || (!event.code && (key === "b" || key === "и")))) {
+      event.preventDefault();
+      toggleBookmarksBar();
     } else if (
       (ctrl && event.shiftKey && (key === "i" || key === "ш")) ||
       (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F12")
@@ -700,6 +724,7 @@
       findCount = typeof payload.count === "number" ? payload.count : null;
     });
     sub("open-settings", () => openInternalTab(INTERNAL_SETTINGS));
+    sub("toggle-bookmarks-bar", () => toggleBookmarksBar());
     sub("escape-pressed", () => handleEscape());
 
     document.addEventListener("keydown", onGlobalKeydown);
@@ -742,6 +767,7 @@
   data-tab-position={settings.tab_position}
   data-suggestions-mode={settings.address_suggestions_mode}
   data-toolbar-empty={toolbarCollapsed ? "true" : undefined}
+  data-bookmarks-bar={showBookmarksBar ? "true" : undefined}
   data-find-position={findBarPosition}
 >
   <TabBar
@@ -883,6 +909,18 @@
       }
     }}
     onDownloadsPopupOutroEnd={() => downloadsOverlayHold.now()}
+  />
+
+  <BookmarksBar
+    visible={showBookmarksBar}
+    bookmarks={library.bookmarks}
+    {tabs}
+    {lang}
+    needsMenuOverlay={settings.tab_position === "top"}
+    onOpenUrl={openUrl}
+    onRemoveBookmark={(url) => {
+      invoke("bookmark_remove", { url }).then(applyLibraryState).catch(() => {});
+    }}
   />
 
   {#if findOpen}

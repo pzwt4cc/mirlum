@@ -429,6 +429,20 @@ pub(crate) fn toolbar_collapsed(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) fn bookmarks_bar_visible(app: &AppHandle) -> bool {
+    let mode = app
+        .state::<SettingsState>()
+        .0
+        .lock()
+        .map(|store| store.get().bookmarks_bar_mode)
+        .unwrap_or_default();
+    match mode {
+        settings::BookmarksBarMode::Always => true,
+        settings::BookmarksBarMode::NewTab => active_tab_is_blank(app),
+        settings::BookmarksBarMode::Hidden => false,
+    }
+}
+
 
 
 pub(crate) fn emit_downloads_snapshot(app: &AppHandle) {
@@ -1515,6 +1529,7 @@ enum ShortcutAction {
     ZoomOut,
     ZoomReset,
     ToggleDevTools,
+    ToggleBookmarksBar,
     Escape,
 }
 
@@ -1534,6 +1549,9 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
     }
     if ctrl && !alt && shift && (lower == keys::i || lower == keys::Cyrillic_sha) {
         return Some(ShortcutAction::ToggleDevTools);
+    }
+    if ctrl && !alt && shift && (lower == keys::b || lower == keys::Cyrillic_i) {
+        return Some(ShortcutAction::ToggleBookmarksBar);
     }
     if !ctrl && !alt && !shift && key == keys::F12 {
         return Some(ShortcutAction::ToggleDevTools);
@@ -1650,6 +1668,9 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
             }
             ShortcutAction::ToggleDevTools => {
                 let _ = toggle_devtools(app_handle);
+            }
+            ShortcutAction::ToggleBookmarksBar => {
+                let _ = app_handle.emit_to(UI_LABEL, "toggle-bookmarks-bar", ());
             }
             ShortcutAction::Escape => {
                 let _ = app_handle.emit_to(UI_LABEL, "escape-pressed", ());
@@ -2026,6 +2047,14 @@ mod tests {
         );
         assert_eq!(match_shortcut(keys::minus, ctrl_num), Some(ShortcutAction::ZoomOut));
         assert_eq!(match_shortcut(keys::_0, ctrl_num), Some(ShortcutAction::ZoomReset));
+        assert_eq!(
+            match_shortcut(keys::b, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::ToggleBookmarksBar)
+        );
+        assert_eq!(
+            match_shortcut(keys::Cyrillic_i, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::ToggleBookmarksBar)
+        );
         assert_eq!(match_shortcut(keys::Escape, ModifierType::empty()), Some(ShortcutAction::Escape));
         assert_eq!(
             match_shortcut(keys::T, ctrl_num | ModifierType::SHIFT_MASK),

@@ -85,6 +85,7 @@ pub(crate) fn update_settings(
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
     let find_pos_changed = patch.find_bar_position.is_some();
+    let bookmarks_bar_changed = patch.bookmarks_bar_mode.is_some();
     let layout_changed = patch.toolbar_layout.is_some() || patch.tab_bar_layout.is_some() || patch.tab_bar_right_layout.is_some();
     let adblock_changed = patch.adblock_enabled.is_some();
     let theme_changed = patch.theme.is_some();
@@ -105,7 +106,7 @@ pub(crate) fn update_settings(
     if smooth_changed {
         apply_smooth_scrolling(&app, next.smooth_scrolling);
     }
-    if pos_changed || layout_changed || find_pos_changed {
+    if pos_changed || layout_changed || find_pos_changed || bookmarks_bar_changed {
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }

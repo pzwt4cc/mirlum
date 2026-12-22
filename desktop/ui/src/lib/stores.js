@@ -32,6 +32,7 @@ export const settingsStore = writable({
   new_tab_shortcuts_limit: 8,
   smooth_scrolling: true,
   find_bar_position: "top",
+  bookmarks_bar_mode: "always",
 });
 export const libraryStore = writable({
   history: [],

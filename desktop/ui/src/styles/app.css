@@ -229,7 +229,7 @@ svg * {
 .chrome[data-tab-position="left"] {
     display: grid;
     grid-template-columns: 228px minmax(0, 1fr);
-    grid-template-rows: 44px minmax(0, 1fr);
+    grid-template-rows: 44px auto minmax(0, 1fr);
 }
 
 .chrome[data-tab-position="left"] .tab-bar {
@@ -310,16 +310,25 @@ svg * {
 }
 
 
+.chrome[data-tab-position="left"] .bookmarks-bar {
+    grid-column: 2;
+    grid-row: 2;
+}
+
 .chrome[data-tab-position="left"] .find-bar {
     top: 48px;
     right: 10px;
+}
+
+.chrome[data-tab-position="left"][data-bookmarks-bar="true"] .find-bar {
+    top: 80px;
 }
 
 .chrome[data-tab-position="left"] .newtab-page,
 .chrome[data-tab-position="left"] .library-panel,
 .chrome[data-tab-position="left"] .settings-panel {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 3;
     min-height: 0;
     height: 100%;
 }
@@ -2742,13 +2751,24 @@ svg * {
     color: var(--text-primary);
 }
 
+.chrome[data-bookmarks-bar="true"] .find-bar {
+    top: 116px;
+}
+
 .chrome[data-toolbar-empty="true"] .find-bar {
     top: 40px;
 }
 
+.chrome[data-toolbar-empty="true"][data-bookmarks-bar="true"] .find-bar {
+    top: 72px;
+}
+
 .chrome[data-find-position="bottom"] .find-bar,
 .chrome[data-tab-position="left"][data-find-position="bottom"] .find-bar,
-.chrome[data-toolbar-empty="true"][data-find-position="bottom"] .find-bar {
+.chrome[data-toolbar-empty="true"][data-find-position="bottom"] .find-bar,
+.chrome[data-bookmarks-bar="true"][data-find-position="bottom"] .find-bar,
+.chrome[data-tab-position="left"][data-bookmarks-bar="true"][data-find-position="bottom"] .find-bar,
+.chrome[data-toolbar-empty="true"][data-bookmarks-bar="true"][data-find-position="bottom"] .find-bar {
     top: auto;
     bottom: 4px;
     right: 10px;
@@ -2985,9 +3005,17 @@ svg * {
     overflow-y: auto;
 }
 
+.chrome[data-bookmarks-bar="true"] .customize-bar {
+    top: 112px;
+}
+
 .chrome[data-tab-position="left"] .customize-bar {
     top: 44px;
     left: 228px;
+}
+
+.chrome[data-tab-position="left"][data-bookmarks-bar="true"] .customize-bar {
+    top: 76px;
 }
 
 .customize-palette {
@@ -3312,6 +3340,117 @@ svg * {
 .downloads-popup-all-btn {
     width: 100%;
     justify-content: center;
+}
+
+.bookmarks-bar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    margin: 0;
+    box-sizing: border-box;
+    background: var(--bg-chrome);
+    border-bottom: 1px solid var(--border-subtle);
+    flex: 0 0 auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+.bookmarks-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.bookmark-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    max-width: 168px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    flex: 0 0 auto;
+    transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.bookmark-chip:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+}
+
+.bookmark-chip:active {
+    transform: scale(0.96);
+    transition-duration: 100ms;
+}
+
+.bookmark-chip:focus-visible {
+    outline: none;
+    border-color: var(--border-focus);
+}
+
+.bookmark-chip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    color: var(--text-muted);
+}
+
+.bookmark-chip-icon svg {
+    width: 13px;
+    height: 13px;
+}
+
+.bookmark-favicon {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    object-fit: contain;
+    display: block;
+}
+
+.bookmark-chip-icon .tab-monogram {
+    width: 14px;
+    height: 14px;
+    font-size: 9px;
+}
+
+.bookmark-chip-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bookmarks-bar-empty {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.bookmarks-bar-empty svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0.75;
 }
 
 :root[data-smooth-scroll="on"] .settings-content,

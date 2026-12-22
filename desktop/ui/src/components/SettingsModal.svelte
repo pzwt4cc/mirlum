@@ -32,6 +32,7 @@
       new_tab_shortcuts_mode: "mixed",
       new_tab_shortcuts_limit: 8,
       smooth_scrolling: true,
+      bookmarks_bar_mode: "always",
     },
     filterStatus = { busy: false, message: "" },
     dataStatus = "",
@@ -44,6 +45,11 @@
 
   let lang = $derived(settings.language || "en");
   let startupMode = $derived(settings.startup_mode === "restore" ? "restore" : "clean");
+  let bookmarksBarMode = $derived(
+    settings.bookmarks_bar_mode === "new_tab" || settings.bookmarks_bar_mode === "hidden"
+      ? settings.bookmarks_bar_mode
+      : "always"
+  );
   let shortcutsMode = $derived(normalizeNewTabShortcutsMode(settings.new_tab_shortcuts_mode));
   let shortcutsLimit = $derived(clampNewTabShortcutsLimit(settings.new_tab_shortcuts_limit));
   let categories = $derived([
@@ -424,6 +430,36 @@
                   aria-pressed={settings.history_open_mode === "popup"}
                   onclick={() => onUpdateSetting({ history_open_mode: "popup" })}
                 >{t("historyModePopup", lang)}</button>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("bookmarksBar", lang)}</span>
+                <span class="settings-item-desc">{t("bookmarksBarDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("bookmarksBar", lang)}>
+                <button
+                  id="settings-bookmarks-always"
+                  class={["segmented-btn", bookmarksBarMode === "always" && "active"]}
+                  type="button"
+                  aria-pressed={bookmarksBarMode === "always"}
+                  onclick={() => onUpdateSetting({ bookmarks_bar_mode: "always" })}
+                >{t("bookmarksBarAlways", lang)}</button>
+                <button
+                  id="settings-bookmarks-newtab"
+                  class={["segmented-btn", bookmarksBarMode === "new_tab" && "active"]}
+                  type="button"
+                  aria-pressed={bookmarksBarMode === "new_tab"}
+                  onclick={() => onUpdateSetting({ bookmarks_bar_mode: "new_tab" })}
+                >{t("bookmarksBarNewTab", lang)}</button>
+                <button
+                  id="settings-bookmarks-hidden"
+                  class={["segmented-btn", bookmarksBarMode === "hidden" && "active"]}
+                  type="button"
+                  aria-pressed={bookmarksBarMode === "hidden"}
+                  onclick={() => onUpdateSetting({ bookmarks_bar_mode: "hidden" })}
+                >{t("bookmarksBarHidden", lang)}</button>
               </div>
             </div>
           </div>

@@ -323,6 +323,15 @@ pub enum FindBarPosition {
     Bottom,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BookmarksBarMode {
+    #[default]
+    Always,
+    NewTab,
+    Hidden,
+}
+
 fn deserialize_normalized_str<'de, D, T>(
     deserializer: D,
     map: impl FnOnce(Option<&str>) -> T,
@@ -444,6 +453,17 @@ where
     })
 }
 
+fn deserialize_bookmarks_bar_mode<'de, D>(deserializer: D) -> Result<BookmarksBarMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    deserialize_normalized_str(deserializer, |s| match s {
+        Some("new_tab") => BookmarksBarMode::NewTab,
+        Some("hidden") => BookmarksBarMode::Hidden,
+        _ => BookmarksBarMode::Always,
+    })
+}
+
 fn deserialize_smooth_scrolling<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -508,6 +528,8 @@ pub struct AppSettings {
     pub smooth_scrolling: bool,
     #[serde(default, deserialize_with = "deserialize_find_bar_position")]
     pub find_bar_position: FindBarPosition,
+    #[serde(default, deserialize_with = "deserialize_bookmarks_bar_mode")]
+    pub bookmarks_bar_mode: BookmarksBarMode,
 }
 
 impl Default for AppSettings {
@@ -532,6 +554,7 @@ impl Default for AppSettings {
             new_tab_shortcuts_limit: DEFAULT_NEW_TAB_SHORTCUTS_LIMIT,
             smooth_scrolling: true,
             find_bar_position: FindBarPosition::Top,
+            bookmarks_bar_mode: BookmarksBarMode::Always,
         }
     }
 }
@@ -561,6 +584,7 @@ pub struct SettingsPatch {
     pub new_tab_shortcuts_limit: Option<u32>,
     pub smooth_scrolling: Option<bool>,
     pub find_bar_position: Option<FindBarPosition>,
+    pub bookmarks_bar_mode: Option<BookmarksBarMode>,
 }
 
 fn deserialize_opt_layout<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -718,6 +742,9 @@ impl SettingsStore {
         if let Some(pos) = patch.find_bar_position {
             self.settings.find_bar_position = pos;
         }
+        if let Some(mode) = patch.bookmarks_bar_mode {
+            self.settings.bookmarks_bar_mode = mode;
+        }
         self.save();
         self.settings.clone()
     }
@@ -727,9 +754,10 @@ impl SettingsStore {
 mod tests {
     use super::{
         default_tab_bar_layout, default_tab_bar_right_layout, default_toolbar_layout,
-        reconcile_chrome_layouts, AddressSuggestionsMode, AppSettings, DownloadsButtonMode,
-        FindBarPosition, HistoryOpenMode, Language, LayoutPriority, NewTabShortcutsMode,
-        SearchEngine, SettingsPatch, SettingsStore, StartupMode, TabPosition, Theme,
+        reconcile_chrome_layouts, AddressSuggestionsMode, AppSettings, BookmarksBarMode,
+        DownloadsButtonMode, FindBarPosition, HistoryOpenMode, Language, LayoutPriority,
+        NewTabShortcutsMode, SearchEngine, SettingsPatch, SettingsStore, StartupMode, TabPosition,
+        Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -782,6 +810,7 @@ mod tests {
             new_tab_shortcuts_limit: Some(12),
             smooth_scrolling: Some(false),
             find_bar_position: Some(FindBarPosition::Bottom),
+            bookmarks_bar_mode: Some(BookmarksBarMode::NewTab),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -805,6 +834,7 @@ mod tests {
         assert_eq!(got.new_tab_shortcuts_limit, 12);
         assert!(!got.smooth_scrolling);
         assert_eq!(got.find_bar_position, FindBarPosition::Bottom);
+        assert_eq!(got.bookmarks_bar_mode, BookmarksBarMode::NewTab);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -841,6 +871,7 @@ mod tests {
         assert_eq!(loaded.new_tab_shortcuts_limit, 8);
         assert!(loaded.smooth_scrolling);
         assert_eq!(loaded.find_bar_position, FindBarPosition::Top);
+        assert_eq!(loaded.bookmarks_bar_mode, BookmarksBarMode::Always);
 
         let legacy_newtab = r#"{
             "toolbar_layout": ["back", "urlbar", "new-tab"]
@@ -1139,6 +1170,38 @@ mod tests {
 
         fs::write(dir.join("settings.json"), r#"{"find_bar_position": "BOTTOM"}"#).unwrap();
         assert_eq!(SettingsStore::load(dir.clone()).get().find_bar_position, FindBarPosition::Bottom);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_bookmarks_bar_mode_default_and_persistence() {
+        let dir = temp_dir("settings-bookmarks-bar");
+
+        fs::write(dir.join("settings.json"), "{}").unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().bookmarks_bar_mode, BookmarksBarMode::Always);
+
+        fs::write(dir.join("settings.json"), r#"{"bookmarks_bar_mode": " NEW_TAB "}"#).unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().bookmarks_bar_mode, BookmarksBarMode::NewTab);
+
+        fs::write(dir.join("settings.json"), r#"{"bookmarks_bar_mode": "hidden"}"#).unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().bookmarks_bar_mode, BookmarksBarMode::Hidden);
+
+        fs::write(dir.join("settings.json"), r#"{"bookmarks_bar_mode": "invalid"}"#).unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().bookmarks_bar_mode, BookmarksBarMode::Always);
+
+        fs::write(dir.join("settings.json"), r#"{"bookmarks_bar_mode": 42}"#).unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().bookmarks_bar_mode, BookmarksBarMode::Always);
+
+        let mut store = SettingsStore::load(dir.clone());
+        assert_eq!(
+            store.update(SettingsPatch {
+                bookmarks_bar_mode: Some(BookmarksBarMode::Hidden),
+                ..Default::default()
+            }).bookmarks_bar_mode,
+            BookmarksBarMode::Hidden
+        );
+        assert_eq!(SettingsStore::load(dir.clone()).get().bookmarks_bar_mode, BookmarksBarMode::Hidden);
 
         let _ = fs::remove_dir_all(&dir);
     }

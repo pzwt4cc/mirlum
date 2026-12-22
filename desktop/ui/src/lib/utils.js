@@ -590,6 +590,10 @@ export function tabLabel(tab, labels = null) {
 
 export function resolveHeaderBottom() {
   const chromeEl = document.getElementById("chrome");
+  if (chromeEl?.dataset.bookmarksBar === "true") {
+    const bookmarksEl = document.querySelector(".bookmarks-bar");
+    if (bookmarksEl) return Math.round(bookmarksEl.getBoundingClientRect().bottom);
+  }
   const isLeft = chromeEl?.dataset.tabPosition === "left";
   const toolbarEl = document.querySelector(".toolbar");
   if (toolbarEl && (isLeft || !toolbarEl.classList.contains("collapsed"))) {

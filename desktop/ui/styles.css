@@ -453,7 +453,24 @@ body {
 .library-header-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
+}
+
+.library-search {
+    height: 26px;
+    width: 220px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    outline: none;
+}
+
+.library-search:focus {
+    border-color: var(--accent);
 }
 
 .text-btn {

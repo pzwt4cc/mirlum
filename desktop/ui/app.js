@@ -23,6 +23,7 @@ const suggestionsBox = document.getElementById("suggestions");
 const libraryPanel = document.getElementById("library-panel");
 const libraryTabBookmarks = document.getElementById("library-tab-bookmarks");
 const libraryTabHistory = document.getElementById("library-tab-history");
+const librarySearch = document.getElementById("library-search");
 const historyClearBtn = document.getElementById("history-clear-btn");
 const libraryList = document.getElementById("library-list");
 const libraryEmpty = document.getElementById("library-empty");
@@ -355,12 +356,16 @@ function renderLibrary() {
   libraryTabHistory.classList.toggle("active", !isBookmarks);
   libraryTabHistory.setAttribute("aria-selected", String(!isBookmarks));
 
-  const items = isBookmarks ? library.bookmarks : library.history;
-  historyClearBtn.hidden = isBookmarks || items.length === 0;
+  const allItems = isBookmarks ? library.bookmarks : library.history;
+  const needle = librarySearch.value.trim().toLowerCase();
+  const items = needle
+    ? allItems.filter((entry) => (entry.title || "").toLowerCase().includes(needle) || (entry.url || "").toLowerCase().includes(needle))
+    : allItems;
+  historyClearBtn.hidden = isBookmarks || allItems.length === 0;
   libraryList.replaceChildren();
 
   if (items.length === 0) {
-    libraryEmpty.textContent = isBookmarks ? "No bookmarks yet" : "No history yet";
+    libraryEmpty.textContent = needle ? "No matching entries" : (isBookmarks ? "No bookmarks yet" : "No history yet");
     libraryEmpty.hidden = false;
     return;
   }
@@ -387,19 +392,18 @@ function renderLibrary() {
     });
     actions.append(newTabAction);
 
-    if (isBookmarks) {
-      const removeAction = document.createElement("button");
-      removeAction.className = "icon-btn row-action-btn";
-      removeAction.type = "button";
-      removeAction.title = "Remove bookmark";
-      removeAction.setAttribute("aria-label", "Remove bookmark");
-      removeAction.append(createSvgIcon(["M6 6l12 12", "M18 6l-12 12"]));
-      removeAction.addEventListener("click", (event) => {
-        event.stopPropagation();
-        invoke("bookmark_remove", { url: entry.url }).catch(() => {});
-      });
-      actions.append(removeAction);
-    }
+    const removeAction = document.createElement("button");
+    removeAction.className = "icon-btn row-action-btn";
+    removeAction.type = "button";
+    removeAction.title = isBookmarks ? "Remove bookmark" : "Delete from history";
+    removeAction.setAttribute("aria-label", removeAction.title);
+    removeAction.append(createSvgIcon(["M6 6l12 12", "M18 6l-12 12"]));
+    removeAction.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const cmd = isBookmarks ? "bookmark_remove" : "history_delete";
+      invoke(cmd, { url: entry.url }).catch(() => {});
+    });
+    actions.append(removeAction);
 
     row.append(createEntryText(entry), actions);
     row.addEventListener("click", (event) => {
@@ -610,6 +614,10 @@ libraryTabBookmarks.addEventListener("click", () => {
 
 libraryTabHistory.addEventListener("click", () => {
   invoke("navigate", { url: INTERNAL_HISTORY }).catch(() => {});
+});
+
+librarySearch.addEventListener("input", () => {
+  renderLibrary();
 });
 
 historyClearBtn.addEventListener("click", () => {

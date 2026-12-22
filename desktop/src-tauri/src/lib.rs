@@ -1080,6 +1080,43 @@ fn bookmark_remove(app: AppHandle, url: String) -> Result<storage::LibrarySnapsh
 }
 
 #[tauri::command]
+fn history_list(
+    app: AppHandle,
+    query: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<storage::HistoryEntry>, String> {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.list_history(query.as_deref().unwrap_or(""), limit.unwrap_or(0)))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn history_delete(app: AppHandle, url: String) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.delete_history(&url);
+            store.snapshot()
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn bookmark_list(app: AppHandle) -> Result<Vec<storage::BookmarkEntry>, String> {
+    app.state::<LibraryState>()
+        .0
+        .lock()
+        .map(|store| store.list_bookmarks())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn history_clear(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
     let snapshot = app
         .state::<LibraryState>()
@@ -1641,6 +1678,9 @@ pub fn run() {
             get_suggestions,
             bookmark_toggle,
             bookmark_remove,
+            history_list,
+            history_delete,
+            bookmark_list,
             history_clear,
             get_tabs_state,
             tab_create,

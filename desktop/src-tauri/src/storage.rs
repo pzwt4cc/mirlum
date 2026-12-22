@@ -5,21 +5,32 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-const MAX_HISTORY: usize = 500;
+const MAX_HISTORY: usize = 2000;
 const HISTORY_FILE: &str = "history.json";
 const BOOKMARKS_FILE: &str = "bookmarks.json";
+
+fn default_one() -> u32 {
+    1
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryEntry {
     pub url: String,
     pub title: String,
-    pub timestamp: u64,
+    #[serde(alias = "timestamp", default)]
+    pub visited_at: u64,
+    #[serde(default = "default_one")]
+    pub visit_count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookmarkEntry {
+    #[serde(default)]
+    pub id: u64,
     pub url: String,
     pub title: String,
+    #[serde(default)]
+    pub created_at: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -119,12 +130,15 @@ impl LibraryStore {
             return false;
         }
         let next_title = title.trim();
-        let existing_title = self
+        let (existing_title, visit_count) = self
             .history
             .iter()
             .position(|item| item.url == trimmed)
-            .map(|idx| self.history.remove(idx).title)
-            .unwrap_or_default();
+            .map(|idx| {
+                let prev = self.history.remove(idx);
+                (prev.title, prev.visit_count.saturating_add(1))
+            })
+            .unwrap_or_else(|| (String::new(), 1));
         let final_title = if next_title.is_empty() {
             existing_title
         } else {
@@ -135,12 +149,39 @@ impl LibraryStore {
             HistoryEntry {
                 url: trimmed.to_string(),
                 title: final_title,
-                timestamp: now_secs(),
+                visited_at: now_secs(),
+                visit_count,
             },
         );
         self.history.truncate(MAX_HISTORY);
         self.save_history();
         true
+    }
+
+    pub fn list_history(&self, query: &str, limit: usize) -> Vec<HistoryEntry> {
+        let needle = query.trim().to_ascii_lowercase();
+        let cap = if limit == 0 { MAX_HISTORY } else { limit };
+        self.history
+            .iter()
+            .filter(|item| needle.is_empty() || matches_query(&item.url, &item.title, &needle))
+            .take(cap)
+            .cloned()
+            .collect()
+    }
+
+    pub fn delete_history(&mut self, url: &str) -> bool {
+        let trimmed = url.trim();
+        if let Some(idx) = self.history.iter().position(|item| item.url == trimmed) {
+            self.history.remove(idx);
+            self.save_history();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn list_bookmarks(&self) -> Vec<BookmarkEntry> {
+        self.bookmarks.clone()
     }
 
     pub fn update_title(&mut self, url: &str, title: &str) -> bool {
@@ -177,11 +218,14 @@ impl LibraryStore {
             self.save_bookmarks();
             false
         } else {
+            let next_id = self.bookmarks.iter().map(|b| b.id).max().unwrap_or(0) + 1;
             self.bookmarks.insert(
                 0,
                 BookmarkEntry {
+                    id: next_id,
                     url: trimmed.to_string(),
                     title: title.trim().to_string(),
+                    created_at: now_secs(),
                 },
             );
             self.save_bookmarks();
@@ -266,7 +310,10 @@ mod tests {
         assert!(!store.record_visit("about:blank", "Blank"));
         assert!(store.record_visit("https://example.com/", ""));
         assert!(store.update_title("https://example.com/", "Example Site"));
+        assert!(store.record_visit("https://example.com/", "Example Site"));
+        assert_eq!(store.list_history("example", 10)[0].visit_count, 2);
         assert!(store.record_visit("https://docs.rs/", "Docs.rs"));
+        assert_eq!(store.list_history("", 1).len(), 1);
         assert!(store.toggle_bookmark("https://example.com/", "Example Site"));
 
         let suggestions = store.suggest("example", 5);
@@ -277,9 +324,12 @@ mod tests {
         let reloaded = LibraryStore::load(dir.clone());
         assert_eq!(reloaded.snapshot().history.len(), 2);
         assert_eq!(reloaded.snapshot().history[0].url, "https://docs.rs/");
-        assert_eq!(reloaded.snapshot().bookmarks.len(), 1);
+        assert_eq!(reloaded.list_bookmarks().len(), 1);
+        assert!(reloaded.list_bookmarks()[0].id > 0);
 
         let mut reloaded = reloaded;
+        assert!(reloaded.delete_history("https://docs.rs/"));
+        assert_eq!(reloaded.list_history("", 10).len(), 1);
         assert!(!reloaded.toggle_bookmark("https://example.com/", "Example Site"));
         assert!(reloaded.snapshot().bookmarks.is_empty());
 

@@ -5,12 +5,14 @@
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
   import {
+    INTERNAL_BOOKMARKS,
     INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
     internalPageForUrl,
     isBlankUrl,
     isHttpUrl,
+    isZoomModified,
   } from "../lib/utils.js";
 
   let {
@@ -63,7 +65,7 @@
 
   let isInternal = $derived(internalPageForUrl(nav.url) !== "" || isBlankUrl(nav.url));
   let zoomPercent = $derived(Math.round((nav.zoom ?? 1) * 100));
-  let zoomChanged = $derived(Math.abs((nav.zoom ?? 1) - 1) > 0.005);
+  let zoomChanged = $derived(isZoomModified(nav.zoom));
   let showZoomBadge = $derived(zoomChanged || zoomFlash || zoomPopupOpen);
   let canBookmark = $derived(isHttpUrl(nav.url));
   let bookmarked = $derived(canBookmark && bookmarks.some((b) => b.url === nav.url));
@@ -74,7 +76,7 @@
     const sum = activeDownloads.reduce((acc, d) => acc + Math.max(0, Math.min(1, d.progress || 0)), 0);
     return sum / activeDownloads.length;
   });
-  let isLibrary = $derived(activeInternalPage === INTERNAL_HISTORY || activeInternalPage === "mirlum://bookmarks");
+  let isLibrary = $derived(activeInternalPage === INTERNAL_HISTORY || activeInternalPage === INTERNAL_BOOKMARKS);
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let isLeft = $derived(settings.tab_position === "left");

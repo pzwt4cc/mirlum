@@ -16,7 +16,9 @@
     buildLayoutEntries,
     clearTbDrag,
     internalPageForUrl,
+    isChromeDrag,
     isHttpUrl,
+    isUnloadedFolderTab,
     monogramChar,
     moveChromeItem,
     pickHeaderDropSlot,
@@ -122,6 +124,33 @@
   let hasUrlbarInBar = $derived(tabBarLayout.includes("urlbar"));
   let downloadsAutoHidden = $derived(settings.downloads_button_mode === "auto" && downloads.length === 0);
   const tr = (key) => t(key, lang);
+  const tabCloseLabel = (tab) =>
+    tab.folder_id !== null && tab.url ? t("unloadTab", lang) : t("closeTab", lang);
+  let chromeItemProps = $derived({
+    nav,
+    tabs,
+    history,
+    bookmarks,
+    downloads,
+    settings,
+    activeInternalPage,
+    activeTabId,
+    lang,
+    customizing,
+    historyPopupOpen,
+    onOpenUrl,
+    onOpenInternal,
+    onCreateNewTab,
+    onNewFolder,
+    onToggleTabPosition,
+    onToggleAdblock,
+    onToggleBookmark,
+    onZoomStep,
+    onResetZoom,
+    onZoomPopupChange,
+    onSuggestionsState,
+    onToggleHistoryPopup,
+  });
 
   $effect(() => {
     if (pendingRenameFolderId !== null) {
@@ -150,10 +179,6 @@
     nativeFolderMenuOpen = false;
     if (wasNative) invoke("close_folder_popup").catch(() => {});
     if (had) updateMenuState();
-  }
-
-  export function hasOpenMenu() {
-    return openFolderId !== null;
   }
 
   export function hideMenus() {
@@ -477,12 +502,6 @@
     dropLine = null;
   }
 
-  function isChromeDrag(event) {
-    if (tbDrag.kind !== null) return tbDrag.key !== "tabs";
-    const types = event.dataTransfer?.types;
-    return Boolean(types && Array.from(types).includes(TOOLBAR_DRAG_MIME));
-  }
-
   function computeHeaderDrop(clientX) {
     if (!tabBarEl) return null;
     const barRect = tabBarEl.getBoundingClientRect();
@@ -625,7 +644,7 @@
       }
     }}
     onauxclick={(event) => {
-      if (event.button === 1 && !tab.pinned && !(tab.folder_id !== null && tab.unloaded)) {
+      if (event.button === 1 && !tab.pinned && !isUnloadedFolderTab(tab)) {
         event.preventDefault();
         invoke("tab_close", { id: tab.id }).catch(() => {});
       }
@@ -660,12 +679,12 @@
       {/if}
     </span>
     <span class="tab-title">{tabLabel(tab, tabLabels)}</span>
-    {#if !tab.pinned && !(tab.folder_id !== null && tab.unloaded)}
+    {#if !tab.pinned && !isUnloadedFolderTab(tab)}
       <button
         class="tab-close"
         type="button"
-        title={tab.folder_id !== null && tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
-        aria-label={tab.folder_id !== null && tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
+        title={tabCloseLabel(tab)}
+        aria-label={tabCloseLabel(tab)}
         onclick={(event) => {
           event.stopPropagation();
           invoke("tab_close", { id: tab.id }).catch(() => {});
@@ -903,57 +922,13 @@
               bind:this={urlbarItemRef}
               itemKey="urlbar"
               zone="tab-bar"
-              {nav}
-              {tabs}
-              {history}
-              {bookmarks}
-              {downloads}
-              {settings}
-              {activeInternalPage}
-              {activeTabId}
-              {lang}
-              {customizing}
-              {historyPopupOpen}
-              {onOpenUrl}
-              {onOpenInternal}
-              {onCreateNewTab}
-              {onNewFolder}
-              {onToggleTabPosition}
-              {onToggleAdblock}
-              {onToggleBookmark}
-              {onZoomStep}
-              {onResetZoom}
-              {onZoomPopupChange}
-              {onSuggestionsState}
-              {onToggleHistoryPopup}
+              {...chromeItemProps}
             />
           {:else}
             <ChromeItem
               itemKey={entry.key}
               zone="tab-bar"
-              {nav}
-              {tabs}
-              {history}
-              {bookmarks}
-              {downloads}
-              {settings}
-              {activeInternalPage}
-              {activeTabId}
-              {lang}
-              {customizing}
-              {historyPopupOpen}
-              {onOpenUrl}
-              {onOpenInternal}
-              {onCreateNewTab}
-              {onNewFolder}
-              {onToggleTabPosition}
-              {onToggleAdblock}
-              {onToggleBookmark}
-              {onZoomStep}
-              {onResetZoom}
-              {onZoomPopupChange}
-              {onSuggestionsState}
-              {onToggleHistoryPopup}
+              {...chromeItemProps}
             />
           {/if}
           {#if entry.key !== "tabs" && entry.key !== "urlbar"}
@@ -979,57 +954,13 @@
           bind:this={urlbarItemRef}
           itemKey="urlbar"
           zone="tab-bar"
-          {nav}
-          {tabs}
-          {history}
-          {bookmarks}
-          {downloads}
-          {settings}
-          {activeInternalPage}
-          {activeTabId}
-          {lang}
-          {customizing}
-          {historyPopupOpen}
-          {onOpenUrl}
-          {onOpenInternal}
-          {onCreateNewTab}
-          {onNewFolder}
-          {onToggleTabPosition}
-          {onToggleAdblock}
-          {onToggleBookmark}
-          {onZoomStep}
-          {onResetZoom}
-          {onZoomPopupChange}
-          {onSuggestionsState}
-          {onToggleHistoryPopup}
+          {...chromeItemProps}
         />
       {:else if !(entry.key === "downloads" && downloadsAutoHidden)}
         <ChromeItem
           itemKey={entry.key}
           zone="tab-bar"
-          {nav}
-          {tabs}
-          {history}
-          {bookmarks}
-          {downloads}
-          {settings}
-          {activeInternalPage}
-          {activeTabId}
-          {lang}
-          {customizing}
-          {historyPopupOpen}
-          {onOpenUrl}
-          {onOpenInternal}
-          {onCreateNewTab}
-          {onNewFolder}
-          {onToggleTabPosition}
-          {onToggleAdblock}
-          {onToggleBookmark}
-          {onZoomStep}
-          {onResetZoom}
-          {onZoomPopupChange}
-          {onSuggestionsState}
-          {onToggleHistoryPopup}
+          {...chromeItemProps}
         />
       {/if}
     {/each}
@@ -1070,29 +1001,7 @@
               <ChromeItem
                 itemKey={entry.key}
                 zone="tab-bar-right"
-                {nav}
-                {tabs}
-                {history}
-                {bookmarks}
-                {downloads}
-                {settings}
-                {activeInternalPage}
-                {activeTabId}
-                {lang}
-                {customizing}
-                {historyPopupOpen}
-                {onOpenUrl}
-                {onOpenInternal}
-                {onCreateNewTab}
-                {onNewFolder}
-                {onToggleTabPosition}
-                {onToggleAdblock}
-                {onToggleBookmark}
-                {onZoomStep}
-                {onResetZoom}
-                {onZoomPopupChange}
-                {onSuggestionsState}
-                {onToggleHistoryPopup}
+                {...chromeItemProps}
               />
               <button
                 class="tb-remove-btn"
@@ -1112,29 +1021,7 @@
             <ChromeItem
               itemKey={entry.key}
               zone="tab-bar-right"
-              {nav}
-              {tabs}
-              {history}
-              {bookmarks}
-              {downloads}
-              {settings}
-              {activeInternalPage}
-              {activeTabId}
-              {lang}
-              {customizing}
-              {historyPopupOpen}
-              {onOpenUrl}
-              {onOpenInternal}
-              {onCreateNewTab}
-              {onNewFolder}
-              {onToggleTabPosition}
-              {onToggleAdblock}
-              {onToggleBookmark}
-              {onZoomStep}
-              {onResetZoom}
-              {onZoomPopupChange}
-              {onSuggestionsState}
-              {onToggleHistoryPopup}
+              {...chromeItemProps}
             />
           {/if}
       {/each}

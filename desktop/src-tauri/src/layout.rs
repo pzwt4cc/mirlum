@@ -128,7 +128,7 @@ thread_local! {
 }
 
 #[cfg(target_os = "linux")]
-fn ensure_bg_provider(theme: settings::Theme) -> gtk::CssProvider {
+fn with_bg_provider(theme: settings::Theme, f: impl FnOnce(&gtk::CssProvider)) {
     use gtk::prelude::CssProviderExt;
     BG_PROVIDER.with(|slot| {
         let mut guard = slot.borrow_mut();
@@ -139,17 +139,16 @@ fn ensure_bg_provider(theme: settings::Theme) -> gtk::CssProvider {
                 cur.set(Some(theme));
             }
         });
-        provider.clone()
-    })
+        f(provider);
+    });
 }
 
 #[cfg(target_os = "linux")]
-fn apply_widget_bg(widget: &impl gtk::prelude::IsA<gtk::Widget>, theme: settings::Theme) {
+fn apply_provider(widget: &impl gtk::prelude::IsA<gtk::Widget>, provider: &gtk::CssProvider) {
     use gtk::prelude::{StyleContextExt, WidgetExt};
-    let provider = ensure_bg_provider(theme);
     widget
         .style_context()
-        .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        .add_provider(provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -158,21 +157,19 @@ pub fn apply_window_bg(_window: &Window, _theme: settings::Theme) {}
 #[cfg(target_os = "linux")]
 pub fn apply_window_bg(window: &Window, theme: settings::Theme) {
     use gtk::prelude::{Cast, ContainerExt};
-    let provider = ensure_bg_provider(theme);
-    if let Ok(gtk_win) = window.gtk_window() {
-        apply_widget_bg(&gtk_win, theme);
-    }
-    if let Ok(vbox) = window.default_vbox() {
-        apply_widget_bg(&vbox, theme);
-        for child in vbox.children() {
-            if let Ok(fixed) = child.downcast::<gtk::Fixed>() {
-                use gtk::prelude::{StyleContextExt, WidgetExt};
-                fixed
-                    .style_context()
-                    .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    with_bg_provider(theme, |provider| {
+        if let Ok(gtk_win) = window.gtk_window() {
+            apply_provider(&gtk_win, provider);
+        }
+        if let Ok(vbox) = window.default_vbox() {
+            apply_provider(&vbox, provider);
+            for child in vbox.children() {
+                if let Ok(fixed) = child.downcast::<gtk::Fixed>() {
+                    apply_provider(&fixed, provider);
+                }
             }
         }
-    }
+    });
 }
 
 #[cfg(target_os = "linux")]
@@ -181,7 +178,7 @@ pub fn cache_native_webview(label: String, view: webkit2gtk::WebView) {
     let theme = BG_THEME.with(|cur| cur.get().unwrap_or(settings::Theme::Dark));
     if let Some(parent) = view.parent() {
         if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
-            apply_widget_bg(&fixed, theme);
+            with_bg_provider(theme, |provider| apply_provider(&fixed, provider));
         }
     }
     LAST_BOUNDS.with(|bounds| {

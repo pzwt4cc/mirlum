@@ -38,6 +38,8 @@
     sanitizeChromeLayouts,
     isBlankUrl,
     isHttpUrl,
+    isZoomModified,
+    matchesHistoryQuery,
   } from "./lib/utils.js";
 
   let tabBarRef = $state(null);
@@ -50,7 +52,7 @@
   let findQuery = $state("");
   let findCount = $state(null);
   let librarySearch = $state("");
-  let activeLibraryTab = $state("history");
+  let activeLibraryTab = $derived(activeInternalPage === INTERNAL_BOOKMARKS ? "bookmarks" : "history");
   let lastOverlayHeight = 0;
   let escapeHandledAt = 0;
   let suggestOverlayHeight = 0;
@@ -92,11 +94,7 @@
     const source = activeLibraryTab === "bookmarks" ? library.bookmarks : library.history;
     const needle = librarySearch.trim().toLowerCase();
     if (!needle) return source;
-    return source.filter(
-      (entry) =>
-        (entry.title || "").toLowerCase().includes(needle) ||
-        (entry.url || "").toLowerCase().includes(needle)
-    );
+    return source.filter((entry) => matchesHistoryQuery(entry, needle));
   });
 
   let libraryTotalCount = $derived(
@@ -111,11 +109,6 @@
     if (dl.status === "failed") return t("dlFailed", lang);
     return dl.status;
   }
-
-  $effect(() => {
-    if (activeInternalPage === INTERNAL_BOOKMARKS) activeLibraryTab = "bookmarks";
-    else if (activeInternalPage === INTERNAL_HISTORY) activeLibraryTab = "history";
-  });
 
   $effect(() => {
     document.documentElement.dataset.theme = theme;
@@ -360,11 +353,10 @@
     } else if (ctrl && !event.shiftKey && (event.key === "," || key === "б")) {
       event.preventDefault();
       openInternalTab(INTERNAL_SETTINGS);
-    } else if (ctrl && !event.shiftKey && (key === "r" || key === "к")) {
-      event.preventDefault();
-      navStore.update((prev) => ({ ...prev, loading: true }));
-      invoke("reload").catch(() => navStore.update((prev) => ({ ...prev, loading: false })));
-    } else if (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F5") {
+    } else if (
+      (ctrl && !event.shiftKey && (key === "r" || key === "к")) ||
+      (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F5")
+    ) {
       event.preventDefault();
       navStore.update((prev) => ({ ...prev, loading: true }));
       invoke("reload").catch(() => navStore.update((prev) => ({ ...prev, loading: false })));
@@ -798,7 +790,7 @@
     onUpdateSetting={updateSetting}
   />
 
-  <section id="library-panel" class="library-panel" aria-label={t("historyAndBookmarks", lang)} hidden={!isLibrary} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
+  <section id="library-panel" class="library-panel" aria-label={t("historyAndBookmarks", lang)} hidden={!isLibrary} style:zoom={isZoomModified(pageZoom) ? pageZoom : undefined}>
     <div class="library-header">
       <div class="library-tabs" role="tablist" aria-label="Library sections">
         <button
@@ -893,7 +885,7 @@
     </div>
   </section>
 
-  <section id="downloads-panel" class="library-panel" aria-label={t("downloads", lang)} hidden={!isDownloads} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
+  <section id="downloads-panel" class="library-panel" aria-label={t("downloads", lang)} hidden={!isDownloads} style:zoom={isZoomModified(pageZoom) ? pageZoom : undefined}>
     <div class="library-header">
       <span class="settings-title">{t("downloads", lang)}</span>
       <div class="library-header-actions">

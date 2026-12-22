@@ -10,7 +10,7 @@ export const MENU_OVERLAY_HEIGHT = 220;
 export const ZOOM_POPUP_OVERLAY_HEIGHT = 56;
 export const CUSTOMIZE_OVERLAY_HEIGHT = 132;
 export const HISTORY_POPUP_OVERLAY_HEIGHT = 348;
-export const MAX_LAYOUT_SPACERS = 8;
+const MAX_LAYOUT_SPACERS = 8;
 
 export const DEFAULT_TAB_BAR_LAYOUT = ["tabs", "new-tab"];
 export const DEFAULT_TAB_BAR_RIGHT_LAYOUT = [];
@@ -29,7 +29,7 @@ export const DEFAULT_TOOLBAR_LAYOUT = [
   "settings",
 ];
 
-export const CHROME_SINGLETON_KEYS = [
+const CHROME_SINGLETON_KEYS = [
   "new-tab",
   "back",
   "forward",
@@ -152,7 +152,7 @@ export function buildLayoutEntries(layout) {
   }));
 }
 
-export function countLayoutSpacers(tabBar, tabBarRight, toolbar) {
+function countLayoutSpacers(tabBar, tabBarRight, toolbar) {
   let total = 0;
   for (const k of tabBar) if (k === "spacer") total += 1;
   for (const k of tabBarRight) if (k === "spacer") total += 1;
@@ -216,44 +216,27 @@ export function moveChromeItem(tabBar, tabBarRight, toolbar, drag, toZone, toInd
   return sanitizeChromeLayouts(nextBar, nextRight, nextTb, toZone);
 }
 
+function pushZoneDropSlots(candidates, zone, rects, maxRightX, emptyX) {
+  if (rects.length === 0) {
+    candidates.push({ zone, index: 0, x: emptyX });
+    return;
+  }
+  candidates.push({ zone, index: 0, x: rects[0].left - 2 });
+  for (let i = 0; i < rects.length - 1; i++) {
+    candidates.push({ zone, index: i + 1, x: (rects[i].right + rects[i + 1].left) / 2 });
+  }
+  candidates.push({
+    zone,
+    index: rects.length,
+    x: Math.min(maxRightX - 3, rects[rects.length - 1].right + 2),
+  });
+}
+
 export function pickHeaderDropSlot(clientX, barRects, rightRects, maxRightX, allowRight = true) {
   const candidates = [];
-  if (barRects.length > 0) {
-    candidates.push({ zone: "tab-bar", index: 0, x: barRects[0].left - 2 });
-    for (let i = 0; i < barRects.length - 1; i++) {
-      candidates.push({
-        zone: "tab-bar",
-        index: i + 1,
-        x: (barRects[i].right + barRects[i + 1].left) / 2,
-      });
-    }
-    candidates.push({
-      zone: "tab-bar",
-      index: barRects.length,
-      x: Math.min(maxRightX - 3, barRects[barRects.length - 1].right + 2),
-    });
-  } else {
-    candidates.push({ zone: "tab-bar", index: 0, x: 8 });
-  }
-
+  pushZoneDropSlots(candidates, "tab-bar", barRects, maxRightX, 8);
   if (allowRight) {
-    if (rightRects.length > 0) {
-      candidates.push({ zone: "tab-bar-right", index: 0, x: rightRects[0].left - 2 });
-      for (let i = 0; i < rightRects.length - 1; i++) {
-        candidates.push({
-          zone: "tab-bar-right",
-          index: i + 1,
-          x: (rightRects[i].right + rightRects[i + 1].left) / 2,
-        });
-      }
-      candidates.push({
-        zone: "tab-bar-right",
-        index: rightRects.length,
-        x: Math.min(maxRightX - 3, rightRects[rightRects.length - 1].right + 2),
-      });
-    } else {
-      candidates.push({ zone: "tab-bar-right", index: 0, x: maxRightX - 3 });
-    }
+    pushZoneDropSlots(candidates, "tab-bar-right", rightRects, maxRightX, maxRightX - 3);
   }
 
   let best = candidates[0];
@@ -444,9 +427,9 @@ export function buildChromeContextMenu({
   return items;
 }
 
-export const DEFAULT_NEWTAB_SHORTCUTS_LIMIT = 8;
-export const MIN_NEWTAB_SHORTCUTS_LIMIT = 4;
-export const MAX_NEWTAB_SHORTCUTS_LIMIT = 12;
+const DEFAULT_NEWTAB_SHORTCUTS_LIMIT = 8;
+const MIN_NEWTAB_SHORTCUTS_LIMIT = 4;
+const MAX_NEWTAB_SHORTCUTS_LIMIT = 12;
 export const NEWTAB_SHORTCUTS_PRESETS = [4, 6, 8, 12];
 
 export function normalizeNewTabShortcutsMode(raw) {
@@ -532,6 +515,27 @@ export function isBlankUrl(url) {
 
 export function isHttpUrl(url) {
   return Boolean(url) && (url.startsWith("http://") || url.startsWith("https://"));
+}
+
+export function isZoomModified(zoom) {
+  return Math.abs((zoom ?? 1) - 1) > 0.005;
+}
+
+export function isUnloadedFolderTab(tab) {
+  return tab?.folder_id !== null && Boolean(tab?.unloaded);
+}
+
+export function isChromeDrag(event) {
+  if (tbDrag.kind !== null) return tbDrag.key !== "tabs";
+  const types = event.dataTransfer?.types;
+  return Boolean(types && Array.from(types).includes(TOOLBAR_DRAG_MIME));
+}
+
+export function matchesHistoryQuery(entry, needle) {
+  return (
+    (entry.title || "").toLowerCase().includes(needle) ||
+    (entry.url || "").toLowerCase().includes(needle)
+  );
 }
 
 export function hostFromUrl(url) {

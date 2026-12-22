@@ -7,6 +7,7 @@
     NEWTAB_SHORTCUTS_PRESETS,
     SEARCH_ENGINES,
     clampNewTabShortcutsLimit,
+    isZoomModified,
     normalizeNewTabShortcutsMode,
   } from "../lib/utils.js";
 
@@ -61,6 +62,7 @@
   let confirmHistory = $state(false);
   let confirmFilters = $state(false);
   let wasVisible = false;
+  let wasFilterBusy = false;
 
   $effect(() => {
     if (!homePageFocused) {
@@ -87,9 +89,11 @@
   });
 
   $effect(() => {
-    if (visible && !filterStatus.busy) {
+    const busy = Boolean(filterStatus.busy);
+    if (visible && wasFilterBusy && !busy) {
       loadFilterListsInfo();
     }
+    wasFilterBusy = busy;
   });
 
   function loadFilterListsInfo() {
@@ -139,7 +143,7 @@
   }
 </script>
 
-<section id="settings-panel" class="settings-panel" aria-label={t("settings", lang)} hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
+<section id="settings-panel" class="settings-panel" aria-label={t("settings", lang)} hidden={!visible} style:zoom={isZoomModified(zoom) ? zoom : undefined}>
   <div class="settings-shell">
     <div class="settings-nav" role="tablist" aria-label={t("settingsCategories", lang)}>
       <span class="settings-title">{t("settings", lang)}</span>

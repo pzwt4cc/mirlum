@@ -11,6 +11,7 @@
     clampNewTabShortcutsLimit,
     entryTitle,
     hostFromUrl,
+    isZoomModified,
     monogramChar,
     normalizeNewTabShortcutsMode,
     normalizeTileUrl,
@@ -56,21 +57,9 @@
 
   $effect(() => {
     if (!visible) {
-      showForm = false;
+      hideShortcutForm();
       showCustomize = false;
-      editingShortcutId = null;
-      shortcutTitle = "";
-      shortcutUrl = "";
       untrack(() => suggestRef?.hide());
-    }
-  });
-
-  $effect(() => {
-    if (effectiveMode === "recent" && showForm) {
-      showForm = false;
-      editingShortcutId = null;
-      shortcutTitle = "";
-      shortcutUrl = "";
     }
   });
 
@@ -242,7 +231,7 @@
 
 <section id="newtab-page" class="newtab-page" aria-label={t("newTab", lang)} hidden={!visible}>
   <div class="newtab-main">
-  <div class="newtab-inner" style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
+  <div class="newtab-inner" style:zoom={isZoomModified(zoom) ? zoom : undefined}>
     <h1 class="newtab-brand">Mirlum</h1>
     <form
       id="newtab-search-form"
@@ -395,7 +384,10 @@
                 type="button"
                 role="radio"
                 aria-checked={effectiveMode === opt.value}
-                onclick={() => onUpdateSetting({ new_tab_shortcuts_mode: opt.value })}
+                onclick={() => {
+                  if (opt.value === "recent" && showForm) hideShortcutForm();
+                  onUpdateSetting({ new_tab_shortcuts_mode: opt.value });
+                }}
               >
                 <span>{opt.label}</span>
                 {#if effectiveMode === opt.value}

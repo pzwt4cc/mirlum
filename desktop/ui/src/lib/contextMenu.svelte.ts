@@ -1,6 +1,6 @@
 import { invoke, listen } from "./api.js";
 
-export type ContextMenuItem =
+type ContextMenuItem =
   | {
       type?: "item";
       id?: string;
@@ -13,13 +13,9 @@ export type ContextMenuItem =
     }
   | {
       type: "separator";
-    }
-  | {
-      type: "label";
-      label: string;
     };
 
-export interface ContextMenuOptions {
+interface ContextMenuOptions {
   preserveFocus?: boolean;
   needsOverlay?: boolean;
   overlayHeight?: number;
@@ -56,9 +52,7 @@ function ensureNativeListeners() {
 function estimateMenuHeight(items: ContextMenuItem[]): number {
   let height = 16;
   for (const item of items) {
-    if (item.type === "separator") height += 9;
-    else if (item.type === "label") height += 22;
-    else height += 28;
+    height += item.type === "separator" ? 9 : 28;
   }
   return height + 16;
 }
@@ -67,7 +61,7 @@ function openHtmlContextMenu(
   x: number,
   y: number,
   items: ContextMenuItem[],
-  options: ContextMenuOptions
+  options: ContextMenuOptions,
 ) {
   const needsOverlay = options.needsOverlay ?? true;
   const overlayHeight = needsOverlay
@@ -84,11 +78,14 @@ function openHtmlContextMenu(
 export function openContextMenu(
   eventOrPos: MouseEvent | { x: number; y: number },
   items: ContextMenuItem[],
-  options: ContextMenuOptions = {}
+  options: ContextMenuOptions = {},
 ) {
   let x = 8;
   let y = 8;
-  if ("preventDefault" in eventOrPos && typeof eventOrPos.preventDefault === "function") {
+  if (
+    "preventDefault" in eventOrPos &&
+    typeof eventOrPos.preventDefault === "function"
+  ) {
     eventOrPos.preventDefault();
     eventOrPos.stopPropagation();
     x = eventOrPos.clientX;
@@ -109,7 +106,6 @@ export function openContextMenu(
   nativeActions.clear();
   const payload = items.map((item, idx) => {
     if (item.type === "separator") return { kind: "separator" };
-    if (item.type === "label") return { kind: "label", label: item.label };
     nativeActions.set(idx, item.action);
     return {
       kind: "item",

@@ -253,10 +253,6 @@ where
         for attempt in 1..=max_attempts {
             match fetcher(url) {
                 Ok(body) if !body.trim().is_empty() => {
-                    eprintln!(
-                        "adblock filter fetched: {name} from {url} (attempt {attempt}/{max_attempts}, {} bytes)",
-                        body.len()
-                    );
                     return Ok(body);
                 }
                 Ok(_) => {
@@ -298,11 +294,6 @@ pub fn refresh_cache_force(cache_dir: &Path, force: bool) -> Result<Vec<FilterLi
                 if let Err(err) = write_atomic(&path, &body) {
                     eprintln!("adblock filter cache write error ({}): {err}", source.name);
                 } else {
-                    eprintln!(
-                        "adblock filter list updated: {} ({} bytes)",
-                        source.name,
-                        body.len()
-                    );
                     updated_any = true;
                 }
             }

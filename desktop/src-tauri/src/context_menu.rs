@@ -136,17 +136,6 @@ menu.mirlum-ui-context-menu separator {
     min-height: 1px;
     margin: 4px 6px;
 }
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label,
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled,
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label label,
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled label {
-    color: #8f8f8f;
-    font-size: 11px;
-    font-weight: 500;
-    padding: 5px 10px 3px;
-    min-height: 16px;
-    background-color: transparent;
-}
 menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item {
     padding: 0 10px;
     min-height: 32px;
@@ -301,17 +290,6 @@ menu.mirlum-ui-context-menu separator {
     background-color: rgba(0, 0, 0, 0.08);
     min-height: 1px;
     margin: 4px 6px;
-}
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label,
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled,
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label label,
-menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled label {
-    color: #6e6e6e;
-    font-size: 11px;
-    font-weight: 500;
-    padding: 5px 10px 3px;
-    min-height: 16px;
-    background-color: transparent;
 }
 menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item {
     padding: 0 10px;
@@ -607,34 +585,27 @@ impl MenuOpenGuard {
         false
     }
 
-    fn attach_all(&self, menu: &gtk::Menu) {
-        use gtk::prelude::{Cast, ContainerExt, WidgetExt};
+    fn attach_widget(&self, widget: &impl gtk::prelude::WidgetExt) {
         let p = self.saw_press.clone();
-        menu.connect_button_press_event(move |_, _| {
+        widget.connect_button_press_event(move |_, _| {
             p.set(true);
             glib::Propagation::Proceed
         });
         let g = self.clone();
-        menu.connect_button_release_event(move |_, event| {
+        widget.connect_button_release_event(move |_, event| {
             if g.should_ignore_release(event.button()) {
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
         });
+    }
+
+    fn attach_all(&self, menu: &gtk::Menu) {
+        use gtk::prelude::{Cast, ContainerExt};
+        self.attach_widget(menu);
         for child in menu.children() {
             if let Ok(item) = child.downcast::<gtk::MenuItem>() {
-                let pi = self.saw_press.clone();
-                item.connect_button_press_event(move |_, _| {
-                    pi.set(true);
-                    glib::Propagation::Proceed
-                });
-                let gi = self.clone();
-                item.connect_button_release_event(move |_, event| {
-                    if gi.should_ignore_release(event.button()) {
-                        return glib::Propagation::Stop;
-                    }
-                    glib::Propagation::Proceed
-                });
+                self.attach_widget(&item);
             }
         }
     }
@@ -688,13 +659,13 @@ fn svg_pixbuf(body: &str, color: &str, size: i32) -> Option<gdk::gdk_pixbuf::Pix
 fn fallback_icon_body(url: &str) -> &'static str {
     let lower = url.to_ascii_lowercase();
     if lower.starts_with("mirlum://settings") {
-        r#"<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>"#
+        named_icon_body("settings").unwrap_or("")
     } else if lower.starts_with("mirlum://history") {
-        r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#
+        named_icon_body("clock").unwrap_or("")
     } else if lower.starts_with("mirlum://bookmarks") {
-        r#"<path d="M12 3.5l2.6 5.27 5.82.85-4.21 4.1.99 5.79L12 16.77l-5.2 2.74.99-5.79-4.21-4.1 5.82-.85z"/>"#
+        named_icon_body("star").unwrap_or("")
     } else if lower.starts_with("mirlum://downloads") {
-        r#"<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>"#
+        named_icon_body("download").unwrap_or("")
     } else if lower.starts_with("http://") || lower.starts_with("https://") {
         r#"<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>"#
     } else {
@@ -768,13 +739,43 @@ fn load_cached_or_fetch_favicon(url: String, image: gtk::Image) {
 }
 
 #[cfg(target_os = "linux")]
-fn resolve_favicon_url(entry: &FolderPopupItem) -> Option<String> {
-    if let Some(fav) = entry.favicon.as_deref() {
-        if fav.starts_with("http://") || fav.starts_with("https://") {
-            return Some(fav.to_string());
-        }
-    }
-    None
+fn resolve_favicon_url(favicon: Option<String>) -> Option<String> {
+    favicon.filter(|fav| fav.starts_with("http://") || fav.starts_with("https://"))
+}
+
+#[cfg(target_os = "linux")]
+fn attach_deactivate_cleanup<P: serde::Serialize + Clone + 'static>(
+    menu: &gtk::Menu,
+    app: AppHandle,
+    event_name: &'static str,
+    payload: P,
+) {
+    use gtk::prelude::{GtkMenuExt, MenuShellExt, WidgetExt};
+    use tauri::Emitter;
+    menu.connect_deactivate(move |deactivated| {
+        let target = deactivated.clone();
+        let emit_app = app.clone();
+        let emit_payload = payload.clone();
+        glib::idle_add_local_once(move || {
+            let was_active = ACTIVE_MENU.with(|slot| {
+                if slot.borrow().as_ref() == Some(&target) {
+                    slot.borrow_mut().take();
+                    true
+                } else {
+                    false
+                }
+            });
+            if let Some(win) = target.window() {
+                win.set_cursor(None);
+            }
+            if target.attach_widget().is_some() {
+                target.detach();
+            }
+            if was_active {
+                let _ = emit_app.emit_to(crate::UI_LABEL, event_name, emit_payload);
+            }
+        });
+    });
 }
 
 #[cfg(target_os = "linux")]
@@ -792,8 +793,6 @@ pub(crate) fn show_folder_popup(
         BoxExt, ContainerExt, GtkMenuExt, GtkMenuItemExt, ImageExt, LabelExt, MenuShellExt,
         StyleContextExt, WidgetExt, WidgetExtManual,
     };
-    use tauri::Emitter;
-
     let Some(ui) = app.get_webview(crate::UI_LABEL) else {
         return false;
     };
@@ -821,11 +820,7 @@ pub(crate) fn show_folder_popup(
         header.style_context().add_class("mirlum-menu-header");
         let header_box = gtk::Box::new(gtk::Orientation::Horizontal, 7);
         let folder_icon = gtk::Image::new();
-        if let Some(pb) = svg_pixbuf(
-            r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#,
-            muted_color,
-            14,
-        ) {
+        if let Some(pb) = named_icon_body("folder").and_then(|b| svg_pixbuf(b, muted_color, 14)) {
             folder_icon.set_from_pixbuf(Some(&pb));
         }
         let header_title = gtk::Label::new(Some(&folder_name));
@@ -866,7 +861,7 @@ pub(crate) fn show_folder_popup(
             if let Some(pb) = svg_pixbuf(fallback_icon_body(&entry.url), muted_color, 16) {
                 icon.set_from_pixbuf(Some(&pb));
             }
-            if let Some(fav_url) = resolve_favicon_url(&entry) {
+            if let Some(fav_url) = resolve_favicon_url(entry.favicon) {
                 load_cached_or_fetch_favicon(fav_url, icon.clone());
             }
 
@@ -882,11 +877,7 @@ pub(crate) fn show_folder_popup(
                 btn.set_size_request(26, 26);
                 btn.set_valign(gtk::Align::Center);
                 let close_icon = gtk::Image::new();
-                if let Some(pb) = svg_pixbuf(
-                    r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
-                    close_color,
-                    13,
-                ) {
+                if let Some(pb) = named_icon_body("close").and_then(|b| svg_pixbuf(b, close_color, 13)) {
                     close_icon.set_from_pixbuf(Some(&pb));
                 }
                 btn.set_center_widget(Some(&close_icon));
@@ -981,30 +972,7 @@ pub(crate) fn show_folder_popup(
             menu.append(&item);
         }
 
-        let app_deactivate = app_for_menu.clone();
-        menu.connect_deactivate(move |deactivated| {
-            let target = deactivated.clone();
-            let emit_app = app_deactivate.clone();
-            glib::idle_add_local_once(move || {
-                let was_active = ACTIVE_MENU.with(|slot| {
-                    if slot.borrow().as_ref() == Some(&target) {
-                        slot.borrow_mut().take();
-                        true
-                    } else {
-                        false
-                    }
-                });
-                if let Some(win) = target.window() {
-                    win.set_cursor(None);
-                }
-                if target.attach_widget().is_some() {
-                    target.detach();
-                }
-                if was_active {
-                    let _ = emit_app.emit_to(crate::UI_LABEL, "folder-menu-closed", folder_id);
-                }
-            });
-        });
+        attach_deactivate_cleanup(&menu, app_for_menu.clone(), "folder-menu-closed", folder_id);
 
         menu.show_all();
         if let Some(gdk_win) = ui_view.window() {
@@ -1105,13 +1073,6 @@ pub(crate) fn show_context_menu(
         for entry in items {
             match entry.kind.as_str() {
                 "separator" => add_separator(&menu),
-                "label" => {
-                    let lbl = entry.label.unwrap_or_default();
-                    let header = gtk::MenuItem::with_label(&lbl);
-                    header.set_sensitive(false);
-                    header.style_context().add_class("mirlum-ctx-label");
-                    menu.append(&header);
-                }
                 _ => {
                     let item = gtk::MenuItem::new();
                     item.style_context().add_class("mirlum-ctx-item");
@@ -1186,30 +1147,7 @@ pub(crate) fn show_context_menu(
             }
         }
 
-        let app_deactivate = app_for_menu.clone();
-        menu.connect_deactivate(move |deactivated| {
-            let target = deactivated.clone();
-            let emit_app = app_deactivate.clone();
-            glib::idle_add_local_once(move || {
-                let was_active = ACTIVE_MENU.with(|slot| {
-                    if slot.borrow().as_ref() == Some(&target) {
-                        slot.borrow_mut().take();
-                        true
-                    } else {
-                        false
-                    }
-                });
-                if let Some(win) = target.window() {
-                    win.set_cursor(None);
-                }
-                if target.attach_widget().is_some() {
-                    target.detach();
-                }
-                if was_active {
-                    let _ = emit_app.emit_to(crate::UI_LABEL, "context-menu-closed", ());
-                }
-            });
-        });
+        attach_deactivate_cleanup(&menu, app_for_menu.clone(), "context-menu-closed", ());
 
         let guard = MenuOpenGuard::new();
         guard.attach_all(&menu);

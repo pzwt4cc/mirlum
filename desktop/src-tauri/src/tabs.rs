@@ -174,14 +174,13 @@ impl TabStore {
     }
 
     pub fn folder_rename(&mut self, id: u64, name: String) -> bool {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
+        if name.trim().is_empty() {
             return false;
         }
         let Some(folder) = self.folders.iter_mut().find(|folder| folder.id == id) else {
             return false;
         };
-        folder.name = trimmed.chars().take(60).collect();
+        folder.name = normalize_folder_name(&name);
         self.save_folders();
         true
     }
@@ -346,7 +345,7 @@ impl TabStore {
 
     pub fn unload(&mut self, id: u64) -> Option<CloseResult> {
         let idx = self.tabs.iter().position(|tab| tab.id == id)?;
-        let (had_webview, is_http) = {
+        let had_webview = {
             let tab = &mut self.tabs[idx];
             let had = tab.has_webview;
             let http = tab.url.starts_with("http://") || tab.url.starts_with("https://");
@@ -355,7 +354,7 @@ impl TabStore {
             tab.can_go_back = false;
             tab.can_go_forward = false;
             tab.unloaded = http;
-            (had, http)
+            had
         };
         if self.active_tab_id == id {
             if let Some(next_id) = self.pick_loaded_fallback(id, idx) {
@@ -364,11 +363,6 @@ impl TabStore {
                 let replacement = self.create(String::new());
                 self.active_tab_id = replacement.id;
             }
-        } else if !is_http {
-            return Some(CloseResult {
-                closed_had_webview: had_webview,
-                active_tab_id: self.active_tab_id,
-            });
         }
         Some(CloseResult {
             closed_had_webview: had_webview,
@@ -381,8 +375,8 @@ impl TabStore {
         let removed = self.tabs.remove(idx);
         if !removed.url.trim().is_empty() {
             self.closed_stack.push(ClosedTab {
-                url: removed.url.clone(),
-                title: removed.title.clone(),
+                url: removed.url,
+                title: removed.title,
                 index: idx,
                 folder_id: removed.folder_id,
             });
@@ -405,6 +399,10 @@ impl TabStore {
             closed_had_webview: removed.has_webview,
             active_tab_id: self.active_tab_id,
         })
+    }
+
+    pub fn tab_urls(&self) -> Vec<(u64, String)> {
+        self.tabs.iter().map(|tab| (tab.id, tab.url.clone())).collect()
     }
 
     pub fn webview_ids(&self) -> Vec<u64> {

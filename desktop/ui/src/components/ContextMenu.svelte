@@ -8,7 +8,7 @@
   let top = $state(8);
   let hasIconCol = $derived(
     contextMenuState.items.some(
-      (it) => it.type !== "separator" && it.type !== "label" && (it.icon || it.checked !== undefined)
+      (it) => it.type !== "separator" && (it.icon || it.checked !== undefined)
     )
   );
 
@@ -67,8 +67,6 @@
     {#each contextMenuState.items as item, idx (`${item.type || "item"}-${item.id || item.label || idx}`)}
       {#if item.type === "separator"}
         <div class="ctx-divider" role="separator"></div>
-      {:else if item.type === "label"}
-        <div class="ctx-label">{item.label}</div>
       {:else}
         <button
           id={item.id}

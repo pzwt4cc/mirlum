@@ -128,20 +128,6 @@ pub(crate) fn update_settings(
 }
 
 #[tauri::command]
-pub(crate) fn set_search_engine(
-    app: AppHandle,
-    engine: settings::SearchEngine,
-) -> Result<settings::AppSettings, String> {
-    update_settings(
-        app,
-        settings::SettingsPatch {
-            search_engine: Some(engine),
-            ..Default::default()
-        },
-    )
-}
-
-#[tauri::command]
 pub(crate) fn refresh_filters(app: AppHandle) -> Result<(), String> {
     if app
         .state::<FilterSyncBusy>()
@@ -253,21 +239,6 @@ pub(crate) fn save_custom_filters(app: AppHandle, content: String) -> Result<(),
 #[tauri::command]
 pub(crate) fn get_tab_position(app: AppHandle) -> Result<settings::TabPosition, String> {
     Ok(tab_position(&app))
-}
-
-#[tauri::command]
-pub(crate) fn set_tab_position(
-    app: AppHandle,
-    position: settings::TabPosition,
-) -> Result<settings::TabPosition, String> {
-    let updated = update_settings(
-        app,
-        settings::SettingsPatch {
-            tab_position: Some(position),
-            ..Default::default()
-        },
-    )?;
-    Ok(updated.tab_position)
 }
 
 #[tauri::command]
@@ -565,9 +536,7 @@ pub(crate) fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<
                 tab.zoom = next_zoom;
             }
         }
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            sync_layout(&app, &window);
-        }
+        sync_layout(&app, &window);
         emit_tabs_snapshot(&app);
         return Ok(new_id);
     }
@@ -686,16 +655,17 @@ pub(crate) fn toggle_devtools(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn active_tab_webview(app: &AppHandle) -> Option<tauri::Webview> {
+    let tab_id = active_tab_id(app)?;
+    app.get_webview(&tabs::TabStore::webview_label(tab_id))
+}
+
 #[tauri::command]
 pub(crate) fn find_in_page(app: AppHandle, query: String) -> Result<(), String> {
     if active_tab_is_internal(&app) {
         return Ok(());
     }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -724,11 +694,7 @@ pub(crate) fn find_in_page(app: AppHandle, query: String) -> Result<(), String> 
 
 #[tauri::command]
 pub(crate) fn find_next(app: AppHandle) -> Result<(), String> {
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -751,11 +717,7 @@ pub(crate) fn find_next(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) fn find_previous(app: AppHandle) -> Result<(), String> {
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -778,11 +740,7 @@ pub(crate) fn find_previous(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) fn find_finish(app: AppHandle) -> Result<(), String> {
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -808,11 +766,7 @@ pub(crate) fn stop_loading(app: AppHandle) -> Result<(), String> {
     if active_tab_is_internal(&app) {
         return Ok(());
     }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -1071,9 +1025,8 @@ pub(crate) fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
     let Some(tab) = reopened else {
         return Ok(());
     };
-    let url = tab.url.clone();
-    if !url.is_empty() {
-        navigate(app, url)?;
+    if !tab.url.is_empty() {
+        navigate(app, tab.url)?;
     } else {
         let next_zoom = saved_zoom(&app, "");
         if let Ok(mut store) = app.state::<TabsState>().0.lock() {
@@ -1289,11 +1242,7 @@ pub(crate) fn go_back(app: AppHandle) -> Result<(), String> {
     if active_tab_is_internal(&app) {
         return Ok(());
     }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -1319,11 +1268,7 @@ pub(crate) fn go_forward(app: AppHandle) -> Result<(), String> {
     if active_tab_is_internal(&app) {
         return Ok(());
     }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -1349,11 +1294,7 @@ pub(crate) fn reload(app: AppHandle) -> Result<(), String> {
     if active_tab_is_internal(&app) {
         return Ok(());
     }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
+    let Some(content) = active_tab_webview(&app) else {
         return Ok(());
     };
     content.reload().map_err(|e| e.to_string())

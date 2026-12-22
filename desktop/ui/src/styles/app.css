@@ -57,10 +57,7 @@ svg * {
 .chrome {
     display: flex;
     flex-direction: column;
-    width: 100%;
     min-width: 0;
-    overflow: hidden;
-    box-sizing: border-box;
     background: var(--bg-chrome);
 }
 
@@ -80,7 +77,6 @@ svg * {
     box-sizing: border-box;
     background: var(--bg-chrome);
     flex: 0 0 auto;
-    flex-shrink: 0;
     overflow-x: clip;
     overflow-y: visible;
     position: relative;
@@ -718,7 +714,6 @@ svg * {
     width: 28px;
     height: 28px;
     flex: 0 0 auto;
-    flex-shrink: 0;
 }
 
 .toolbar {
@@ -735,22 +730,8 @@ svg * {
     background: var(--bg-chrome);
     border-bottom: 1px solid var(--border-subtle);
     flex: 0 0 auto;
-    flex-shrink: 0;
     overflow-x: clip;
     overflow-y: visible;
-}
-
-.nav-controls,
-.toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    flex: 0 0 auto;
-    flex-shrink: 0;
-}
-
-.toolbar-actions {
-    justify-content: flex-end;
 }
 
 .icon-btn {
@@ -766,7 +747,6 @@ svg * {
     color: var(--text-secondary);
     cursor: pointer;
     flex: 0 0 auto;
-    flex-shrink: 0;
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 
@@ -853,10 +833,6 @@ svg * {
 
 .tb-edit-item.is-urlbar .address-form {
     margin: 0;
-}
-
-.tb-edit-item.is-urlbar {
-    margin: 0 5px;
 }
 
 .address-wrap {
@@ -2008,18 +1984,6 @@ svg * {
     animation: popover-in 140ms var(--ease);
 }
 
-.ctx-section {
-    display: flex;
-    flex-direction: column;
-}
-
-.ctx-label {
-    padding: 6px 10px 2px;
-    font-size: 11px;
-    color: var(--text-muted);
-    user-select: none;
-}
-
 .ctx-divider {
     height: 1px;
     margin: 4px 6px;
@@ -2576,7 +2540,6 @@ svg * {
     align-items: center;
     gap: 3px;
     flex: 0 0 auto;
-    flex-shrink: 0;
 }
 
 .tab-bar-right.is-empty {
@@ -2699,7 +2662,6 @@ svg * {
     align-items: center;
     gap: 2px;
     flex: 0 0 auto;
-    flex-shrink: 0;
     margin-left: 2px;
 }
 
@@ -2817,7 +2779,6 @@ svg * {
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
-    flex-shrink: 0;
     border-radius: var(--radius-xs);
     cursor: grab;
     outline: 1px dashed transparent;
@@ -2836,6 +2797,7 @@ svg * {
 .tb-edit-item.is-urlbar {
     flex: 1 1 0;
     min-width: 0;
+    margin: 0 5px;
 }
 
 .tb-edit-item.is-spacer {
@@ -2958,7 +2920,6 @@ svg * {
     line-height: 1;
     cursor: grab;
     flex: 0 0 auto;
-    flex-shrink: 0;
     white-space: nowrap;
     transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
@@ -2989,7 +2950,6 @@ svg * {
     align-items: center;
     gap: 6px;
     flex: 0 0 auto;
-    flex-shrink: 0;
 }
 
 .ctx-icon-slot,

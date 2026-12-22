@@ -14,6 +14,8 @@
     clearTbDrag,
     entryTitle,
     hiddenChromeKeys,
+    isChromeDrag,
+    matchesHistoryQuery,
     moveChromeItem,
     removeChromeItem,
     resolveChromeTarget,
@@ -89,15 +91,36 @@
   let historyPopupItems = $derived.by(() => {
     const q = historyQuery.trim().toLowerCase();
     const list = q
-      ? history.filter(
-          (entry) =>
-            (entry.title || "").toLowerCase().includes(q) ||
-            (entry.url || "").toLowerCase().includes(q)
-        )
+      ? history.filter((entry) => matchesHistoryQuery(entry, q))
       : history;
     return list.slice(0, 25);
   });
   const tr = (key) => t(key, lang);
+  let chromeItemProps = $derived({
+    nav,
+    tabs,
+    history,
+    bookmarks,
+    downloads,
+    settings,
+    activeInternalPage,
+    activeTabId,
+    lang,
+    customizing,
+    historyPopupOpen,
+    onOpenUrl,
+    onOpenInternal,
+    onCreateNewTab,
+    onNewFolder,
+    onToggleTabPosition,
+    onToggleAdblock,
+    onToggleBookmark,
+    onZoomStep,
+    onResetZoom,
+    onZoomPopupChange,
+    onSuggestionsState,
+    onToggleHistoryPopup: toggleHistoryPopup,
+  });
 
   function setHistoryPopupOpen(open) {
     if (historyPopupOpen === open) return;
@@ -121,10 +144,6 @@
     setHistoryPopupOpen(true);
     await tick();
     historySearchEl?.focus();
-  }
-
-  export function isHistoryPopupOpen() {
-    return historyPopupOpen;
   }
 
   function clearDragState() {
@@ -190,12 +209,6 @@
   function endAnyDrag() {
     clearDragState();
     clearTbDrag();
-  }
-
-  function isChromeDrag(event) {
-    if (tbDrag.kind !== null && tbDrag.key !== "tabs") return true;
-    const types = event.dataTransfer?.types;
-    return Boolean(types && Array.from(types).includes(TOOLBAR_DRAG_MIME));
   }
 
   function onItemDragOver(index, event) {
@@ -411,57 +424,13 @@
               bind:this={urlbarItemRef}
               itemKey="urlbar"
               zone="toolbar"
-              {nav}
-              {tabs}
-              {history}
-              {bookmarks}
-              {downloads}
-              {settings}
-              {activeInternalPage}
-              {activeTabId}
-              {lang}
-              {customizing}
-              {historyPopupOpen}
-              {onOpenUrl}
-              {onOpenInternal}
-              {onCreateNewTab}
-              {onNewFolder}
-              {onToggleTabPosition}
-              {onToggleAdblock}
-              {onToggleBookmark}
-              {onZoomStep}
-              {onResetZoom}
-              {onZoomPopupChange}
-              {onSuggestionsState}
-              onToggleHistoryPopup={toggleHistoryPopup}
+              {...chromeItemProps}
             />
           {:else}
             <ChromeItem
               itemKey={entry.key}
               zone="toolbar"
-              {nav}
-              {tabs}
-              {history}
-              {bookmarks}
-              {downloads}
-              {settings}
-              {activeInternalPage}
-              {activeTabId}
-              {lang}
-              {customizing}
-              {historyPopupOpen}
-              {onOpenUrl}
-              {onOpenInternal}
-              {onCreateNewTab}
-              {onNewFolder}
-              {onToggleTabPosition}
-              {onToggleAdblock}
-              {onToggleBookmark}
-              {onZoomStep}
-              {onResetZoom}
-              {onZoomPopupChange}
-              {onSuggestionsState}
-              onToggleHistoryPopup={toggleHistoryPopup}
+              {...chromeItemProps}
             />
           {/if}
           {#if entry.key !== "urlbar"}
@@ -489,57 +458,13 @@
           bind:this={urlbarItemRef}
           itemKey="urlbar"
           zone="toolbar"
-          {nav}
-          {tabs}
-          {history}
-          {bookmarks}
-          {downloads}
-          {settings}
-          {activeInternalPage}
-          {activeTabId}
-          {lang}
-          {customizing}
-          {historyPopupOpen}
-          {onOpenUrl}
-          {onOpenInternal}
-          {onCreateNewTab}
-          {onNewFolder}
-          {onToggleTabPosition}
-          {onToggleAdblock}
-          {onToggleBookmark}
-          {onZoomStep}
-          {onResetZoom}
-          {onZoomPopupChange}
-          {onSuggestionsState}
-          onToggleHistoryPopup={toggleHistoryPopup}
+          {...chromeItemProps}
         />
       {:else if !(entry.key === "downloads" && downloadsAutoHidden)}
         <ChromeItem
           itemKey={entry.key}
           zone="toolbar"
-          {nav}
-          {tabs}
-          {history}
-          {bookmarks}
-          {downloads}
-          {settings}
-          {activeInternalPage}
-          {activeTabId}
-          {lang}
-          {customizing}
-          {historyPopupOpen}
-          {onOpenUrl}
-          {onOpenInternal}
-          {onCreateNewTab}
-          {onNewFolder}
-          {onToggleTabPosition}
-          {onToggleAdblock}
-          {onToggleBookmark}
-          {onZoomStep}
-          {onResetZoom}
-          {onZoomPopupChange}
-          {onSuggestionsState}
-          onToggleHistoryPopup={toggleHistoryPopup}
+          {...chromeItemProps}
         />
       {/if}
     {/each}

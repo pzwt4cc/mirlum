@@ -74,7 +74,6 @@ mod linux {
     struct FilterCtx {
         id: CString,
         list_name: String,
-        size: usize,
         manager: UserContentManager,
         store: *mut webkit2gtk_sys::WebKitUserContentFilterStore,
         completion: Arc<Completion>,
@@ -108,14 +107,6 @@ mod linux {
             );
             webkit2gtk_sys::webkit_user_content_manager_add_filter(manager_ptr, filter);
             webkit2gtk_sys::webkit_user_content_filter_unref(filter);
-            if ctx.size > 0 {
-                eprintln!(
-                    "adblock content blocker {op}: {id_text} ({} bytes)",
-                    ctx.size
-                );
-            } else {
-                eprintln!("adblock content blocker {op}: {id_text}");
-            }
         } else if !error.is_null() {
             let msg = if (*error).message.is_null() {
                 "unknown error".to_string()
@@ -219,21 +210,29 @@ mod linux {
                 };
                 let next_ids: HashSet<String> =
                     payloads.iter().map(|item| item.id_str.clone()).collect();
-                let prev_ids = ATTACHED_IDS
+                let stale_ids: Vec<String> = ATTACHED_IDS
                     .get_or_init(|| Mutex::new(HashMap::new()))
                     .lock()
-                    .map(|mut guard| guard.insert(label, next_ids.clone()).unwrap_or_default())
+                    .map(|mut guard| {
+                        let entry = guard.entry(label).or_default();
+                        let stale = entry
+                            .iter()
+                            .filter(|id| !next_ids.contains(*id))
+                            .cloned()
+                            .collect();
+                        *entry = next_ids;
+                        stale
+                    })
                     .unwrap_or_default();
                 unsafe {
                     let manager_ptr: *mut webkit2gtk_sys::WebKitUserContentManager =
                         manager.to_glib_none().0;
-                    for stale_name in prev_ids.difference(&next_ids) {
+                    for stale_name in stale_ids {
                         if let Ok(stale_id) = CString::new(stale_name.as_str()) {
                             webkit2gtk_sys::webkit_user_content_manager_remove_filter_by_id(
                                 manager_ptr,
                                 stale_id.as_ptr(),
                             );
-                            eprintln!("adblock content blocker removed stale: {stale_name}");
                         }
                     }
 
@@ -260,7 +259,6 @@ mod linux {
                                 let ctx = Box::new(FilterCtx {
                                     id: id_c.clone(),
                                     list_name: payload.list_name,
-                                    size,
                                     manager: manager.clone(),
                                     store,
                                     completion: Arc::clone(&completion),
@@ -280,7 +278,6 @@ mod linux {
                                 let ctx = Box::new(FilterCtx {
                                     id: id_c.clone(),
                                     list_name: payload.list_name,
-                                    size: 0,
                                     manager: manager.clone(),
                                     store,
                                     completion: Arc::clone(&completion),
@@ -305,7 +302,7 @@ mod linux {
     pub fn apply_cosmetic(
         webview: &Webview,
         css: String,
-        selector_count: usize,
+        _selector_count: usize,
         script: String,
     ) -> Result<(), String> {
         webview
@@ -341,11 +338,6 @@ mod linux {
                     manager.add_script(&user_script);
                 }
 
-                if has_css || has_script {
-                    eprintln!(
-                        "adblock cosmetic applied: {selector_count} selector(s), script={has_script}"
-                    );
-                }
             })
             .map_err(|e| e.to_string())
     }

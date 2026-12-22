@@ -176,60 +176,67 @@ pub fn reconcile_chrome_layouts(
     (tab_bar, tab_bar_right, toolbar)
 }
 
-fn deserialize_tab_bar_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+fn extract_string_array(value: serde_json::Value) -> Option<Vec<String>> {
+    let serde_json::Value::Array(items) = value else {
+        return None;
+    };
+    Some(
+        items
+            .into_iter()
+            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+            .collect(),
+    )
+}
+
+fn deserialize_zone_layout<'de, D>(
+    deserializer: D,
+    allow_tabs: bool,
+    allow_urlbar: bool,
+    fallback: fn() -> Vec<String>,
+    empty_fallback: bool,
+) -> Result<Vec<String>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
-    let serde_json::Value::Array(items) = value else {
-        return Ok(default_tab_bar_layout());
+    let Some(strings) = extract_string_array(value) else {
+        return Ok(fallback());
     };
-    let strings: Vec<String> = items
-        .into_iter()
-        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-        .collect();
     let mut seen = HashSet::new();
     let mut spacers = 0usize;
-    let filtered = filter_zone(&strings, true, true, &mut seen, &mut spacers);
-    if filtered.is_empty() {
-        Ok(default_tab_bar_layout())
+    let filtered = filter_zone(&strings, allow_tabs, allow_urlbar, &mut seen, &mut spacers);
+    if empty_fallback && filtered.is_empty() {
+        Ok(fallback())
     } else {
         Ok(filtered)
     }
+}
+
+fn deserialize_tab_bar_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    deserialize_zone_layout(deserializer, true, true, default_tab_bar_layout, true)
 }
 
 fn deserialize_tab_bar_right_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    let serde_json::Value::Array(items) = value else {
-        return Ok(default_tab_bar_right_layout());
-    };
-    let strings: Vec<String> = items
-        .into_iter()
-        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-        .collect();
-    let mut seen = HashSet::new();
-    let mut spacers = 0usize;
-    Ok(filter_zone(&strings, false, false, &mut seen, &mut spacers))
+    deserialize_zone_layout(
+        deserializer,
+        false,
+        false,
+        default_tab_bar_right_layout,
+        false,
+    )
 }
 
 fn deserialize_toolbar_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    let serde_json::Value::Array(items) = value else {
-        return Ok(default_toolbar_layout());
-    };
-    let strings: Vec<String> = items
-        .into_iter()
-        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-        .collect();
-    let mut seen = HashSet::new();
-    let mut spacers = 0usize;
-    Ok(filter_zone(&strings, false, true, &mut seen, &mut spacers))
+    deserialize_zone_layout(deserializer, false, true, default_toolbar_layout, false)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,12 +315,23 @@ pub enum StartupMode {
     Restore,
 }
 
+fn deserialize_normalized_str<'de, D, T>(
+    deserializer: D,
+    map: impl FnOnce(Option<&str>) -> T,
+) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let normalized = value.as_str().map(|s| s.trim().to_ascii_lowercase());
+    Ok(map(normalized.as_deref()))
+}
+
 fn deserialize_language<'de, D>(deserializer: D) -> Result<Language, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let raw = Option::<String>::deserialize(deserializer)?;
-    Ok(match raw.as_deref().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+    deserialize_normalized_str(deserializer, |s| match s {
         Some("ru") => Language::Ru,
         Some("uk") => Language::Uk,
         _ => Language::En,
@@ -324,8 +342,7 @@ fn deserialize_theme<'de, D>(deserializer: D) -> Result<Theme, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let raw = Option::<String>::deserialize(deserializer)?;
-    Ok(match raw.as_deref().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+    deserialize_normalized_str(deserializer, |s| match s {
         Some("light") => Theme::Light,
         _ => Theme::Dark,
     })
@@ -337,12 +354,7 @@ fn deserialize_downloads_button_mode<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value
-        .as_str()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .as_deref()
-    {
+    deserialize_normalized_str(deserializer, |s| match s {
         Some("auto") => DownloadsButtonMode::Auto,
         _ => DownloadsButtonMode::Always,
     })
@@ -352,12 +364,7 @@ fn deserialize_history_open_mode<'de, D>(deserializer: D) -> Result<HistoryOpenM
 where
     D: serde::Deserializer<'de>,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value
-        .as_str()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .as_deref()
-    {
+    deserialize_normalized_str(deserializer, |s| match s {
         Some("popup") => HistoryOpenMode::Popup,
         _ => HistoryOpenMode::Tab,
     })
@@ -369,12 +376,7 @@ fn deserialize_new_tab_shortcuts_mode<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value
-        .as_str()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .as_deref()
-    {
+    deserialize_normalized_str(deserializer, |s| match s {
         Some("custom") => NewTabShortcutsMode::Custom,
         Some("recent") => NewTabShortcutsMode::Recent,
         _ => NewTabShortcutsMode::Mixed,
@@ -418,12 +420,7 @@ fn deserialize_startup_mode<'de, D>(deserializer: D) -> Result<StartupMode, D::E
 where
     D: serde::Deserializer<'de>,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value
-        .as_str()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .as_deref()
-    {
+    deserialize_normalized_str(deserializer, |s| match s {
         Some("restore") => StartupMode::Restore,
         _ => StartupMode::Clean,
     })
@@ -549,18 +546,7 @@ where
     D: serde::Deserializer<'de>,
 {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    let Some(raw) = value else {
-        return Ok(None);
-    };
-    let serde_json::Value::Array(items) = raw else {
-        return Ok(None);
-    };
-    Ok(Some(
-        items
-            .into_iter()
-            .filter_map(|v| v.as_str().map(|s| s.to_string()))
-            .collect(),
-    ))
+    Ok(value.and_then(extract_string_array))
 }
 
 pub struct SettingsStore {
@@ -584,12 +570,16 @@ impl SettingsStore {
 
     pub fn load(dir: PathBuf) -> Self {
         let path = dir.join(SETTINGS_FILE);
-        let legacy_no_tab_bar = std::fs::read_to_string(&path)
+        let raw_value = std::fs::read_to_string(&path)
             .ok()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+        let legacy_no_tab_bar = raw_value
+            .as_ref()
             .and_then(|val| val.as_object().map(|obj| !obj.contains_key("tab_bar_layout")))
             .unwrap_or(false);
-        let mut settings: AppSettings = persist::read_json_or_default(&path);
+        let mut settings: AppSettings = raw_value
+            .and_then(|val| serde_json::from_value(val).ok())
+            .unwrap_or_default();
         let priority = if legacy_no_tab_bar && settings.toolbar_layout.iter().any(|k| k == "new-tab") {
             LayoutPriority::Toolbar
         } else {

@@ -297,14 +297,7 @@ fn apply_saved_zooms(app: &AppHandle) {
         .0
         .lock()
         .ok()
-        .map(|store| {
-            store
-                .snapshot()
-                .tabs
-                .into_iter()
-                .map(|t| (t.id, t.url))
-                .collect()
-        })
+        .map(|store| store.tab_urls())
         .unwrap_or_default();
     let updates: Vec<(u64, f64)> = app
         .state::<ZoomState>()
@@ -639,10 +632,8 @@ fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
                     tab.can_go_forward = can_go_forward;
                     if key_changed || (!loading && (tab.zoom - target_zoom).abs() > 1e-4) {
                         tab.zoom = target_zoom;
-                        sync_zoom = true;
-                    } else if !loading {
-                        sync_zoom = true;
                     }
+                    sync_zoom = key_changed || !loading;
                     visit_title = tab.title.clone();
                 }
             }
@@ -735,7 +726,7 @@ fn navigate_tab_now(app: &AppHandle, tab_id: u64, target: Url) {
     }
 }
 
-fn release_initial_navigation(app: &AppHandle, reason: &str) {
+fn release_initial_navigation(app: &AppHandle, _reason: &str) {
     let pending = app
         .state::<FilterState>()
         .0
@@ -745,7 +736,6 @@ fn release_initial_navigation(app: &AppHandle, reason: &str) {
     let Some((tab_id, target)) = pending else {
         return;
     };
-    eprintln!("adblock initial navigation released ({reason}): {target}");
     navigate_tab_now(app, tab_id, target);
 }
 
@@ -899,10 +889,6 @@ pub(crate) fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[fi
         if let Some(stamp) = list.stamp {
             if let Some(entry) = manifest.get(&list.name) {
                 if entry.stamp == stamp && entry.chunk_count > 0 {
-                    eprintln!(
-                        "adblock reusing cached {}: {} chunk(s)",
-                        list.name, entry.chunk_count
-                    );
                     specs.push(content_blocker::FilterSpec {
                         name: list.name.clone(),
                         chunk_count: entry.chunk_count,
@@ -915,12 +901,8 @@ pub(crate) fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[fi
 
         match adblock::compile_content_blocking_chunks(&list.content, adblock::MAX_RULES_PER_LIST) {
             Ok((chunks, total_rules, ignore_rules)) => {
-                let total_bytes: usize = chunks.iter().map(String::len).sum();
+                let _ = (total_rules, ignore_rules);
                 let chunk_count = chunks.len();
-                eprintln!(
-                    "adblock compiled {}: {total_rules} rules, {ignore_rules} ignore-previous-rules, {chunk_count} chunk(s) ({total_bytes} bytes)",
-                    list.name
-                );
                 if let Some(stamp) = list.stamp {
                     pending_manifest.insert(
                         list.name.clone(),
@@ -1108,7 +1090,6 @@ pub(crate) fn create_tab_webview(
                 return true;
             }
             if adblock_enabled(&nav_app) && adblock::should_block(next, next, "document", "GET") {
-                eprintln!("adblock blocked: {next}");
                 let current = nav_app
                     .get_webview(&nav_label)
                     .and_then(|wv| wv.url().ok())
@@ -1242,7 +1223,7 @@ pub(crate) fn create_tab_webview(
                 }
                 None
             });
-            let app_for_scroll = create_app.clone();
+            let app_for_scroll = create_app;
             let smooth_acc = std::cell::Cell::new(0.0_f64);
             let smooth_last = std::cell::Cell::new(std::time::Instant::now());
             view.connect_scroll_event(move |_wv, event| {
@@ -1323,8 +1304,7 @@ pub(crate) fn create_tab_webview(
     if deferred_initial {
         spawn_initial_nav_timeout(app.clone());
         if cache_scanned {
-            if let Ok(cache_dir) = app.path().app_cache_dir() {
-                let filter_dir = cache_dir.join("content-filters");
+            if let Ok((_, filter_dir)) = filter_dirs(app) {
                 let release_app = app.clone();
                 let after_done: Box<dyn FnOnce() + Send> = Box::new(move || {
                     release_initial_navigation(&release_app, "filters ready");
@@ -1345,8 +1325,7 @@ pub(crate) fn create_tab_webview(
     }
 
     if cache_scanned && !specs.is_empty() {
-        if let Ok(cache_dir) = app.path().app_cache_dir() {
-            let filter_dir = cache_dir.join("content-filters");
+        if let Ok((_, filter_dir)) = filter_dirs(app) {
             let nav_app = app.clone();
             let nav_target = target.clone();
             let after_done: Box<dyn FnOnce() + Send> = Box::new(move || {
@@ -1611,16 +1590,16 @@ pub fn run() {
                         .lock()
                         .ok()
                         .map(|guard| guard.active_id());
-                    let home = loaded_settings.home_page.clone();
+                    let home = &loaded_settings.home_page;
                     if let Some(aid) = active_id {
-                        if let Some(internal) = normalize_internal_url(&home) {
+                        if let Some(internal) = normalize_internal_url(home) {
                             if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
                                 if let Some(tab) = guard.get_mut(aid) {
                                     tab.url = internal.to_string();
                                     tab.title = internal_tab_title(internal).to_string();
                                 }
                             }
-                        } else if let Some(target) = resolve_target_url(&home, loaded_settings.search_engine) {
+                        } else if let Some(target) = resolve_target_url(home, loaded_settings.search_engine) {
                             if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
                                 if let Some(tab) = guard.get_mut(aid) {
                                     tab.url = target.to_string();
@@ -1649,21 +1628,6 @@ pub fn run() {
                         })
                     });
             }
-            let window = WindowBuilder::new(app, WINDOW_LABEL)
-                .title("Mirlum")
-                .decorations(false)
-                .inner_size(1200.0, 800.0)
-                .min_inner_size(640.0, 420.0)
-                .background_color(theme_bg_color(
-                    app.state::<SettingsState>()
-                        .0
-                        .lock()
-                        .map(|store| store.get().theme)
-                        .unwrap_or(settings::Theme::Dark),
-                ))
-                .build()?;
-
-            let layout = logical_layout(app.handle(), &window);
             let (initial_theme, initial_smooth_scroll) = app
                 .state::<SettingsState>()
                 .0
@@ -1673,6 +1637,15 @@ pub fn run() {
                     (s.theme, s.smooth_scrolling)
                 })
                 .unwrap_or((settings::Theme::Dark, true));
+            let window = WindowBuilder::new(app, WINDOW_LABEL)
+                .title("Mirlum")
+                .decorations(false)
+                .inner_size(1200.0, 800.0)
+                .min_inner_size(640.0, 420.0)
+                .background_color(theme_bg_color(initial_theme))
+                .build()?;
+
+            let layout = logical_layout(app.handle(), &window);
             let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
                 .background_color(theme_bg_color(initial_theme));
 
@@ -1767,14 +1740,12 @@ pub fn run() {
             commands::get_window_controls_mode,
             commands::get_settings,
             commands::update_settings,
-            commands::set_search_engine,
             commands::refresh_filters,
             commands::get_filter_lists_info,
             commands::clear_filter_cache,
             commands::get_custom_filters,
             commands::save_custom_filters,
             commands::get_tab_position,
-            commands::set_tab_position,
             commands::set_ui_overlay,
             commands::set_customizing_toolbar,
             commands::clipboard_read_text,

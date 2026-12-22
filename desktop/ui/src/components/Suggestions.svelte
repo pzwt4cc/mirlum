@@ -35,7 +35,7 @@
   );
 
   function notify() {
-    onStateChange({ open: visible && items.length > 0, count: items.length, height: overlayHeight });
+    onStateChange({ open: visible && items.length > 0, height: overlayHeight });
   }
 
   function clearDebounce() {
@@ -66,10 +66,6 @@
 
   export function isOpen() {
     return visible && items.length > 0;
-  }
-
-  export function count() {
-    return items.length;
   }
 
   export function hide() {

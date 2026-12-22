@@ -31,8 +31,10 @@
     HISTORY_POPUP_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
+    DEFAULT_TAB_BAR_LAYOUT,
     DEFAULT_TOOLBAR_LAYOUT,
     internalPageForUrl,
+    sanitizeChromeLayouts,
     isBlankUrl,
     isHttpUrl,
   } from "./lib/utils.js";
@@ -78,6 +80,11 @@
   let pageZoom = $derived(nav.zoom ?? 1);
   let lang = $derived(normalizeLang(settings.language));
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
+  let chromeLayouts = $derived(sanitizeChromeLayouts(settings.tab_bar_layout, settings.toolbar_layout));
+  let tabBarLayout = $derived(chromeLayouts.tab_bar_layout);
+  let toolbarLayout = $derived(chromeLayouts.toolbar_layout);
+  let toolbarCollapsed = $derived(settings.tab_position === "top" && !customizingToolbar && toolbarLayout.length === 0);
+  let urlbarRef = $derived(settings.tab_position === "top" && tabBarLayout.includes("urlbar") ? tabBarRef : toolbarRef);
 
   let filteredLibrary = $derived.by(() => {
     const source = activeLibraryTab === "bookmarks" ? library.bookmarks : library.history;
@@ -162,6 +169,25 @@
       .catch(() => {});
   }
 
+  function updateLayouts(tab_bar_layout, toolbar_layout) {
+    const clean = sanitizeChromeLayouts(tab_bar_layout, toolbar_layout);
+    updateSetting(clean);
+  }
+
+  function resetLayouts() {
+    updateSetting({
+      tab_bar_layout: [...DEFAULT_TAB_BAR_LAYOUT],
+      toolbar_layout: [...DEFAULT_TOOLBAR_LAYOUT],
+    });
+  }
+
+  function setCustomizingToolbar(active) {
+    if (customizingToolbar === active) return;
+    customizingToolbar = active;
+    invoke("set_customizing_toolbar", { active }).catch(() => {});
+    syncOverlayHeight();
+  }
+
   function applyLibraryState(snapshot) {
     if (!snapshot) return;
     libraryStore.set({
@@ -199,6 +225,7 @@
 
   function hideAllSuggestions() {
     toolbarRef?.hideSuggestions();
+    tabBarRef?.hideSuggestions();
     newTabRef?.hideSuggestions();
   }
 
@@ -232,7 +259,7 @@
 
   function createNewTab() {
     invoke("tab_create", { url: null })
-      .then(() => toolbarRef?.focus())
+      .then(() => urlbarRef?.focus())
       .catch(() => {});
   }
 
@@ -271,14 +298,13 @@
       return true;
     }
     if (customizingToolbar) {
-      customizingToolbar = false;
-      syncOverlayHeight();
+      setCustomizingToolbar(false);
       return true;
     }
-    if (toolbarRef?.closeZoomPopup()) {
+    if (urlbarRef?.closeZoomPopup()) {
       return true;
     }
-    if (toolbarRef?.isSuggestionsOpen() || newTabRef?.isSuggestionsOpen()) {
+    if (urlbarRef?.isSuggestionsOpen() || newTabRef?.isSuggestionsOpen()) {
       hideAllSuggestions();
       return true;
     }
@@ -316,7 +342,7 @@
       if (activeTabId !== null) invoke("tab_close", { id: activeTabId }).catch(() => {});
     } else if (ctrl && !event.shiftKey && (key === "l" || key === "д")) {
       event.preventDefault();
-      toolbarRef?.focus();
+      urlbarRef?.focus();
     } else if (ctrl && !event.shiftKey && (key === "f" || key === "а")) {
       event.preventDefault();
       openFindBar();
@@ -562,7 +588,7 @@
       }
     });
     sub("downloads-state", ({ payload }) => downloadsStore.set(Array.isArray(payload) ? payload : []));
-    sub("focus-address", () => toolbarRef?.focus());
+    sub("focus-address", () => urlbarRef?.focus());
     sub("focus-find", () => openFindBar());
     sub("find-count", ({ payload }) => {
       if (!findOpen || !payload || payload.tab_id !== activeTabId) return;
@@ -604,6 +630,7 @@
   class="chrome"
   data-tab-position={settings.tab_position}
   data-suggestions-mode={settings.address_suggestions_mode}
+  data-toolbar-empty={toolbarCollapsed ? "true" : undefined}
 >
   <TabBar
     {tabs}
@@ -612,31 +639,48 @@
     tabPosition={settings.tab_position}
     {windowControlsMode}
     {lang}
-    newTabPosition={settings.new_tab_position || "tabs-end"}
+    {nav}
+    history={library.history}
+    bookmarks={library.bookmarks}
+    {downloads}
+    {settings}
+    {activeInternalPage}
+    {tabBarLayout}
+    {toolbarLayout}
     customizing={customizingToolbar}
+    {historyPopupOpen}
     bind:this={tabBarRef}
-    onCustomizeStart={() => {
-      customizingToolbar = true;
+    onCustomizeStart={() => setCustomizingToolbar(true)}
+    onCustomizeDone={() => setCustomizingToolbar(false)}
+    onUpdateLayouts={updateLayouts}
+    onUpdateSetting={updateSetting}
+    onResetLayouts={resetLayouts}
+    onOpenUrl={openUrl}
+    onOpenInternal={openInternalTab}
+    onCreateNewTab={createNewTab}
+    onNewFolder={() => tabBarRef?.createNewFolder()}
+    onToggleTabPosition={() => updateSetting({ tab_position: settings.tab_position === "left" ? "top" : "left" })}
+    onToggleAdblock={() => updateSetting({ adblock_enabled: !settings.adblock_enabled })}
+    onToggleBookmark={() => {
+      if (!isHttpUrl(nav.url)) return;
+      invoke("bookmark_toggle", { url: nav.url, title: nav.title || "" })
+        .then(applyLibraryState)
+        .catch(() => {});
+    }}
+    onZoomStep={(delta) => invoke("zoom_adjust", { delta }).catch(() => {})}
+    onResetZoom={() => {
+      if (activeTabId !== null) invoke("tab_reset_zoom", { tabId: activeTabId }).catch(() => {});
+    }}
+    onZoomPopupChange={(open) => {
+      zoomPopupOpen = open;
       syncOverlayHeight();
     }}
-    onCustomizeDone={() => {
-      customizingToolbar = false;
+    onSuggestionsState={(st) => {
+      suggestOverlayHeight = st.height;
       syncOverlayHeight();
     }}
-    onMoveNewTab={(pos) => {
-      const current = Array.isArray(settings.toolbar_layout)
-        ? settings.toolbar_layout
-        : DEFAULT_TOOLBAR_LAYOUT;
-      if (pos === "toolbar") {
-        const next = current.filter((k) => k !== "new-tab");
-        next.push("new-tab");
-        updateSetting({ toolbar_layout: next, new_tab_position: "toolbar" });
-      } else {
-        const next = current.filter((k) => k !== "new-tab");
-        updateSetting({ toolbar_layout: next, new_tab_position: pos });
-      }
-    }}
-    onFocusAddress={() => toolbarRef?.focus()}
+    onToggleHistoryPopup={(rect, zone) => toolbarRef?.toggleHistoryPopup(rect, zone)}
+    onFocusAddress={() => urlbarRef?.focus()}
     onMenuChange={(open) => {
       menuOpen = open;
       syncOverlayHeight();
@@ -654,6 +698,8 @@
     {activeTabId}
     {windowControlsMode}
     {lang}
+    {tabBarLayout}
+    {toolbarLayout}
     customizing={customizingToolbar}
     bind:this={toolbarRef}
     onOpenUrl={openUrl}
@@ -668,13 +714,9 @@
         .then(applyLibraryState)
         .catch(() => {});
     }}
-    onZoomStep={(delta) => {
-      invoke("zoom_adjust", { delta }).catch(() => {});
-    }}
+    onZoomStep={(delta) => invoke("zoom_adjust", { delta }).catch(() => {})}
     onResetZoom={() => {
-      if (activeTabId !== null) {
-        invoke("tab_reset_zoom", { tabId: activeTabId }).catch(() => {});
-      }
+      if (activeTabId !== null) invoke("tab_reset_zoom", { tabId: activeTabId }).catch(() => {});
     }}
     onZoomPopupChange={(open) => {
       zoomPopupOpen = open;
@@ -684,16 +726,11 @@
       suggestOverlayHeight = st.height;
       syncOverlayHeight();
     }}
-    onCustomizeStart={() => {
-      customizingToolbar = true;
-      syncOverlayHeight();
-    }}
-    onCustomizeDone={() => {
-      customizingToolbar = false;
-      syncOverlayHeight();
-    }}
-    onUpdateLayout={(layout) => updateSetting({ toolbar_layout: layout })}
+    onCustomizeStart={() => setCustomizingToolbar(true)}
+    onCustomizeDone={() => setCustomizingToolbar(false)}
+    onUpdateLayouts={updateLayouts}
     onUpdateSetting={updateSetting}
+    onResetLayouts={resetLayouts}
     onHistoryPopupChange={(open) => {
       historyPopupOpen = open;
       syncOverlayHeight();

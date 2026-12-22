@@ -1,6 +1,7 @@
 <script>
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import Icon from "./Icon.svelte";
+  import ChromeItem from "./ChromeItem.svelte";
   import WindowControls from "./WindowControls.svelte";
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
@@ -11,12 +12,17 @@
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
     TOOLBAR_DRAG_MIME,
+    buildChromeContextMenu,
+    buildLayoutEntries,
     clearTbDrag,
     internalPageForUrl,
-    tbDrag,
     isHttpUrl,
     monogramChar,
+    moveChromeItem,
+    removeChromeItem,
+    resolveChromeTarget,
     tabLabel,
+    tbDrag,
   } from "../lib/utils.js";
 
   let {
@@ -26,20 +32,53 @@
     tabPosition = "top",
     windowControlsMode = "full",
     lang = "en",
-    newTabPosition = "tabs-end",
+    nav = { url: "", loading: false, can_go_back: false, can_go_forward: false, zoom: 1 },
+    history = [],
+    bookmarks = [],
+    downloads = [],
+    settings = {
+      tab_position: "top",
+      adblock_enabled: true,
+      address_suggestions_mode: "full",
+      downloads_button_mode: "always",
+      history_open_mode: "tab",
+    },
+    activeInternalPage = "",
+    tabBarLayout = ["tabs", "new-tab"],
+    toolbarLayout = [],
     customizing = false,
+    historyPopupOpen = false,
     onFocusAddress = () => {},
     onMenuChange = () => {},
     onCustomizeStart = () => {},
     onCustomizeDone = () => {},
-    onMoveNewTab = () => {},
+    onUpdateLayouts = () => {},
+    onUpdateSetting = () => {},
+    onResetLayouts = () => {},
+    onOpenUrl = () => {},
+    onOpenInternal = () => {},
+    onCreateNewTab = () => {},
+    onNewFolder = () => {},
+    onToggleTabPosition = () => {},
+    onToggleAdblock = () => {},
+    onToggleBookmark = () => {},
+    onZoomStep = () => {},
+    onResetZoom = () => {},
+    onZoomPopupChange = () => {},
+    onSuggestionsState = () => {},
+    onToggleHistoryPopup = () => {},
   } = $props();
 
+  let tabBarEl = $state(null);
+  let urlbarItemRef = $state(null);
   let failedFavicons = $state({});
   let dragTabId = $state(null);
   let dragOverFolderId = $state(null);
   let dragOverRoot = $state(false);
-  let newTabDropZone = $state(null);
+  let dragFromIndex = $state(null);
+  let dropIndex = $state(null);
+  let dropSide = $state("before");
+  let dropAtEnd = $state(false);
   let renamingFolderId = $state(null);
   let renameValue = $state("");
   let pendingRenameFolderId = $state(null);
@@ -74,6 +113,11 @@
     history: t("history", lang),
     bookmarks: t("bookmarks", lang),
   });
+  let tabBarEntries = $derived(buildLayoutEntries(tabBarLayout));
+  let hasFlexItem = $derived(tabBarLayout.some((k) => k === "spacer" || k === "urlbar"));
+  let hasUrlbarInBar = $derived(tabBarLayout.includes("urlbar"));
+  let downloadsAutoHidden = $derived(settings.downloads_button_mode === "auto" && downloads.length === 0);
+  const tr = (key) => t(key, lang);
 
   $effect(() => {
     if (pendingRenameFolderId !== null && tabPosition === "left") {
@@ -82,6 +126,12 @@
         pendingRenameFolderId = null;
         startFolderRename(target);
       }
+    }
+  });
+
+  $effect(() => {
+    if (!customizing) {
+      untrack(() => clearBarDragState());
     }
   });
 
@@ -123,6 +173,23 @@
       openFolderId = null;
       updateMenuState();
     }
+    urlbarItemRef?.handleOutsideClick(target);
+  }
+
+  export function focus() {
+    urlbarItemRef?.focus();
+  }
+
+  export function hideSuggestions() {
+    urlbarItemRef?.hideSuggestions();
+  }
+
+  export function isSuggestionsOpen() {
+    return Boolean(urlbarItemRef?.isSuggestionsOpen());
+  }
+
+  export function closeZoomPopup() {
+    return Boolean(urlbarItemRef?.closeZoomPopup());
   }
 
   export function createNewFolder() {
@@ -168,6 +235,7 @@
   }
 
   function openTabContextMenu(tab, event) {
+    event.stopPropagation();
     if (openFolderId !== null) {
       openFolderId = null;
       updateMenuState();
@@ -219,6 +287,7 @@
   }
 
   function openFolderContextMenu(folder, event) {
+    event.stopPropagation();
     openContextMenu(
       event,
       [
@@ -298,89 +367,139 @@
     }
   }
 
-  function startNewTabDrag(event) {
-    if (!customizing || tabPosition !== "top") {
+  function clearBarDragState() {
+    dragFromIndex = null;
+    dropIndex = null;
+    dropSide = "before";
+    dropAtEnd = false;
+  }
+
+  function isChromeDrag(event) {
+    if (tbDrag.kind !== null && tbDrag.key !== "tabs") return true;
+    const types = event.dataTransfer?.types;
+    return Boolean(types && Array.from(types).includes(TOOLBAR_DRAG_MIME));
+  }
+
+  function startBarItemDrag(index, key, event) {
+    if (!customizing || tabPosition !== "top" || key === "tabs") {
       event.preventDefault();
       return;
     }
-    tbDrag.kind = "tabbar-newtab";
-    tbDrag.key = "new-tab";
-    tbDrag.index = null;
+    dragFromIndex = index;
+    tbDrag.kind = "item";
+    tbDrag.zone = "tab-bar";
+    tbDrag.index = index;
+    tbDrag.key = key;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData(TOOLBAR_DRAG_MIME, "nt:bar");
+      event.dataTransfer.setData(TOOLBAR_DRAG_MIME, `tab-bar:${index}`);
     }
   }
 
-  function endNewTabDrag() {
-    newTabDropZone = null;
+  function endBarItemDrag() {
+    clearBarDragState();
     clearTbDrag();
   }
 
-  function onNewTabSlotDragOver(zone, event) {
-    if (!customizing || tbDrag.key !== "new-tab") return;
+  function onBarItemDragOver(index, event) {
+    if (!customizing || tabPosition !== "top" || !isChromeDrag(event)) return;
     event.preventDefault();
-    newTabDropZone = zone;
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    dropAtEnd = false;
+    dropIndex = index;
+    dropSide = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
   }
 
-  function onNewTabSlotDrop(zone, event) {
-    if (!customizing || tbDrag.key !== "new-tab") return;
+  function onBarItemDragLeave(index, event) {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    if (dropIndex === index) dropIndex = null;
+  }
+
+  function onBarItemDrop(index, event) {
+    if (!customizing || tabPosition !== "top" || !isChromeDrag(event)) return;
     event.preventDefault();
-    newTabDropZone = null;
+    event.stopPropagation();
+    const toIndex = dropSide === "after" ? index + 1 : index;
+    const drag = { ...tbDrag };
+    clearBarDragState();
     clearTbDrag();
-    onMoveNewTab(zone);
+    const next = moveChromeItem(tabBarLayout, toolbarLayout, drag, "tab-bar", toIndex);
+    onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
   }
 
-  function openNewTabContextMenu(event) {
-    if (!customizing) {
-      openContextMenu(
-        event,
-        [
-          {
-            id: "newtab-ctx-customize",
-            label: t("customizeToolbar", lang),
-            icon: "pencil",
-            action: () => onCustomizeStart(),
-          },
-        ],
-        { needsOverlay: true }
-      );
+  function onBarDragOver(event) {
+    if (!customizing || tabPosition !== "top" || !isChromeDrag(event)) return;
+    event.preventDefault();
+    dropIndex = null;
+    dropAtEnd = true;
+  }
+
+  function onBarDragLeave(event) {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    dropAtEnd = false;
+  }
+
+  function onBarDrop(event) {
+    if (!customizing || tabPosition !== "top" || !isChromeDrag(event)) return;
+    event.preventDefault();
+    const drag = { ...tbDrag };
+    clearBarDragState();
+    clearTbDrag();
+    const next = moveChromeItem(tabBarLayout, toolbarLayout, drag, "tab-bar", tabBarLayout.length);
+    onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
+  }
+
+  function removeBarItemAt(index) {
+    const next = removeChromeItem(tabBarLayout, toolbarLayout, "tab-bar", index);
+    onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
+  }
+
+  function handleTabBarContextMenu(event) {
+    if (tabPosition !== "top") return;
+    const el = event.target instanceof Element ? event.target : null;
+    if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .tab, .folder-chip, .zoom-popup, .suggestions")) {
       return;
     }
-    const moveItem =
-      newTabPosition === "right"
-        ? {
-            id: "newtab-ctx-tabs-end",
-            label: t("moveAfterTabs", lang),
-            icon: "chevronLeft",
-            action: () => onMoveNewTab("tabs-end"),
-          }
-        : {
-            id: "newtab-ctx-right",
-            label: t("moveRightEdge", lang),
-            icon: "chevronRight",
-            action: () => onMoveNewTab("right"),
-          };
-    openContextMenu(
-      event,
-      [
-        moveItem,
-        {
-          id: "newtab-ctx-toolbar",
-          label: t("moveToToolbar", lang),
-          icon: "chevronDown",
-          action: () => onMoveNewTab("toolbar"),
-        },
-        { type: "separator" },
-        {
-          id: "newtab-ctx-done",
-          label: t("done", lang),
-          icon: "check",
-          action: () => onCustomizeDone(),
-        },
-      ],
-      { needsOverlay: true }
-    );
+    event.preventDefault();
+    event.stopPropagation();
+    urlbarItemRef?.hideSuggestions();
+    urlbarItemRef?.closeZoomPopup();
+    if (openFolderId !== null) {
+      openFolderId = null;
+      updateMenuState();
+    }
+    const x = event.clientX;
+    const y = 38;
+    let hitKey = null;
+    let hitIndex = null;
+    if (!customizing) {
+      const hit = resolveChromeTarget(el, tabBarEl, tabBarLayout);
+      if (hit) {
+        hitKey = hit.key;
+        hitIndex = hit.index;
+      }
+    } else {
+      const itemEl = el?.closest(".tb-edit-item");
+      if (itemEl) {
+        hitKey = itemEl.getAttribute("data-tb-key");
+        const rawIdx = Number(itemEl.getAttribute("data-tb-index"));
+        hitIndex = Number.isFinite(rawIdx) ? rawIdx : null;
+      }
+    }
+    const items = buildChromeContextMenu({
+      key: hitKey,
+      index: hitIndex,
+      isEditing: customizing,
+      settings,
+      tr,
+      onCustomizeStart,
+      onCustomizeDone,
+      onRemove: removeBarItemAt,
+      onReset: onResetLayouts,
+      onUpdateSetting,
+    });
+    openContextMenu({ x, y }, items, { needsOverlay: true });
   }
 </script>
 
@@ -453,20 +572,8 @@
   </div>
 {/snippet}
 
-<nav class="tab-bar" aria-label={t("tabs", lang)}>
-  <div class="sidebar-header" data-tauri-drag-region>
-    <span class="sidebar-brand" data-tauri-drag-region>Mirlum</span>
-    <div class="sidebar-actions">
-      <button id="sidebar-new-folder-btn" class="icon-btn" type="button" aria-label={t("newFolder", lang)} title={t("newFolder", lang)} onclick={createNewFolder}>
-        <Icon name="folderPlus" />
-      </button>
-      <button id="sidebar-new-tab-btn" class="icon-btn" type="button" aria-label={t("newTab", lang)} title={t("newTab", lang)} onclick={() => createNewTab()}>
-        <Icon name="plus" />
-      </button>
-    </div>
-  </div>
-
-  <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden={tabPosition !== "top" || folders.length === 0} bind:this={folderChipsEl}>
+{#snippet topTabsAnchor()}
+  <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden={folders.length === 0} bind:this={folderChipsEl}>
     {#each folders as folder (folder.id)}
       <button
         type="button"
@@ -483,8 +590,38 @@
     {/each}
   </div>
 
-  <div id="tab-list" class="tab-list" role="tablist" data-tauri-drag-region={tabPosition === "top" ? "" : undefined}>
-    {#if tabPosition === "left"}
+  <div id="tab-list" class="tab-list" role="tablist" data-tauri-drag-region="">
+    {#each rootTabs as tab (tab.id)}
+      {@render tabRow(tab)}
+    {/each}
+  </div>
+{/snippet}
+
+<nav
+  class={["tab-bar", customizing && tabPosition === "top" && "customizing", hasUrlbarInBar && "has-urlbar", hasFlexItem && "has-flex-item"]}
+  aria-label={t("tabs", lang)}
+  bind:this={tabBarEl}
+  oncontextmenu={handleTabBarContextMenu}
+  ondragover={onBarDragOver}
+  ondragleave={onBarDragLeave}
+  ondrop={onBarDrop}
+>
+  {#if tabPosition === "left"}
+    <div class="sidebar-header" data-tauri-drag-region>
+      <span class="sidebar-brand" data-tauri-drag-region>Mirlum</span>
+      <div class="sidebar-actions">
+        <button id="sidebar-new-folder-btn" class="icon-btn" type="button" aria-label={t("newFolder", lang)} title={t("newFolder", lang)} onclick={createNewFolder}>
+          <Icon name="folderPlus" />
+        </button>
+        <button id="sidebar-new-tab-btn" class="icon-btn" type="button" aria-label={t("newTab", lang)} title={t("newTab", lang)} onclick={() => createNewTab()}>
+          <Icon name="plus" />
+        </button>
+      </div>
+    </div>
+
+    <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden bind:this={folderChipsEl}></div>
+
+    <div id="tab-list" class="tab-list" role="tablist">
       {#each folders as folder (folder.id)}
         <div class={["folder-group", folder.collapsed && "collapsed"]}>
           <div
@@ -621,75 +758,176 @@
           ondrop={dropOnRoot}
         ></div>
       {/if}
-    {:else}
-      {#each rootTabs as tab (tab.id)}
-        {@render tabRow(tab)}
-      {/each}
-    {/if}
-  </div>
+    </div>
+  {:else}
+    {#each tabBarEntries as entry (entry.uid)}
+      {#if customizing}
+        <div
+          class={[
+            "tb-edit-item",
+            entry.key === "tabs" && "tb-tabs-anchor",
+            entry.key === "urlbar" && "is-urlbar",
+            entry.key === "spacer" && "is-spacer in-tabbar",
+            entry.key === "downloads" && downloadsAutoHidden && "tb-auto-hidden",
+            dragFromIndex === entry.index && "dragging",
+            dropIndex === entry.index && dropSide === "before" && "drop-before",
+            dropIndex === entry.index && dropSide === "after" && "drop-after",
+          ]}
+          data-tb-key={entry.key}
+          data-tb-index={entry.index}
+          data-tb-zone="tab-bar"
+          title={entry.key === "downloads" && downloadsAutoHidden ? t("autoHiddenHint", lang) : undefined}
+          role="listitem"
+          draggable={entry.key !== "tabs"}
+          ondragstart={(event) => startBarItemDrag(entry.index, entry.key, event)}
+          ondragover={(event) => onBarItemDragOver(entry.index, event)}
+          ondragleave={(event) => onBarItemDragLeave(entry.index, event)}
+          ondrop={(event) => onBarItemDrop(entry.index, event)}
+          ondragend={endBarItemDrag}
+        >
+          {#if entry.key === "tabs"}
+            {@render topTabsAnchor()}
+          {:else if entry.key === "urlbar"}
+            <ChromeItem
+              bind:this={urlbarItemRef}
+              itemKey="urlbar"
+              zone="tab-bar"
+              {nav}
+              {tabs}
+              {history}
+              {bookmarks}
+              {downloads}
+              {settings}
+              {activeInternalPage}
+              {activeTabId}
+              {lang}
+              {customizing}
+              {historyPopupOpen}
+              {onOpenUrl}
+              {onOpenInternal}
+              {onCreateNewTab}
+              {onNewFolder}
+              {onToggleTabPosition}
+              {onToggleAdblock}
+              {onToggleBookmark}
+              {onZoomStep}
+              {onResetZoom}
+              {onZoomPopupChange}
+              {onSuggestionsState}
+              {onToggleHistoryPopup}
+            />
+          {:else}
+            <ChromeItem
+              itemKey={entry.key}
+              zone="tab-bar"
+              {nav}
+              {tabs}
+              {history}
+              {bookmarks}
+              {downloads}
+              {settings}
+              {activeInternalPage}
+              {activeTabId}
+              {lang}
+              {customizing}
+              {historyPopupOpen}
+              {onOpenUrl}
+              {onOpenInternal}
+              {onCreateNewTab}
+              {onNewFolder}
+              {onToggleTabPosition}
+              {onToggleAdblock}
+              {onToggleBookmark}
+              {onZoomStep}
+              {onResetZoom}
+              {onZoomPopupChange}
+              {onSuggestionsState}
+              {onToggleHistoryPopup}
+            />
+          {/if}
+          {#if entry.key !== "tabs" && entry.key !== "urlbar"}
+            <button
+              class="tb-remove-btn"
+              type="button"
+              tabindex="-1"
+              title={t("removeFromToolbar", lang)}
+              aria-label={t("removeFromToolbar", lang)}
+              onclick={(event) => {
+                event.stopPropagation();
+                removeBarItemAt(entry.index);
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          {/if}
+        </div>
+      {:else if entry.key === "tabs"}
+        {@render topTabsAnchor()}
+      {:else if entry.key === "urlbar"}
+        <ChromeItem
+          bind:this={urlbarItemRef}
+          itemKey="urlbar"
+          zone="tab-bar"
+          {nav}
+          {tabs}
+          {history}
+          {bookmarks}
+          {downloads}
+          {settings}
+          {activeInternalPage}
+          {activeTabId}
+          {lang}
+          {customizing}
+          {historyPopupOpen}
+          {onOpenUrl}
+          {onOpenInternal}
+          {onCreateNewTab}
+          {onNewFolder}
+          {onToggleTabPosition}
+          {onToggleAdblock}
+          {onToggleBookmark}
+          {onZoomStep}
+          {onResetZoom}
+          {onZoomPopupChange}
+          {onSuggestionsState}
+          {onToggleHistoryPopup}
+        />
+      {:else if !(entry.key === "downloads" && downloadsAutoHidden)}
+        <ChromeItem
+          itemKey={entry.key}
+          zone="tab-bar"
+          {nav}
+          {tabs}
+          {history}
+          {bookmarks}
+          {downloads}
+          {settings}
+          {activeInternalPage}
+          {activeTabId}
+          {lang}
+          {customizing}
+          {historyPopupOpen}
+          {onOpenUrl}
+          {onOpenInternal}
+          {onCreateNewTab}
+          {onNewFolder}
+          {onToggleTabPosition}
+          {onToggleAdblock}
+          {onToggleBookmark}
+          {onZoomStep}
+          {onResetZoom}
+          {onZoomPopupChange}
+          {onSuggestionsState}
+          {onToggleHistoryPopup}
+        />
+      {/if}
+    {/each}
 
-  {#if tabPosition === "top"}
-    {#if newTabPosition === "tabs-end"}
-      <button
-        id="new-tab-btn"
-        class={["icon-btn new-tab-btn", customizing && "tb-tabbar-edit"]}
-        type="button"
-        aria-label={t("newTab", lang)}
-        title={t("newTab", lang)}
-        draggable={customizing}
-        ondragstart={startNewTabDrag}
-        ondragend={endNewTabDrag}
-        oncontextmenu={openNewTabContextMenu}
-        onclick={() => {
-          if (!customizing) createNewTab();
-        }}
-      >
-        <Icon name="plus" />
-      </button>
-    {:else if customizing}
-      <div
-        class={["new-tab-drop-slot", newTabDropZone === "tabs-end" && "drag-over"]}
-        role="presentation"
-        title={t("dropAfterTabs", lang)}
-        ondragover={(event) => onNewTabSlotDragOver("tabs-end", event)}
-        ondragleave={() => {
-          if (newTabDropZone === "tabs-end") newTabDropZone = null;
-        }}
-        ondrop={(event) => onNewTabSlotDrop("tabs-end", event)}
-      ></div>
-    {/if}
-
-    <div class="titlebar-drag" data-tauri-drag-region={customizing ? undefined : ""} aria-hidden="true"></div>
-
-    {#if newTabPosition === "right"}
-      <button
-        id="new-tab-btn"
-        class={["icon-btn new-tab-btn", customizing && "tb-tabbar-edit"]}
-        type="button"
-        aria-label={t("newTab", lang)}
-        title={t("newTab", lang)}
-        draggable={customizing}
-        ondragstart={startNewTabDrag}
-        ondragend={endNewTabDrag}
-        oncontextmenu={openNewTabContextMenu}
-        onclick={() => {
-          if (!customizing) createNewTab();
-        }}
-      >
-        <Icon name="plus" />
-      </button>
-    {:else if customizing}
-      <div
-        class={["new-tab-drop-slot", newTabDropZone === "right" && "drag-over"]}
-        role="presentation"
-        title={t("dropRightEdge", lang)}
-        ondragover={(event) => onNewTabSlotDragOver("right", event)}
-        ondragleave={() => {
-          if (newTabDropZone === "right") newTabDropZone = null;
-        }}
-        ondrop={(event) => onNewTabSlotDrop("right", event)}
-      ></div>
-    {/if}
+    <div
+      class={["titlebar-drag", hasFlexItem && "compact", customizing && dropAtEnd && "drop-end"]}
+      data-tauri-drag-region={customizing ? undefined : ""}
+      aria-hidden="true"
+    ></div>
 
     <WindowControls mode={windowControlsMode} {lang} />
   {/if}

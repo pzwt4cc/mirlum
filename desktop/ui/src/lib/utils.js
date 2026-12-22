@@ -10,7 +10,9 @@ export const MENU_OVERLAY_HEIGHT = 220;
 export const ZOOM_POPUP_OVERLAY_HEIGHT = 56;
 export const CUSTOMIZE_OVERLAY_HEIGHT = 132;
 export const HISTORY_POPUP_OVERLAY_HEIGHT = 348;
-export const MAX_TOOLBAR_SPACERS = 8;
+export const MAX_LAYOUT_SPACERS = 8;
+
+export const DEFAULT_TAB_BAR_LAYOUT = ["tabs", "new-tab"];
 
 export const DEFAULT_TOOLBAR_LAYOUT = [
   "back",
@@ -26,55 +28,349 @@ export const DEFAULT_TOOLBAR_LAYOUT = [
   "settings",
 ];
 
-export const TOOLBAR_SINGLETON_KEYS = [...DEFAULT_TOOLBAR_LAYOUT];
+export const CHROME_SINGLETON_KEYS = [
+  "new-tab",
+  "back",
+  "forward",
+  "reload",
+  "urlbar",
+  "new-folder",
+  "tab-position",
+  "adblock",
+  "bookmark",
+  "downloads",
+  "history",
+  "settings",
+];
 
-const TOOLBAR_NAV_KEYS = new Set(["back", "forward", "reload"]);
-const TOOLBAR_VALID_KEYS = new Set([...TOOLBAR_SINGLETON_KEYS, "new-tab", "spacer"]);
+const NAV_KEYS = new Set(["back", "forward", "reload"]);
+const VALID_CHROME_KEYS = new Set(["tabs", ...CHROME_SINGLETON_KEYS, "spacer"]);
 
-export const TOOLBAR_DRAG_MIME = "application/x-mirlum-toolbar";
-export const tbDrag = { kind: null, index: null, key: null };
+export const TOOLBAR_DRAG_MIME = "application/x-mirlum-chrome";
+export const tbDrag = { kind: null, zone: null, index: null, key: null };
 
 export function clearTbDrag() {
   tbDrag.kind = null;
+  tbDrag.zone = null;
   tbDrag.index = null;
   tbDrag.key = null;
 }
 
-export function normalizeNewTabPosition(raw) {
-  if (raw === "right" || raw === "toolbar") return raw;
-  return "tabs-end";
-}
-
-export function sanitizeToolbarLayout(raw) {
-  if (!Array.isArray(raw)) return [...DEFAULT_TOOLBAR_LAYOUT];
+function filterZone(raw, allowTabs, seen, state) {
+  if (!Array.isArray(raw)) return [];
   const out = [];
-  let spacers = 0;
-  let hasUrlbar = false;
   for (const item of raw) {
     if (typeof item !== "string") continue;
     const key = item.trim().toLowerCase();
-    if (!TOOLBAR_VALID_KEYS.has(key)) continue;
+    if (!VALID_CHROME_KEYS.has(key)) continue;
+    if (key === "tabs" && !allowTabs) continue;
     if (key === "spacer") {
-      if (spacers >= MAX_TOOLBAR_SPACERS) continue;
-      spacers += 1;
+      if (state.spacers >= MAX_LAYOUT_SPACERS) continue;
+      state.spacers += 1;
       out.push(key);
       continue;
     }
-    if (out.includes(key)) continue;
-    if (key === "urlbar") hasUrlbar = true;
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push(key);
-  }
-  if (out.length === 0) return [...DEFAULT_TOOLBAR_LAYOUT];
-  if (!hasUrlbar) {
-    let insertAt = 0;
-    for (let i = 0; i < out.length; i++) {
-      if (TOOLBAR_NAV_KEYS.has(out[i])) insertAt = i + 1;
-      else break;
-    }
-    out.splice(insertAt, 0, "urlbar");
   }
   return out;
 }
+
+function insertUrlbar(toolbar) {
+  let insertAt = 0;
+  for (let i = 0; i < toolbar.length; i++) {
+    if (NAV_KEYS.has(toolbar[i])) insertAt = i + 1;
+    else break;
+  }
+  toolbar.splice(insertAt, 0, "urlbar");
+}
+
+export function sanitizeChromeLayouts(rawTabBar, rawToolbar, toolbarPriority = false) {
+  const safeBar = Array.isArray(rawTabBar) ? rawTabBar : DEFAULT_TAB_BAR_LAYOUT;
+  const safeTb = Array.isArray(rawToolbar) ? rawToolbar : DEFAULT_TOOLBAR_LAYOUT;
+  const seen = new Set();
+  const state = { spacers: 0 };
+  let tabBar;
+  let toolbar;
+
+  if (toolbarPriority) {
+    toolbar = filterZone(safeTb, false, seen, state);
+    tabBar = filterZone(safeBar, true, seen, state);
+  } else {
+    tabBar = filterZone(safeBar, true, seen, state);
+    toolbar = filterZone(safeTb, false, seen, state);
+  }
+
+  if (tabBar.length === 0) {
+    for (const key of DEFAULT_TAB_BAR_LAYOUT) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        tabBar.push(key);
+      }
+    }
+  }
+
+  if (!tabBar.includes("tabs")) {
+    tabBar.unshift("tabs");
+    seen.add("tabs");
+  }
+
+  const urlbarInBar = tabBar.includes("urlbar");
+  const urlbarInTb = toolbar.includes("urlbar");
+
+  if (toolbar.length === 0 && !urlbarInBar) {
+    for (const key of DEFAULT_TOOLBAR_LAYOUT) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        toolbar.push(key);
+      }
+    }
+  } else if (!urlbarInBar && !urlbarInTb) {
+    insertUrlbar(toolbar);
+  }
+
+  return { tab_bar_layout: tabBar, toolbar_layout: toolbar };
+}
+
+export function buildLayoutEntries(layout) {
+  let spacerCount = 0;
+  return layout.map((key, index) => ({
+    key,
+    index,
+    uid: key === "spacer" ? `spacer-${spacerCount++}` : key,
+  }));
+}
+
+export function countLayoutSpacers(tabBar, toolbar) {
+  let total = 0;
+  for (const k of tabBar) if (k === "spacer") total += 1;
+  for (const k of toolbar) if (k === "spacer") total += 1;
+  return total;
+}
+
+export function hiddenChromeKeys(tabBar, toolbar) {
+  const present = new Set([...tabBar, ...toolbar]);
+  const items = CHROME_SINGLETON_KEYS.filter((k) => k !== "urlbar" && !present.has(k));
+  if (countLayoutSpacers(tabBar, toolbar) < MAX_LAYOUT_SPACERS) items.push("spacer");
+  return items;
+}
+
+export function moveChromeItem(tabBar, toolbar, drag, toZone, toIndex) {
+  const nextBar = [...tabBar];
+  const nextTb = [...toolbar];
+  if (!drag?.key) return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+  if (drag.key === "tabs") return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+
+  if (drag.kind === "palette") {
+    if (drag.key === "spacer" && countLayoutSpacers(nextBar, nextTb) >= MAX_LAYOUT_SPACERS) {
+      return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+    }
+    if (drag.key !== "spacer" && (nextBar.includes(drag.key) || nextTb.includes(drag.key))) {
+      return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+    }
+    const target = toZone === "tab-bar" ? nextBar : nextTb;
+    const insertAt = Math.max(0, Math.min(target.length, toIndex));
+    target.splice(insertAt, 0, drag.key);
+    return sanitizeChromeLayouts(nextBar, nextTb);
+  }
+
+  if (drag.kind !== "item" || (drag.zone !== "tab-bar" && drag.zone !== "toolbar")) {
+    return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+  }
+
+  const fromArr = drag.zone === "tab-bar" ? nextBar : nextTb;
+  const toArr = toZone === "tab-bar" ? nextBar : nextTb;
+  const fromIdx = drag.index;
+  if (fromIdx === null || fromIdx < 0 || fromIdx >= fromArr.length) {
+    return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+  }
+  const [moved] = fromArr.splice(fromIdx, 1);
+  if (!moved || moved === "tabs") return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+
+  let insertAt = toIndex;
+  if (drag.zone === toZone && fromIdx < insertAt) insertAt -= 1;
+  insertAt = Math.max(0, Math.min(toArr.length, insertAt));
+  if (drag.zone === toZone && insertAt === fromIdx) {
+    return { tab_bar_layout: [...tabBar], toolbar_layout: [...toolbar] };
+  }
+  toArr.splice(insertAt, 0, moved);
+  return sanitizeChromeLayouts(nextBar, nextTb, toZone === "toolbar" && drag.zone !== toZone);
+}
+
+export function removeChromeItem(tabBar, toolbar, zone, index) {
+  const nextBar = [...tabBar];
+  const nextTb = [...toolbar];
+  const arr = zone === "tab-bar" ? nextBar : nextTb;
+  const key = arr[index];
+  if (!key || key === "tabs" || key === "urlbar") {
+    return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+  }
+  arr.splice(index, 1);
+  return sanitizeChromeLayouts(nextBar, nextTb);
+}
+
+const BTN_TO_KEY = {
+  "back-btn": "back",
+  "forward-btn": "forward",
+  "reload-btn": "reload",
+  "new-folder-btn": "new-folder",
+  "tab-position-btn": "tab-position",
+  "adblock-btn": "adblock",
+  "bookmark-btn": "bookmark",
+  "downloads-btn": "downloads",
+  "library-btn": "history",
+  "settings-btn": "settings",
+  "new-tab-btn": "new-tab",
+};
+
+export function resolveChromeTarget(el, containerEl, layout) {
+  const btn = el?.closest("button");
+  if (btn && BTN_TO_KEY[btn.id]) {
+    const key = BTN_TO_KEY[btn.id];
+    const index = layout.indexOf(key);
+    if (index >= 0) return { key, index };
+  }
+  const sp = el?.closest(".tb-spacer");
+  if (sp && containerEl) {
+    const all = Array.from(containerEl.querySelectorAll(".tb-spacer"));
+    const nth = all.indexOf(sp);
+    if (nth >= 0) {
+      let seen = 0;
+      for (let i = 0; i < layout.length; i++) {
+        if (layout[i] === "spacer") {
+          if (seen === nth) return { key: "spacer", index: i };
+          seen += 1;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function chromeItemMeta(key, tr) {
+  switch (key) {
+    case "tabs":
+      return { label: tr("tabs"), icon: "tab" };
+    case "back":
+      return { label: tr("back"), icon: "chevronLeft" };
+    case "forward":
+      return { label: tr("forward"), icon: "chevronRight" };
+    case "reload":
+      return { label: tr("reload"), icon: "reload" };
+    case "urlbar":
+      return { label: tr("tbUrlbar"), icon: "search" };
+    case "new-folder":
+      return { label: tr("newFolder"), icon: "folderPlus" };
+    case "tab-position":
+      return { label: tr("tbTabPosition"), icon: "sidebar" };
+    case "adblock":
+      return { label: tr("tbAdblock"), icon: "shield" };
+    case "bookmark":
+      return { label: tr("bookmark"), icon: "star" };
+    case "downloads":
+      return { label: tr("downloads"), icon: "download" };
+    case "history":
+      return { label: tr("history"), icon: "clock" };
+    case "settings":
+      return { label: tr("settings"), icon: "settings" };
+    case "new-tab":
+      return { label: tr("newTab"), icon: "plus" };
+    case "spacer":
+      return { label: tr("tbSpacer"), icon: "arrowRight" };
+    default:
+      return { label: key, icon: "compass" };
+  }
+}
+
+export function buildChromeContextMenu({
+  key,
+  index,
+  isEditing,
+  settings,
+  tr,
+  onCustomizeStart,
+  onCustomizeDone,
+  onRemove,
+  onReset,
+  onUpdateSetting,
+}) {
+  const items = [];
+  const removable = key && key !== "tabs" && key !== "urlbar";
+
+  if (removable && key === "downloads") {
+    items.push(
+      {
+        id: "chrome-ctx-dl-always",
+        label: tr("downloadsAlways"),
+        checked: settings.downloads_button_mode !== "auto",
+        action: () => onUpdateSetting({ downloads_button_mode: "always" }),
+      },
+      {
+        id: "chrome-ctx-dl-auto",
+        label: tr("downloadsAuto"),
+        checked: settings.downloads_button_mode === "auto",
+        action: () => onUpdateSetting({ downloads_button_mode: "auto" }),
+      }
+    );
+  } else if (removable && key === "history") {
+    items.push(
+      {
+        id: "chrome-ctx-history-popup",
+        label: tr("historyModePopup"),
+        checked: settings.history_open_mode === "popup",
+        action: () => onUpdateSetting({ history_open_mode: "popup" }),
+      },
+      {
+        id: "chrome-ctx-history-tab",
+        label: tr("historyModeTab"),
+        checked: settings.history_open_mode !== "popup",
+        action: () => onUpdateSetting({ history_open_mode: "tab" }),
+      }
+    );
+  }
+
+  if (removable) {
+    items.push({
+      id: "chrome-ctx-remove",
+      label: tr("removeFromToolbar"),
+      icon: "close",
+      action: () => {
+        if (index !== null && index >= 0) onRemove(index);
+      },
+    });
+  }
+
+  if (!isEditing) {
+    if (items.length > 0) items.push({ type: "separator" });
+    items.push({
+      id: "chrome-ctx-customize",
+      label: tr("customizeToolbar"),
+      icon: "pencil",
+      action: () => onCustomizeStart(),
+    });
+    return items;
+  }
+
+  if (!removable) {
+    items.push({
+      id: "chrome-ctx-reset",
+      label: tr("resetDefaults"),
+      icon: "reload",
+      action: () => onReset(),
+    });
+  } else {
+    items.push({ type: "separator" });
+  }
+  items.push({
+    id: "chrome-ctx-done",
+    label: tr("done"),
+    icon: "check",
+    action: () => onCustomizeDone(),
+  });
+  return items;
+}
+
 export const MAX_NEWTAB_TILES = 8;
 
 export const SEARCH_ENGINES = [

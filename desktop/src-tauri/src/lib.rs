@@ -136,6 +136,9 @@ pub(crate) struct ZoomState(pub(crate) Mutex<zoom::ZoomStore>);
 pub(crate) struct UiOverlay(pub(crate) Mutex<f64>);
 
 #[derive(Default)]
+pub(crate) struct ToolbarCustomizing(pub(crate) AtomicBool);
+
+#[derive(Default)]
 pub(crate) struct FilterSyncBusy(pub(crate) AtomicBool);
 
 const SESSION_FILE: &str = "session.json";
@@ -408,6 +411,20 @@ pub(crate) fn overlay_height(app: &AppHandle) -> f64 {
         .lock()
         .map(|guard| *guard)
         .unwrap_or(0.0)
+}
+
+pub(crate) fn toolbar_collapsed(app: &AppHandle) -> bool {
+    if app.state::<ToolbarCustomizing>().0.load(std::sync::atomic::Ordering::Acquire) {
+        return false;
+    }
+    app.state::<SettingsState>()
+        .0
+        .lock()
+        .map(|store| {
+            let s = store.get();
+            s.tab_position == settings::TabPosition::Top && s.toolbar_layout.is_empty()
+        })
+        .unwrap_or(false)
 }
 
 
@@ -1519,6 +1536,7 @@ pub fn run() {
         .manage(LibraryState::default())
         .manage(ZoomState::default())
         .manage(UiOverlay::default())
+        .manage(ToolbarCustomizing::default())
         .manage(FilterSyncBusy::default())
         .manage(SessionState::default())
         .manage(DownloadsState::default())
@@ -1709,6 +1727,7 @@ pub fn run() {
             commands::get_tab_position,
             commands::set_tab_position,
             commands::set_ui_overlay,
+            commands::set_customizing_toolbar,
             commands::clipboard_read_text,
             commands::clipboard_write_text,
             commands::get_downloads,

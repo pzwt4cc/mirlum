@@ -84,6 +84,7 @@ pub(crate) fn update_settings(
     patch: settings::SettingsPatch,
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
+    let layout_changed = patch.toolbar_layout.is_some() || patch.tab_bar_layout.is_some();
     let adblock_changed = patch.adblock_enabled.is_some();
     let theme_changed = patch.theme.is_some();
     let next = app
@@ -99,10 +100,12 @@ pub(crate) fn update_settings(
         #[cfg(target_os = "linux")]
         crate::context_menu::apply_theme(next.theme);
     }
-    if pos_changed {
+    if pos_changed || layout_changed {
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }
+    }
+    if pos_changed {
         let _ = app.emit_to(UI_LABEL, "tab-position", next.tab_position);
     }
     if adblock_changed {
@@ -268,6 +271,17 @@ pub(crate) fn set_ui_overlay(app: AppHandle, height: f64) -> Result<(), String> 
     if let Ok(mut guard) = app.state::<UiOverlay>().0.lock() {
         *guard = height.max(0.0);
     }
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        sync_layout(&app, &window);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn set_customizing_toolbar(app: AppHandle, active: bool) -> Result<(), String> {
+    app.state::<crate::ToolbarCustomizing>()
+        .0
+        .store(active, Ordering::Release);
     if let Some(window) = app.get_window(WINDOW_LABEL) {
         sync_layout(&app, &window);
     }

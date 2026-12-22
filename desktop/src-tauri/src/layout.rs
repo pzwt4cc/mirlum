@@ -5,7 +5,7 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window};
 
 use crate::{
     active_tab_is_internal, clamp_zoom, hide_all_tabs, overlay_height, settings, tab_position,
-    SettingsState, TabsState, UiOverlay, UI_LABEL,
+    toolbar_collapsed, SettingsState, TabsState, ToolbarCustomizing, UiOverlay, UI_LABEL,
 };
 #[cfg(target_os = "linux")]
 use crate::{is_blank_url, is_internal_url, tabs};
@@ -38,6 +38,7 @@ pub fn compute_layout(
     position: settings::TabPosition,
     overlay: f64,
     full_ui: bool,
+    collapsed_toolbar: bool,
 ) -> Layout {
     let width = snap_nonneg(width, 1.0);
     if full_ui {
@@ -54,8 +55,13 @@ pub fn compute_layout(
     let overlay = snap_nonneg(overlay, 0.0);
     match position {
         settings::TabPosition::Top => {
-            let height = snap_nonneg(height, CHROME_TOP_HEIGHT);
-            let ui_height = (CHROME_TOP_HEIGHT + overlay).min(height);
+            let base = if collapsed_toolbar {
+                TAB_BAR_HEIGHT
+            } else {
+                CHROME_TOP_HEIGHT
+            };
+            let height = snap_nonneg(height, base);
+            let ui_height = (base + overlay).min(height);
             Layout {
                 ui_width: width,
                 ui_height,
@@ -299,7 +305,15 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
         if width >= 1.0 && height >= 1.0 {
             let maybe_state = (|| {
                 let settings_state = app.state::<SettingsState>();
-                let position = settings_state.0.try_lock().ok()?.get().tab_position;
+                let current_settings = settings_state.0.try_lock().ok()?.get();
+                let position = current_settings.tab_position;
+                let customizing = app
+                    .state::<ToolbarCustomizing>()
+                    .0
+                    .load(std::sync::atomic::Ordering::Acquire);
+                let collapsed_toolbar = position == settings::TabPosition::Top
+                    && !customizing
+                    && current_settings.toolbar_layout.is_empty();
                 let overlay_state = app.state::<UiOverlay>();
                 let overlay = *overlay_state.0.try_lock().ok()?;
                 let tabs_state = app.state::<TabsState>();
@@ -309,11 +323,18 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                     .active()
                     .map(|tab| is_internal_url(&tab.url) || is_blank_url(&tab.url))
                     .unwrap_or(false);
-                Some((position, overlay, active_id, full_ui))
+                Some((position, overlay, active_id, full_ui, collapsed_toolbar))
             })();
-            if let Some((position, overlay, active_id, full_ui)) = maybe_state {
+            if let Some((position, overlay, active_id, full_ui, collapsed_toolbar)) = maybe_state {
                 let origin = Some((alloc.x(), alloc.y()));
-                let layout = compute_layout(width, height, position, overlay, full_ui);
+                let layout = compute_layout(
+                    width,
+                    height,
+                    position,
+                    overlay,
+                    full_ui,
+                    collapsed_toolbar,
+                );
                 let _ = sync_gtk_fixed_bounds(
                     UI_LABEL,
                     0.0,
@@ -395,6 +416,7 @@ pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
         tab_position(app),
         overlay_height(app),
         active_tab_is_internal(app),
+        toolbar_collapsed(app),
     )
 }
 
@@ -406,6 +428,7 @@ pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height
         tab_position(app),
         overlay_height(app),
         full_ui,
+        toolbar_collapsed(app),
     );
     if let Some(ui) = window.get_webview(UI_LABEL) {
         apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
@@ -442,12 +465,12 @@ pub fn sync_layout(app: &AppHandle, window: &Window) {
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_layout, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH, TOOLBAR_HEIGHT};
+    use super::{compute_layout, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH, TAB_BAR_HEIGHT, TOOLBAR_HEIGHT};
     use crate::settings::TabPosition;
 
     #[test]
     fn computes_top_and_left_tab_layouts() {
-        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, false);
+        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, false, false);
         assert_eq!(top.ui_width, 1200.0);
         assert_eq!(top.ui_height, CHROME_TOP_HEIGHT);
         assert_eq!(top.content_x, 0.0);
@@ -457,7 +480,7 @@ mod tests {
         assert_eq!(top.content_x + top.content_width, top.ui_width);
         assert_eq!(top.content_y + top.content_height, 800.0);
 
-        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, false);
+        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, false, false);
         assert_eq!(left.ui_width, 1200.0);
         assert_eq!(left.ui_height, 800.0);
         assert_eq!(left.content_x, SIDEBAR_WIDTH);
@@ -467,7 +490,15 @@ mod tests {
         assert_eq!(left.content_x + left.content_width, left.ui_width);
         assert_eq!(left.content_y + left.content_height, left.ui_height);
 
-        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, true);
+        let collapsed = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, false, true);
+        assert_eq!(collapsed.ui_height, TAB_BAR_HEIGHT);
+        assert_eq!(collapsed.content_y, TAB_BAR_HEIGHT);
+        assert_eq!(collapsed.content_height, 800.0 - TAB_BAR_HEIGHT);
+
+        let left_collapsed = compute_layout(1200.0, 800.0, TabPosition::Left, 0.0, false, true);
+        assert_eq!(left_collapsed.content_y, TOOLBAR_HEIGHT);
+
+        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, true, false);
         assert_eq!(internal.ui_width, 1200.0);
         assert_eq!(internal.ui_height, 800.0);
         assert_eq!(internal.content_height, 0.0);
@@ -484,7 +515,7 @@ mod tests {
             let rw = w.round();
             let rh = h.round();
 
-            let top = compute_layout(w, h, TabPosition::Top, overlay, false);
+            let top = compute_layout(w, h, TabPosition::Top, overlay, false, false);
             assert_eq!(top.ui_width.fract(), 0.0);
             assert_eq!(top.ui_height.fract(), 0.0);
             assert_eq!(top.content_x.fract(), 0.0);
@@ -494,7 +525,7 @@ mod tests {
             assert_eq!(top.content_x + top.content_width, rw);
             assert_eq!(top.content_y + top.content_height, rh);
 
-            let left = compute_layout(w, h, TabPosition::Left, overlay, false);
+            let left = compute_layout(w, h, TabPosition::Left, overlay, false, false);
             assert_eq!(left.content_x.fract(), 0.0);
             assert_eq!(left.content_y.fract(), 0.0);
             assert_eq!(left.content_width.fract(), 0.0);
@@ -513,7 +544,7 @@ mod tests {
             (100.0, 50.0, 500.0),
         ] {
             for pos in [TabPosition::Top, TabPosition::Left] {
-                let lay = compute_layout(w, h, pos, ov, false);
+                let lay = compute_layout(w, h, pos, ov, false, false);
                 assert!(lay.ui_width >= 1.0);
                 assert!(lay.content_x >= 0.0);
                 assert!(lay.content_y >= 0.0);

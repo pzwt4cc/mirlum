@@ -1,9 +1,10 @@
 <script>
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import ChromeItem from "./ChromeItem.svelte";
   import WindowControls from "./WindowControls.svelte";
   import DownloadsPopup from "./DownloadsPopup.svelte";
+  import { invoke, listen } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
   import { fade } from "svelte/transition";
   import { motionDuration, popover } from "../lib/motion.js";
@@ -32,6 +33,10 @@
     tbDrag,
   } from "../lib/utils.js";
 
+  const NATIVE_CLOSE_GUARD_MS = 180;
+  const HISTORY_POPUP_WIDTH = 300;
+  const DOWNLOADS_POPUP_WIDTH = 320;
+
   let {
     nav = { url: "", loading: false, can_go_back: false, can_go_forward: false, zoom: 1 },
     tabs = [],
@@ -44,6 +49,7 @@
       address_suggestions_mode: "full",
       downloads_button_mode: "always",
       history_open_mode: "tab",
+      theme: "dark",
     },
     activeInternalPage = "",
     activeTabId = null,
@@ -89,6 +95,18 @@
   let downloadsPopupOpen = $state(false);
   let downloadsPopupLeft = $state(8);
   let downloadsPopupTop = $state(0);
+  let nativeHistorySupported = $state(null);
+  let nativeDownloadsSupported = $state(null);
+  let nativeHistoryVisible = false;
+  let nativeHistoryPending = false;
+  let nativeHistoryGen = 0;
+  let lastHistoryCloseAt = 0;
+  let lastHistoryRect = null;
+  let nativeDownloadsVisible = false;
+  let nativeDownloadsPending = false;
+  let nativeDownloadsGen = 0;
+  let lastDownloadsCloseAt = 0;
+  let lastDownloadsRect = null;
   let customizeBarEl = $state(null);
   let dragFromIndex = $state(null);
   let dragPaletteKey = $state(null);
@@ -98,6 +116,7 @@
   let paletteDragOver = $state(false);
 
   let isLeft = $derived(settings.tab_position === "left");
+  let theme = $derived(settings.theme === "light" ? "light" : "dark");
   let isEmpty = $derived(toolbarLayout.length === 0);
   let isCollapsed = $derived(!isLeft && !customizing && isEmpty);
   let downloadsAutoHidden = $derived(settings.downloads_button_mode === "auto" && downloads.length === 0);
@@ -145,22 +164,230 @@
     onToggleDownloadsPopup: toggleDownloadsPopup,
   });
 
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+    if (bytes < 1024) return `${Math.round(bytes)} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function downloadStatusLine(dl) {
+    if (dl.status === "downloading") {
+      const pct = `${Math.round(Math.max(0, Math.min(1, dl.progress || 0)) * 100)}%`;
+      if (dl.total > 0) return `${pct} · ${formatBytes(dl.received)} / ${formatBytes(dl.total)}`;
+      if (dl.received > 0) return `${pct} · ${formatBytes(dl.received)}`;
+      return pct;
+    }
+    const base =
+      dl.status === "done"
+        ? t("dlDone", lang)
+        : dl.status === "canceled"
+          ? t("dlCanceled", lang)
+          : dl.status === "failed"
+            ? t("dlFailed", lang)
+            : dl.status;
+    if (dl.status === "done" && dl.total > 0) return `${base} · ${formatBytes(dl.total)}`;
+    return base;
+  }
+
+  function buildNativeDownloadItems() {
+    return downloads.slice(0, 8).map((dl) => ({
+      id: dl.id,
+      filename: dl.filename || "",
+      status: dl.status || "",
+      status_label: downloadStatusLine(dl),
+      progress: Math.round(Math.max(0, Math.min(1, dl.progress || 0)) * 100),
+      has_path: Boolean(dl.path),
+    }));
+  }
+
+  function buildNativeDownloadLabels() {
+    return {
+      title: t("downloads", lang),
+      open_folder: t("openFolder", lang),
+      empty: t("noDownloads", lang),
+      show_all: t("showAllDownloads", lang),
+      cancel: t("cancel", lang),
+      open_file: t("openFile", lang),
+      show_in_folder: t("showInFolder", lang),
+    };
+  }
+
+  function buildNativeHistoryItems() {
+    return history.map((entry) => ({
+      title: entryTitle(entry),
+      url: entry.url || "",
+    }));
+  }
+
+  function buildNativeHistoryLabels() {
+    return {
+      search_placeholder: t("searchPlaceholder", lang),
+      empty: t("noHistory", lang),
+      no_matches: t("noMatchingEntries", lang),
+      open_all: t("openFullHistory", lang),
+    };
+  }
+
   function measurePopupOverlay(el, maxOverlay) {
     if (!el) return maxOverlay;
     const h = el.offsetHeight || el.getBoundingClientRect().height;
     return Math.min(maxOverlay, Math.ceil(POPUP_GAP + h + POPUP_SHADOW_PAD));
   }
 
+  function hideNativeHistoryPopup() {
+    const shouldHide = nativeHistoryVisible || nativeHistoryPending;
+    nativeHistoryGen += 1;
+    nativeHistoryPending = false;
+    nativeHistoryVisible = false;
+    if (shouldHide) {
+      invoke("hide_history_popup").catch(() => {});
+    }
+  }
+
+  function hideNativeDownloadsPopup() {
+    const shouldHide = nativeDownloadsVisible || nativeDownloadsPending;
+    nativeDownloadsGen += 1;
+    nativeDownloadsPending = false;
+    nativeDownloadsVisible = false;
+    if (shouldHide) {
+      invoke("hide_downloads_popup").catch(() => {});
+    }
+  }
+
+  function showNativeHistoryPopup() {
+    if (nativeHistorySupported === false || !historyPopupOpen || customizing) return;
+    const x = historyPopupLeft;
+    const y = historyPopupTop;
+    const gen = ++nativeHistoryGen;
+    nativeHistoryPending = true;
+    invoke("show_history_popup", {
+      items: buildNativeHistoryItems(),
+      labels: buildNativeHistoryLabels(),
+      x,
+      y,
+      width: HISTORY_POPUP_WIDTH,
+      theme,
+    })
+      .then((ok) => {
+        if (gen !== nativeHistoryGen) {
+          if (ok) invoke("hide_history_popup").catch(() => {});
+          return;
+        }
+        nativeHistoryPending = false;
+        if (ok) {
+          nativeHistorySupported = true;
+          nativeHistoryVisible = true;
+          onHistoryPopupChange(true, 0);
+        } else {
+          nativeHistorySupported = false;
+          nativeHistoryVisible = false;
+          if (historyPopupOpen) {
+            onHistoryPopupChange(true, HISTORY_POPUP_OVERLAY_HEIGHT);
+            tick().then(() => {
+              if (historyPopupOpen) historySearchEl?.focus();
+            });
+          }
+        }
+      })
+      .catch(() => {
+        if (gen !== nativeHistoryGen) return;
+        nativeHistoryPending = false;
+        nativeHistorySupported = false;
+        nativeHistoryVisible = false;
+        if (historyPopupOpen) {
+          onHistoryPopupChange(true, HISTORY_POPUP_OVERLAY_HEIGHT);
+          tick().then(() => {
+            if (historyPopupOpen) historySearchEl?.focus();
+          });
+        }
+      });
+  }
+
+  function showNativeDownloadsPopup() {
+    if (nativeDownloadsSupported === false || !downloadsPopupOpen || customizing) return;
+    const x = downloadsPopupLeft;
+    const y = downloadsPopupTop;
+    const gen = ++nativeDownloadsGen;
+    nativeDownloadsPending = true;
+    invoke("show_downloads_popup", {
+      items: buildNativeDownloadItems(),
+      labels: buildNativeDownloadLabels(),
+      x,
+      y,
+      width: DOWNLOADS_POPUP_WIDTH,
+      theme,
+    })
+      .then((ok) => {
+        if (gen !== nativeDownloadsGen) {
+          if (ok) invoke("hide_downloads_popup").catch(() => {});
+          return;
+        }
+        nativeDownloadsPending = false;
+        if (ok) {
+          nativeDownloadsSupported = true;
+          nativeDownloadsVisible = true;
+          onDownloadsPopupChange(true, 0);
+        } else {
+          nativeDownloadsSupported = false;
+          nativeDownloadsVisible = false;
+          if (downloadsPopupOpen) {
+            onDownloadsPopupChange(true, DOWNLOADS_POPUP_OVERLAY_HEIGHT);
+          }
+        }
+      })
+      .catch(() => {
+        if (gen !== nativeDownloadsGen) return;
+        nativeDownloadsPending = false;
+        nativeDownloadsSupported = false;
+        nativeDownloadsVisible = false;
+        if (downloadsPopupOpen) {
+          onDownloadsPopupChange(true, DOWNLOADS_POPUP_OVERLAY_HEIGHT);
+        }
+      });
+  }
+
   function setHistoryPopupOpen(open) {
     if (historyPopupOpen === open) return;
     historyPopupOpen = open;
-    onHistoryPopupChange(open, open ? HISTORY_POPUP_OVERLAY_HEIGHT : 0);
+    if (open) {
+      if (nativeHistorySupported !== false) {
+        onHistoryPopupChange(true, 0);
+        showNativeHistoryPopup();
+      } else {
+        onHistoryPopupChange(true, HISTORY_POPUP_OVERLAY_HEIGHT);
+      }
+    } else {
+      lastHistoryRect = null;
+      if (nativeHistorySupported !== false) {
+        hideNativeHistoryPopup();
+        onHistoryPopupChange(false, 0);
+      } else {
+        onHistoryPopupChange(false, 0);
+      }
+    }
   }
 
   function setDownloadsPopupOpen(open) {
     if (downloadsPopupOpen === open) return;
     downloadsPopupOpen = open;
-    onDownloadsPopupChange(open, open ? DOWNLOADS_POPUP_OVERLAY_HEIGHT : 0);
+    if (open) {
+      if (nativeDownloadsSupported !== false) {
+        onDownloadsPopupChange(true, 0);
+        showNativeDownloadsPopup();
+      } else {
+        onDownloadsPopupChange(true, DOWNLOADS_POPUP_OVERLAY_HEIGHT);
+      }
+    } else {
+      lastDownloadsRect = null;
+      if (nativeDownloadsSupported !== false) {
+        hideNativeDownloadsPopup();
+        onDownloadsPopupChange(false, 0);
+      } else {
+        onDownloadsPopupChange(false, 0);
+      }
+    }
   }
 
   function resolvePopupTop() {
@@ -179,17 +406,23 @@
       setHistoryPopupOpen(false);
       return;
     }
+    if (Date.now() - lastHistoryCloseAt < NATIVE_CLOSE_GUARD_MS) {
+      return;
+    }
     setDownloadsPopupOpen(false);
     urlbarItemRef?.hideSuggestions();
     urlbarItemRef?.closeZoomPopup();
     closeContextMenu();
-    historyPopupLeft = resolvePopupLeft(rect, 300);
+    lastHistoryRect = rect;
+    historyPopupLeft = resolvePopupLeft(rect, HISTORY_POPUP_WIDTH);
     historyPopupTop = resolvePopupTop();
     historyQuery = "";
     setHistoryPopupOpen(true);
-    await tick();
-    if (historyPopupOpen) {
-      historySearchEl?.focus();
+    if (nativeHistorySupported === false) {
+      await tick();
+      if (historyPopupOpen) {
+        historySearchEl?.focus();
+      }
     }
   }
 
@@ -198,11 +431,15 @@
       setDownloadsPopupOpen(false);
       return;
     }
+    if (Date.now() - lastDownloadsCloseAt < NATIVE_CLOSE_GUARD_MS) {
+      return;
+    }
     setHistoryPopupOpen(false);
     urlbarItemRef?.hideSuggestions();
     urlbarItemRef?.closeZoomPopup();
     closeContextMenu();
-    downloadsPopupLeft = resolvePopupLeft(rect, 320);
+    lastDownloadsRect = rect;
+    downloadsPopupLeft = resolvePopupLeft(rect, DOWNLOADS_POPUP_WIDTH);
     downloadsPopupTop = resolvePopupTop();
     setDownloadsPopupOpen(true);
   }
@@ -389,6 +626,18 @@
   $effect(() => {
     if (!historyPopupOpen) return;
     const _count = historyPopupItems.length;
+    const _theme = theme;
+    const _lang = lang;
+    const _hist = history;
+    if (nativeHistorySupported === true) {
+      untrack(() => {
+        if (lastHistoryRect) historyPopupLeft = resolvePopupLeft(lastHistoryRect, HISTORY_POPUP_WIDTH);
+        historyPopupTop = resolvePopupTop();
+        showNativeHistoryPopup();
+      });
+      return;
+    }
+    if (nativeHistorySupported !== false) return;
     tick().then(() => {
       if (historyPopupOpen && historyPopupEl) {
         onHistoryPopupChange(true, measurePopupOverlay(historyPopupEl, HISTORY_POPUP_OVERLAY_HEIGHT));
@@ -398,7 +647,18 @@
 
   $effect(() => {
     if (!downloadsPopupOpen) return;
-    const _count = downloads.length;
+    const _list = downloads;
+    const _theme = theme;
+    const _lang = lang;
+    if (nativeDownloadsSupported === true) {
+      untrack(() => {
+        if (lastDownloadsRect) downloadsPopupLeft = resolvePopupLeft(lastDownloadsRect, DOWNLOADS_POPUP_WIDTH);
+        downloadsPopupTop = resolvePopupTop();
+        showNativeDownloadsPopup();
+      });
+      return;
+    }
+    if (nativeDownloadsSupported !== false) return;
     tick().then(() => {
       if (downloadsPopupOpen && downloadsPopupEl) {
         onDownloadsPopupChange(true, measurePopupOverlay(downloadsPopupEl, DOWNLOADS_POPUP_OVERLAY_HEIGHT));
@@ -428,6 +688,70 @@
         onCustomizeOverlayHeight(0);
       });
     }
+  });
+
+  onMount(() => {
+    const unlisteners = [];
+    const sub = (name, fn) => {
+      listen(name, fn).then((un) => unlisteners.push(un)).catch(() => {});
+    };
+
+    sub("downloads-popup-action", ({ payload }) => {
+      if (!payload) return;
+      if (payload.action === "open_folder") {
+        invoke("downloads_open_dir").catch(() => {});
+      } else if (payload.action === "open" && typeof payload.id === "number") {
+        invoke("download_open", { id: payload.id }).catch(() => {});
+      } else if (payload.action === "reveal" && typeof payload.id === "number") {
+        invoke("download_reveal", { id: payload.id }).catch(() => {});
+      } else if (payload.action === "cancel" && typeof payload.id === "number") {
+        invoke("download_cancel", { id: payload.id }).catch(() => {});
+      } else if (payload.action === "show_all") {
+        setDownloadsPopupOpen(false);
+        onOpenInternal(INTERNAL_DOWNLOADS);
+      }
+    });
+
+    sub("downloads-popup-closed", () => {
+      if (!nativeDownloadsVisible && !downloadsPopupOpen) return;
+      if (nativeDownloadsVisible) lastDownloadsCloseAt = Date.now();
+      nativeDownloadsVisible = false;
+      nativeDownloadsPending = false;
+      lastDownloadsRect = null;
+      if (downloadsPopupOpen) {
+        downloadsPopupOpen = false;
+        onDownloadsPopupChange(false, 0);
+      }
+    });
+
+    sub("history-popup-pick", ({ payload }) => {
+      if (!payload?.url) return;
+      setHistoryPopupOpen(false);
+      onOpenUrl(payload.url, Boolean(payload.new_tab));
+    });
+
+    sub("history-popup-open-all", () => {
+      setHistoryPopupOpen(false);
+      onOpenInternal(INTERNAL_HISTORY);
+    });
+
+    sub("history-popup-closed", () => {
+      if (!nativeHistoryVisible && !historyPopupOpen) return;
+      if (nativeHistoryVisible) lastHistoryCloseAt = Date.now();
+      nativeHistoryVisible = false;
+      nativeHistoryPending = false;
+      lastHistoryRect = null;
+      if (historyPopupOpen) {
+        historyPopupOpen = false;
+        onHistoryPopupChange(false, 0);
+      }
+    });
+
+    return () => {
+      hideNativeHistoryPopup();
+      hideNativeDownloadsPopup();
+      for (const un of unlisteners) un();
+    };
   });
 
   export function focus() {
@@ -461,6 +785,7 @@
   export function handleOutsideClick(target) {
     urlbarItemRef?.handleOutsideClick(target);
     if (
+      nativeHistorySupported === false &&
       historyPopupOpen &&
       historyPopupEl &&
       !historyPopupEl.contains(target) &&
@@ -469,6 +794,7 @@
       setHistoryPopupOpen(false);
     }
     if (
+      nativeDownloadsSupported === false &&
       downloadsPopupOpen &&
       downloadsPopupEl &&
       !downloadsPopupEl.contains(target) &&
@@ -586,7 +912,7 @@
   </div>
 </header>
 
-{#if historyPopupOpen && !customizing}
+{#if historyPopupOpen && !customizing && nativeHistorySupported === false}
   <div
     id="history-popup"
     class="history-popup"
@@ -656,7 +982,7 @@
 {/if}
 
 <DownloadsPopup
-  open={downloadsPopupOpen && !customizing}
+  open={downloadsPopupOpen && !customizing && nativeDownloadsSupported === false}
   {downloads}
   {lang}
   left={downloadsPopupLeft}

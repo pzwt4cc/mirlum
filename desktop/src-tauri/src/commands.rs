@@ -962,6 +962,60 @@ pub(crate) fn hide_suggestions_popup(app: AppHandle) {
 }
 
 #[tauri::command]
+pub(crate) fn show_downloads_popup(
+    app: AppHandle,
+    items: Vec<crate::native_popup::DownloadsPopupItem>,
+    labels: crate::native_popup::DownloadsPopupLabels,
+    x: f64,
+    y: f64,
+    width: f64,
+    theme: Option<String>,
+) -> bool {
+    crate::native_popup::show_downloads_popup(&app, items, labels, x, y, width, theme)
+}
+
+#[tauri::command]
+pub(crate) fn hide_downloads_popup(app: AppHandle) {
+    crate::native_popup::hide_downloads_popup(&app);
+}
+
+#[tauri::command]
+pub(crate) fn show_history_popup(
+    app: AppHandle,
+    items: Vec<crate::native_popup::HistoryPopupItem>,
+    labels: crate::native_popup::HistoryPopupLabels,
+    x: f64,
+    y: f64,
+    width: f64,
+    theme: Option<String>,
+) -> bool {
+    crate::native_popup::show_history_popup(&app, items, labels, x, y, width, theme)
+}
+
+#[tauri::command]
+pub(crate) fn hide_history_popup(app: AppHandle) {
+    crate::native_popup::hide_history_popup(&app);
+}
+
+#[tauri::command]
+pub(crate) fn show_zoom_popup(
+    app: AppHandle,
+    zoom_percent: u32,
+    labels: crate::native_popup::ZoomPopupLabels,
+    x: f64,
+    y: f64,
+    width: f64,
+    theme: Option<String>,
+) -> bool {
+    crate::native_popup::show_zoom_popup(&app, zoom_percent, labels, x, y, width, theme)
+}
+
+#[tauri::command]
+pub(crate) fn hide_zoom_popup(app: AppHandle) {
+    crate::native_popup::hide_zoom_popup(&app);
+}
+
+#[tauri::command]
 pub(crate) fn folder_delete(app: AppHandle, id: u64, delete_tabs: Option<bool>) -> Result<(), String> {
     let deleted = app
         .state::<TabsState>()

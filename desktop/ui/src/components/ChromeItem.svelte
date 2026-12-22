@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
-  import { invoke } from "../lib/api.js";
+  import { invoke, listen } from "../lib/api.js";
   import { isContextMenuOpen } from "../lib/contextMenu.svelte.ts";
   import { t } from "../lib/i18n.js";
   import { fade } from "svelte/transition";
@@ -13,12 +13,16 @@
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
     POPUP_GAP,
+    ZOOM_POPUP_OVERLAY_HEIGHT,
     internalPageForUrl,
     isBlankUrl,
     isHttpUrl,
     isZoomModified,
     resolveHeaderBottom,
   } from "../lib/utils.js";
+
+  const NATIVE_CLOSE_GUARD_MS = 180;
+  const ZOOM_POPUP_WIDTH = 128;
 
   let {
     itemKey = "",
@@ -34,6 +38,7 @@
       address_suggestions_mode: "full",
       downloads_button_mode: "always",
       history_open_mode: "tab",
+      theme: "dark",
     },
     activeInternalPage = "",
     activeTabId = null,
@@ -70,6 +75,11 @@
   let focused = $state(false);
   let suggestOpen = $state(false);
   let zoomPopupOpen = $state(false);
+  let nativeZoomSupported = $state(null);
+  let nativeZoomVisible = false;
+  let nativeZoomPending = false;
+  let nativeZoomGen = 0;
+  let lastZoomCloseAt = 0;
   let zoomFlash = $state(false);
   let prevTabId = null;
   let prevZoom = null;
@@ -92,6 +102,7 @@
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let isLeft = $derived(settings.tab_position === "left");
+  let theme = $derived(settings.theme === "light" ? "light" : "dark");
 
   function clearFlashTimer() {
     if (flashTimer !== null) {
@@ -100,17 +111,96 @@
     }
   }
 
+  function resolveZoomGeometry() {
+    const y = resolveHeaderBottom() + POPUP_GAP;
+    const wrapRect = addressWrapEl?.getBoundingClientRect();
+    const minLeft = isLeft ? 236 : 8;
+    const maxLeft = Math.max(minLeft, window.innerWidth - ZOOM_POPUP_WIDTH - 8);
+    const rawLeft = wrapRect ? wrapRect.right - ZOOM_POPUP_WIDTH : maxLeft;
+    const x = Math.round(Math.max(minLeft, Math.min(rawLeft, maxLeft)));
+    const right = Math.round(Math.max(8, window.innerWidth - (x + ZOOM_POPUP_WIDTH)));
+    return { x, y, width: ZOOM_POPUP_WIDTH, right };
+  }
+
+  function hideNativeZoomPopup() {
+    const shouldHide = nativeZoomVisible || nativeZoomPending;
+    nativeZoomGen += 1;
+    nativeZoomPending = false;
+    nativeZoomVisible = false;
+    if (shouldHide) {
+      invoke("hide_zoom_popup").catch(() => {});
+    }
+  }
+
+  function showNativeZoomPopup() {
+    if (itemKey !== "urlbar" || nativeZoomSupported === false || !zoomPopupOpen || customizing) return;
+    const { x, y, width } = resolveZoomGeometry();
+    const gen = ++nativeZoomGen;
+    nativeZoomPending = true;
+    invoke("show_zoom_popup", {
+      zoomPercent,
+      labels: {
+        zoom_out: t("zoomOut", lang),
+        reset: t("resetZoom", lang),
+        zoom_in: t("zoomIn", lang),
+      },
+      x,
+      y,
+      width,
+      theme,
+    })
+      .then((ok) => {
+        if (gen !== nativeZoomGen) {
+          if (ok) invoke("hide_zoom_popup").catch(() => {});
+          return;
+        }
+        nativeZoomPending = false;
+        if (ok) {
+          nativeZoomSupported = true;
+          nativeZoomVisible = true;
+          onZoomPopupChange(true, 0);
+        } else {
+          nativeZoomSupported = false;
+          nativeZoomVisible = false;
+          if (zoomPopupOpen) {
+            onZoomPopupChange(true, ZOOM_POPUP_OVERLAY_HEIGHT);
+          }
+        }
+      })
+      .catch(() => {
+        if (gen !== nativeZoomGen) return;
+        nativeZoomPending = false;
+        nativeZoomSupported = false;
+        nativeZoomVisible = false;
+        if (zoomPopupOpen) {
+          onZoomPopupChange(true, ZOOM_POPUP_OVERLAY_HEIGHT);
+        }
+      });
+  }
+
   function setZoomPopupOpen(open) {
     if (zoomPopupOpen === open) return;
     if (open) {
-      zoomPopupTop = resolveHeaderBottom() + POPUP_GAP;
-      const wrapRect = addressWrapEl?.getBoundingClientRect();
-      const maxRight = Math.max(8, window.innerWidth - (isLeft ? 236 : 8) - 124);
-      const rawRight = wrapRect ? window.innerWidth - wrapRect.right : 8;
-      zoomPopupRight = Math.round(Math.max(8, Math.min(rawRight, maxRight)));
+      if (Date.now() - lastZoomCloseAt < NATIVE_CLOSE_GUARD_MS) return;
+      const geom = resolveZoomGeometry();
+      zoomPopupTop = geom.y;
+      zoomPopupRight = geom.right;
+      zoomPopupOpen = true;
+      if (nativeZoomSupported !== false) {
+        onZoomPopupChange(true, 0);
+        showNativeZoomPopup();
+      } else {
+        onZoomPopupChange(true, ZOOM_POPUP_OVERLAY_HEIGHT);
+      }
+      return;
     }
-    zoomPopupOpen = open;
-    onZoomPopupChange(open);
+    zoomPopupOpen = false;
+    if (nativeZoomSupported !== false) {
+      hideNativeZoomPopup();
+      onZoomPopupChange(false, 0);
+    } else {
+      onZoomPopupChange(false, 0);
+    }
   }
 
   function handlePick(item, inNewTab) {
@@ -136,6 +226,14 @@
         setZoomPopupOpen(false);
       });
     }
+  });
+
+  $effect(() => {
+    if (itemKey !== "urlbar" || !zoomPopupOpen || nativeZoomSupported !== true) return;
+    const _pct = zoomPercent;
+    const _theme = theme;
+    const _lang = lang;
+    untrack(() => showNativeZoomPopup());
   });
 
   $effect(() => {
@@ -165,7 +263,35 @@
     });
   });
 
-  onMount(() => () => clearFlashTimer());
+  onMount(() => {
+    const unlisteners = [];
+    if (itemKey === "urlbar") {
+      const sub = (name, fn) => {
+        listen(name, fn).then((un) => unlisteners.push(un)).catch(() => {});
+      };
+      sub("zoom-popup-action", ({ payload }) => {
+        if (!payload) return;
+        if (payload.action === "out") onZoomStep(-1);
+        else if (payload.action === "in") onZoomStep(1);
+        else if (payload.action === "reset") onResetZoom();
+      });
+      sub("zoom-popup-closed", () => {
+        if (!nativeZoomVisible && !zoomPopupOpen) return;
+        if (nativeZoomVisible) lastZoomCloseAt = Date.now();
+        nativeZoomVisible = false;
+        nativeZoomPending = false;
+        if (zoomPopupOpen) {
+          zoomPopupOpen = false;
+          onZoomPopupChange(false, 0);
+        }
+      });
+    }
+    return () => {
+      clearFlashTimer();
+      if (itemKey === "urlbar") hideNativeZoomPopup();
+      for (const un of unlisteners) un();
+    };
+  });
 
   export function focus() {
     if (itemKey !== "urlbar") return;
@@ -191,7 +317,12 @@
     if (suggestRef?.isOpen() && addressWrapEl && !addressWrapEl.contains(target)) {
       suggestRef.hide();
     }
-    if (zoomPopupOpen && !zoomControlEl?.contains(target) && !zoomPopupEl?.contains(target)) {
+    if (
+      nativeZoomSupported === false &&
+      zoomPopupOpen &&
+      !zoomControlEl?.contains(target) &&
+      !zoomPopupEl?.contains(target)
+    ) {
       setZoomPopupOpen(false);
     }
   }
@@ -283,7 +414,7 @@
             onclick={() => setZoomPopupOpen(!zoomPopupOpen)}
           >{zoomPercent}%</button>
         </div>
-        {#if zoomPopupOpen}
+        {#if zoomPopupOpen && nativeZoomSupported === false}
           <div
             id="zoom-popup"
             class="zoom-popup"

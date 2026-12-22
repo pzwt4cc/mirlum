@@ -69,12 +69,13 @@
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
   let zoomOverlayActive = $state(false);
+  let zoomOverlayHeight = $state(0);
   let historyPopupOpen = $state(false);
   let historyOverlayActive = $state(false);
-  let historyOverlayHeight = $state(HISTORY_POPUP_OVERLAY_HEIGHT);
+  let historyOverlayHeight = $state(0);
   let downloadsPopupOpen = $state(false);
   let downloadsOverlayActive = $state(false);
-  let downloadsOverlayHeight = $state(DOWNLOADS_POPUP_OVERLAY_HEIGHT);
+  let downloadsOverlayHeight = $state(0);
   let findOverlayPos = $state(null);
   let customizingToolbar = $state(false);
   let customizeOverlayActive = $state(false);
@@ -181,6 +182,75 @@
     syncOverlayHeight();
   });
 
+  function handleZoomPopupChange(open, h = ZOOM_POPUP_OVERLAY_HEIGHT) {
+    zoomPopupOpen = open;
+    const nextH = typeof h === "number" ? Math.max(0, h) : ZOOM_POPUP_OVERLAY_HEIGHT;
+    if (open) {
+      zoomOverlayHeight = nextH;
+      if (nextH > 0) {
+        zoomOverlayHold.hold();
+        zoomOverlayActive = true;
+      } else {
+        zoomOverlayHold.cancel();
+        zoomOverlayActive = false;
+      }
+      syncOverlayHeight();
+    } else if (zoomOverlayActive && zoomOverlayHeight > 0) {
+      zoomOverlayHold.release(160);
+    } else {
+      zoomOverlayHold.cancel();
+      zoomOverlayHeight = 0;
+      zoomOverlayActive = false;
+      syncOverlayHeight();
+    }
+  }
+
+  function handleHistoryPopupChange(open, h = HISTORY_POPUP_OVERLAY_HEIGHT) {
+    historyPopupOpen = open;
+    const nextH = typeof h === "number" ? Math.max(0, h) : HISTORY_POPUP_OVERLAY_HEIGHT;
+    if (open) {
+      historyOverlayHeight = nextH;
+      if (nextH > 0) {
+        historyOverlayHold.hold();
+        historyOverlayActive = true;
+      } else {
+        historyOverlayHold.cancel();
+        historyOverlayActive = false;
+      }
+      syncOverlayHeight();
+    } else if (historyOverlayActive && historyOverlayHeight > 0) {
+      historyOverlayHold.release(180);
+    } else {
+      historyOverlayHold.cancel();
+      historyOverlayHeight = 0;
+      historyOverlayActive = false;
+      syncOverlayHeight();
+    }
+  }
+
+  function handleDownloadsPopupChange(open, h = DOWNLOADS_POPUP_OVERLAY_HEIGHT) {
+    downloadsPopupOpen = open;
+    const nextH = typeof h === "number" ? Math.max(0, h) : DOWNLOADS_POPUP_OVERLAY_HEIGHT;
+    if (open) {
+      downloadsOverlayHeight = nextH;
+      if (nextH > 0) {
+        downloadsOverlayHold.hold();
+        downloadsOverlayActive = true;
+      } else {
+        downloadsOverlayHold.cancel();
+        downloadsOverlayActive = false;
+      }
+      syncOverlayHeight();
+    } else if (downloadsOverlayActive && downloadsOverlayHeight > 0) {
+      downloadsOverlayHold.release(180);
+    } else {
+      downloadsOverlayHold.cancel();
+      downloadsOverlayHeight = 0;
+      downloadsOverlayActive = false;
+      syncOverlayHeight();
+    }
+  }
+
   function syncOverlayHeight() {
     let height = 0;
     const bottomHeight =
@@ -194,7 +264,7 @@
     if (customizeOverlayActive) height = Math.max(height, customizeOverlayHeight);
     if (ctxH > 0) height = Math.max(height, ctxH);
     if (menuOpen && settings.tab_position === "top") height = Math.max(height, MENU_OVERLAY_HEIGHT);
-    if (zoomOverlayActive) height = Math.max(height, ZOOM_POPUP_OVERLAY_HEIGHT);
+    if (zoomOverlayActive && zoomOverlayHeight > 0) height = Math.max(height, zoomOverlayHeight);
     if ((findOpen && findBarPosition === "top") || findOverlayPos === "top") {
       height = Math.max(height, FIND_BAR_HEIGHT);
     }
@@ -816,16 +886,7 @@
     onResetZoom={() => {
       if (activeTabId !== null) invoke("tab_reset_zoom", { tabId: activeTabId }).catch(() => {});
     }}
-    onZoomPopupChange={(open) => {
-      zoomPopupOpen = open;
-      if (open) {
-        zoomOverlayHold.hold();
-        zoomOverlayActive = true;
-        syncOverlayHeight();
-      } else {
-        zoomOverlayHold.release(160);
-      }
-    }}
+    onZoomPopupChange={handleZoomPopupChange}
     onZoomPopupOutroEnd={() => zoomOverlayHold.now()}
     onSuggestionsState={(st) => {
       suggestOverlayHeight = st.height;
@@ -873,16 +934,7 @@
     onResetZoom={() => {
       if (activeTabId !== null) invoke("tab_reset_zoom", { tabId: activeTabId }).catch(() => {});
     }}
-    onZoomPopupChange={(open) => {
-      zoomPopupOpen = open;
-      if (open) {
-        zoomOverlayHold.hold();
-        zoomOverlayActive = true;
-        syncOverlayHeight();
-      } else {
-        zoomOverlayHold.release(160);
-      }
-    }}
+    onZoomPopupChange={handleZoomPopupChange}
     onZoomPopupOutroEnd={() => zoomOverlayHold.now()}
     onSuggestionsState={(st) => {
       suggestOverlayHeight = st.height;
@@ -893,29 +945,9 @@
     onUpdateLayouts={updateLayouts}
     onUpdateSetting={updateSetting}
     onResetLayouts={resetLayouts}
-    onHistoryPopupChange={(open, h) => {
-      historyPopupOpen = open;
-      if (open) {
-        if (typeof h === "number" && h > 0) historyOverlayHeight = h;
-        historyOverlayHold.hold();
-        historyOverlayActive = true;
-        syncOverlayHeight();
-      } else {
-        historyOverlayHold.release(180);
-      }
-    }}
+    onHistoryPopupChange={handleHistoryPopupChange}
     onHistoryPopupOutroEnd={() => historyOverlayHold.now()}
-    onDownloadsPopupChange={(open, h) => {
-      downloadsPopupOpen = open;
-      if (open) {
-        if (typeof h === "number" && h > 0) downloadsOverlayHeight = h;
-        downloadsOverlayHold.hold();
-        downloadsOverlayActive = true;
-        syncOverlayHeight();
-      } else {
-        downloadsOverlayHold.release(180);
-      }
-    }}
+    onDownloadsPopupChange={handleDownloadsPopupChange}
     onDownloadsPopupOutroEnd={() => downloadsOverlayHold.now()}
     onCustomizeOverlayHeight={(h) => {
       customizeOverlayHeight = h > 0 ? h : CUSTOMIZE_OVERLAY_HEIGHT;

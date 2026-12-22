@@ -7,9 +7,12 @@ use serde::Serialize;
 use tauri::{Emitter, Manager};
 
 #[cfg(target_os = "linux")]
-use crate::settings::Theme;
+use crate::native_popup::{
+    apply_theme, bind_pointer_hover, create_popover, resolve_theme, set_popover_anchor,
+    POPOVER_CHROME_X,
+};
 #[cfg(target_os = "linux")]
-use crate::{SettingsState, UI_LABEL};
+use crate::UI_LABEL;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub(crate) struct SuggestionPopupItem {
@@ -31,8 +34,6 @@ struct SuggestionPickPayload {
 
 const MAX_POPUP_ITEMS: usize = 10;
 const MIN_POPUP_WIDTH: i32 = 160;
-const POPOVER_CHROME_X: i32 = 14;
-const POPOVER_TAIL_OFFSET: i32 = 10;
 const POPUP_MAX_HEIGHT: i32 = 268;
 
 fn clamp_selected_index(selected_index: Option<i32>, len: usize) -> Option<usize> {
@@ -43,183 +44,6 @@ fn clamp_selected_index(selected_index: Option<i32>, len: usize) -> Option<usize
     let idx = idx as usize;
     (idx < len).then_some(idx)
 }
-
-fn compute_popover_rect(x: f64, y: f64, width: f64) -> (i32, i32, i32) {
-    let ix = if x.is_finite() { x.round() as i32 } else { 0 };
-    let iy = if y.is_finite() {
-        (y.round() as i32 - POPOVER_TAIL_OFFSET - 1).max(0)
-    } else {
-        0
-    };
-    let iw = if width.is_finite() {
-        (width.round() as i32).max(MIN_POPUP_WIDTH)
-    } else {
-        MIN_POPUP_WIDTH
-    };
-    (ix, iy, iw)
-}
-
-#[cfg(target_os = "linux")]
-const POPUP_CSS_DARK: &[u8] = br#"
-popover.mirlum-suggestions-popover,
-popover.background.mirlum-suggestions-popover,
-popover.mirlum-suggestions-popover:backdrop,
-popover.background.mirlum-suggestions-popover:backdrop {
-    background: none;
-    background-color: transparent;
-    background-image: none;
-    border: none;
-    border-radius: 0;
-    padding: 0;
-    margin: 0;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover arrow,
-popover.mirlum-suggestions-popover > arrow {
-    min-width: 0;
-    min-height: 0;
-    background: none;
-    background-color: transparent;
-    border: none;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestions-card {
-    background-color: #1e1e1e;
-    background-image: none;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 10px;
-    padding: 6px;
-    margin: 0;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover scrolledwindow,
-popover.mirlum-suggestions-popover list,
-popover.mirlum-suggestions-popover viewport {
-    background-color: transparent;
-    background-image: none;
-    border: none;
-    padding: 0;
-    margin: 0;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover row.mirlum-suggestion-row {
-    background-color: transparent;
-    background-image: none;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    padding: 0 10px;
-    margin: 1px 0;
-    min-height: 36px;
-    color: #eaeaea;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover row.mirlum-suggestion-row.is-hover,
-popover.mirlum-suggestions-popover row.mirlum-suggestion-row.is-selected {
-    background-color: #2a2a2a;
-    border-color: rgba(255, 255, 255, 0.07);
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-icon {
-    color: #6e6e6e;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-title {
-    color: #eaeaea;
-    font-size: 13px;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-url {
-    color: #6e6e6e;
-    font-size: 12px;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-badge {
-    color: #6e6e6e;
-    font-size: 11px;
-}
-popover.mirlum-suggestions-popover scrollbar slider {
-    background-color: rgba(255, 255, 255, 0.14);
-    border-radius: 4px;
-    min-width: 6px;
-}
-"#;
-
-#[cfg(target_os = "linux")]
-const POPUP_CSS_LIGHT: &[u8] = br#"
-popover.mirlum-suggestions-popover,
-popover.background.mirlum-suggestions-popover,
-popover.mirlum-suggestions-popover:backdrop,
-popover.background.mirlum-suggestions-popover:backdrop {
-    background: none;
-    background-color: transparent;
-    background-image: none;
-    border: none;
-    border-radius: 0;
-    padding: 0;
-    margin: 0;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover arrow,
-popover.mirlum-suggestions-popover > arrow {
-    min-width: 0;
-    min-height: 0;
-    background: none;
-    background-color: transparent;
-    border: none;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestions-card {
-    background-color: #f7f7f5;
-    background-image: none;
-    border: 1px solid rgba(0, 0, 0, 0.16);
-    border-radius: 10px;
-    padding: 6px;
-    margin: 0;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover scrolledwindow,
-popover.mirlum-suggestions-popover list,
-popover.mirlum-suggestions-popover viewport {
-    background-color: transparent;
-    background-image: none;
-    border: none;
-    padding: 0;
-    margin: 0;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover row.mirlum-suggestion-row {
-    background-color: transparent;
-    background-image: none;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    padding: 0 10px;
-    margin: 1px 0;
-    min-height: 36px;
-    color: #1a1a1a;
-    box-shadow: none;
-}
-popover.mirlum-suggestions-popover row.mirlum-suggestion-row.is-hover,
-popover.mirlum-suggestions-popover row.mirlum-suggestion-row.is-selected {
-    background-color: #d3d3ce;
-    border-color: rgba(0, 0, 0, 0.08);
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-icon {
-    color: #7a7a7a;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-title {
-    color: #1a1a1a;
-    font-size: 13px;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-url {
-    color: #7a7a7a;
-    font-size: 12px;
-}
-popover.mirlum-suggestions-popover .mirlum-suggestion-badge {
-    color: #7a7a7a;
-    font-size: 11px;
-}
-popover.mirlum-suggestions-popover scrollbar slider {
-    background-color: rgba(0, 0, 0, 0.18);
-    border-radius: 4px;
-    min-width: 6px;
-}
-"#;
 
 #[cfg(target_os = "linux")]
 struct PopupState {
@@ -235,52 +59,7 @@ struct PopupState {
 
 #[cfg(target_os = "linux")]
 thread_local! {
-    static CSS_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
-    static CSS_THEME: std::cell::Cell<Option<Theme>> = const { std::cell::Cell::new(None) };
     static POPUP_STATE: std::cell::RefCell<Option<PopupState>> = const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(target_os = "linux")]
-fn apply_theme(theme: Theme) {
-    use gtk::prelude::CssProviderExt;
-    CSS_PROVIDER.with(|slot| {
-        let mut guard = slot.borrow_mut();
-        let is_new = guard.is_none();
-        let provider = guard.get_or_insert_with(gtk::CssProvider::new);
-        if is_new {
-            if let Some(screen) = gdk::Screen::default() {
-                gtk::StyleContext::add_provider_for_screen(
-                    &screen,
-                    provider,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-                );
-            }
-        }
-        CSS_THEME.with(|cur| {
-            if cur.get() != Some(theme) {
-                let css = match theme {
-                    Theme::Dark => POPUP_CSS_DARK,
-                    Theme::Light => POPUP_CSS_LIGHT,
-                };
-                let _ = provider.load_from_data(css);
-                cur.set(Some(theme));
-            }
-        });
-    });
-}
-
-#[cfg(target_os = "linux")]
-fn resolve_theme(app: &AppHandle, theme: Option<&str>) -> Theme {
-    match theme {
-        Some("light") => Theme::Light,
-        Some("dark") => Theme::Dark,
-        _ => app
-            .state::<SettingsState>()
-            .0
-            .lock()
-            .map(|store| store.get().theme)
-            .unwrap_or(Theme::Dark),
-    }
 }
 
 #[cfg(target_os = "linux")]
@@ -297,7 +76,7 @@ fn icon_name_for(item: &SuggestionPopupItem) -> &'static str {
 }
 
 #[cfg(target_os = "linux")]
-fn hide_popup_on_main() {
+pub(crate) fn hide_on_main() {
     use gtk::prelude::{PopoverExt, WidgetExt};
     POPUP_STATE.with(|slot| {
         if let Some(state) = slot.borrow().as_ref() {
@@ -310,13 +89,16 @@ fn hide_popup_on_main() {
 
 #[cfg(target_os = "linux")]
 fn build_row(app: &AppHandle, index: usize, item: &SuggestionPopupItem) -> gtk::ListBoxRow {
-    use gtk::prelude::{BoxExt, ContainerExt, EventBoxExt, ImageExt, LabelExt, ListBoxRowExt, StyleContextExt, WidgetExt, WidgetExtManual};
+    use gtk::prelude::{
+        BoxExt, ContainerExt, EventBoxExt, ImageExt, LabelExt, ListBoxRowExt, StyleContextExt,
+        WidgetExt, WidgetExtManual,
+    };
 
     let row = gtk::ListBoxRow::new();
     row.set_can_focus(false);
     row.set_selectable(false);
     row.set_activatable(false);
-    row.style_context().add_class("mirlum-suggestion-row");
+    row.style_context().add_class("mirlum-popup-row");
 
     let event_box = gtk::EventBox::new();
     event_box.set_visible_window(false);
@@ -330,11 +112,11 @@ fn build_row(app: &AppHandle, index: usize, item: &SuggestionPopupItem) -> gtk::
 
     let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     hbox.set_can_focus(false);
-    hbox.set_height_request(36);
+    hbox.set_height_request(34);
 
     let icon = gtk::Image::from_icon_name(Some(icon_name_for(item)), gtk::IconSize::Menu);
     icon.set_pixel_size(14);
-    icon.style_context().add_class("mirlum-suggestion-icon");
+    icon.style_context().add_class("mirlum-popup-icon");
     hbox.pack_start(&icon, false, false, 0);
 
     let text_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -350,7 +132,7 @@ fn build_row(app: &AppHandle, index: usize, item: &SuggestionPopupItem) -> gtk::
     title.set_xalign(0.0);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_single_line_mode(true);
-    title.style_context().add_class("mirlum-suggestion-title");
+    title.style_context().add_class("mirlum-popup-row-title");
     text_box.pack_start(&title, false, false, 0);
 
     if !item.url.is_empty() {
@@ -359,7 +141,7 @@ fn build_row(app: &AppHandle, index: usize, item: &SuggestionPopupItem) -> gtk::
         url.set_ellipsize(gtk::pango::EllipsizeMode::End);
         url.set_single_line_mode(true);
         url.set_hexpand(true);
-        url.style_context().add_class("mirlum-suggestion-url");
+        url.style_context().add_class("mirlum-popup-row-url");
         text_box.pack_start(&url, true, true, 0);
     }
 
@@ -369,31 +151,13 @@ fn build_row(app: &AppHandle, index: usize, item: &SuggestionPopupItem) -> gtk::
         let badge = gtk::Label::new(Some(badge_text));
         badge.set_xalign(1.0);
         badge.set_single_line_mode(true);
-        badge.style_context().add_class("mirlum-suggestion-badge");
+        badge.style_context().add_class("mirlum-popup-badge");
         hbox.pack_end(&badge, false, false, 0);
     }
 
     event_box.add(&hbox);
     row.add(&event_box);
-
-    let row_for_enter = row.clone();
-    event_box.connect_enter_notify_event(move |eb, _| {
-        row_for_enter.style_context().add_class("is-hover");
-        if let Some(win) = eb.window() {
-            let cursor = gdk::Cursor::from_name(&eb.display(), "pointer");
-            win.set_cursor(cursor.as_ref());
-        }
-        glib::Propagation::Proceed
-    });
-
-    let row_for_leave = row.clone();
-    event_box.connect_leave_notify_event(move |eb, _| {
-        row_for_leave.style_context().remove_class("is-hover");
-        if let Some(win) = eb.window() {
-            win.set_cursor(None);
-        }
-        glib::Propagation::Proceed
-    });
+    bind_pointer_hover(&event_box, Some(row.clone()));
 
     let emit_app = app.clone();
     event_box.connect_button_press_event(move |_, ev| {
@@ -404,7 +168,7 @@ fn build_row(app: &AppHandle, index: usize, item: &SuggestionPopupItem) -> gtk::
         let new_tab = mods.contains(gdk::ModifierType::CONTROL_MASK)
             || mods.contains(gdk::ModifierType::META_MASK);
         let next_app = emit_app.clone();
-        hide_popup_on_main();
+        hide_on_main();
         glib::idle_add_local_once(move || {
             let _ = next_app.emit_to(
                 UI_LABEL,
@@ -420,7 +184,7 @@ fn build_row(app: &AppHandle, index: usize, item: &SuggestionPopupItem) -> gtk::
 
 #[cfg(target_os = "linux")]
 fn ensure_popup_state(ui_view: &webkit2gtk::WebView) {
-    use gtk::prelude::{Cast, ContainerExt, ListBoxExt, PopoverExt, ScrolledWindowExt, StyleContextExt, WidgetExt};
+    use gtk::prelude::{Cast, ContainerExt, ListBoxExt, PopoverExt, ScrolledWindowExt, WidgetExt};
 
     POPUP_STATE.with(|slot| {
         if let Some(state) = slot.borrow().as_ref() {
@@ -430,14 +194,7 @@ fn ensure_popup_state(ui_view: &webkit2gtk::WebView) {
             return;
         }
 
-        let popover = gtk::Popover::new(Some(ui_view));
-        popover.set_modal(false);
-        popover.set_can_focus(false);
-        popover.set_position(gtk::PositionType::Bottom);
-        popover.set_constrain_to(gtk::PopoverConstraint::Window);
-        popover
-            .style_context()
-            .add_class("mirlum-suggestions-popover");
+        let (popover, card) = create_popover(ui_view, false, false);
 
         let scrolled = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         scrolled.set_can_focus(false);
@@ -451,13 +208,8 @@ fn ensure_popup_state(ui_view: &webkit2gtk::WebView) {
         listbox.set_selection_mode(gtk::SelectionMode::None);
         listbox.set_activate_on_single_click(false);
 
-        let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        card.set_can_focus(false);
-        card.style_context().add_class("mirlum-suggestions-card");
-
         scrolled.add(&listbox);
         card.add(&scrolled);
-        popover.add(&card);
 
         *slot.borrow_mut() = Some(PopupState {
             popover,
@@ -492,17 +244,15 @@ pub(crate) fn show_suggestions_popup(
     let app_for_rows = app.clone();
     let res = ui.with_webview(move |platform| {
         if items.is_empty() {
-            hide_popup_on_main();
+            hide_on_main();
             return;
         }
         let ui_view = platform.inner();
         apply_theme(resolved_theme);
+        crate::native_popup::hide_all_toolbar_popups_on_main();
         ensure_popup_state(&ui_view);
 
         let next_selected = clamp_selected_index(selected_index, items.len());
-        let rect_tuple = compute_popover_rect(x, y, width);
-        let (rx, ry, rw) = rect_tuple;
-        let inner_w = (rw - POPOVER_CHROME_X).max(120);
 
         POPUP_STATE.with(|slot| {
             let mut guard = slot.borrow_mut();
@@ -536,11 +286,12 @@ pub(crate) fn show_suggestions_popup(
                 state.selected = next_selected;
             }
 
+            let rect_tuple =
+                set_popover_anchor(&state.popover, &ui_view, x, y, width, MIN_POPUP_WIDTH);
             if state.last_rect != rect_tuple {
+                let inner_w = (rect_tuple.2 - POPOVER_CHROME_X).max(120);
                 state.scrolled.set_min_content_width(inner_w);
                 state.listbox.set_size_request(inner_w, -1);
-                let rect = gdk::Rectangle::new(rx, ry, rw, 1);
-                state.popover.set_pointing_to(&rect);
                 state.last_rect = rect_tuple;
             }
 
@@ -571,7 +322,7 @@ pub(crate) fn show_suggestions_popup(
 #[cfg(target_os = "linux")]
 pub(crate) fn hide_suggestions_popup(app: &AppHandle) {
     let _ = app.run_on_main_thread(|| {
-        hide_popup_on_main();
+        hide_on_main();
     });
 }
 
@@ -580,7 +331,7 @@ pub(crate) fn hide_suggestions_popup(_app: &AppHandle) {}
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_selected_index, compute_popover_rect, MIN_POPUP_WIDTH};
+    use super::clamp_selected_index;
 
     #[test]
     fn clamps_selected_index_safely() {
@@ -590,19 +341,5 @@ mod tests {
         assert_eq!(clamp_selected_index(Some(3), 4), Some(3));
         assert_eq!(clamp_selected_index(Some(4), 4), None);
         assert_eq!(clamp_selected_index(Some(0), 0), None);
-    }
-
-    #[test]
-    fn computes_valid_popover_rect() {
-        assert_eq!(compute_popover_rect(120.4, 74.6, 540.2), (120, 64, 540));
-        assert_eq!(compute_popover_rect(10.0, 5.0, 300.0), (10, 0, 300));
-        assert_eq!(
-            compute_popover_rect(0.0, 0.0, 20.0),
-            (0, 0, MIN_POPUP_WIDTH)
-        );
-        assert_eq!(
-            compute_popover_rect(f64::NAN, f64::INFINITY, f64::NEG_INFINITY),
-            (0, 0, MIN_POPUP_WIDTH)
-        );
     }
 }

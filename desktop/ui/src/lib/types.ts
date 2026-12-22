@@ -169,6 +169,43 @@ export interface SuggestionPopupItem {
   badge: string | null;
 }
 
+export interface DownloadsPopupItem {
+  id: number;
+  filename: string;
+  status: string;
+  status_label: string;
+  progress: number;
+  has_path: boolean;
+}
+
+export interface DownloadsPopupLabels {
+  title: string;
+  open_folder: string;
+  empty: string;
+  show_all: string;
+  cancel: string;
+  open_file: string;
+  show_in_folder: string;
+}
+
+export interface HistoryPopupItem {
+  title: string;
+  url: string;
+}
+
+export interface HistoryPopupLabels {
+  search_placeholder: string;
+  empty: string;
+  no_matches: string;
+  open_all: string;
+}
+
+export interface ZoomPopupLabels {
+  zoom_out: string;
+  reset: string;
+  zoom_in: string;
+}
+
 export interface FolderPopupItem {
   id: number;
   label: string;
@@ -285,6 +322,42 @@ export interface IpcCommandMap {
     result: boolean;
   };
   hide_suggestions_popup: { args: Record<string, never>; result: void };
+  show_downloads_popup: {
+    args: {
+      items: DownloadsPopupItem[];
+      labels: DownloadsPopupLabels;
+      x: number;
+      y: number;
+      width: number;
+      theme?: Theme;
+    };
+    result: boolean;
+  };
+  hide_downloads_popup: { args: Record<string, never>; result: void };
+  show_history_popup: {
+    args: {
+      items: HistoryPopupItem[];
+      labels: HistoryPopupLabels;
+      x: number;
+      y: number;
+      width: number;
+      theme?: Theme;
+    };
+    result: boolean;
+  };
+  hide_history_popup: { args: Record<string, never>; result: void };
+  show_zoom_popup: {
+    args: {
+      zoomPercent: number;
+      labels: ZoomPopupLabels;
+      x: number;
+      y: number;
+      width: number;
+      theme?: Theme;
+    };
+    result: boolean;
+  };
+  hide_zoom_popup: { args: Record<string, never>; result: void };
   tab_move_to_folder: {
     args: { tab_id: number; folder_id: number | null };
     result: void;
@@ -323,6 +396,13 @@ export interface IpcEventMap {
   "context-menu-action": number;
   "context-menu-closed": void;
   "folder-menu-closed": number;
+  "downloads-popup-action": { action: "open_folder" | "open" | "reveal" | "cancel" | "show_all"; id?: number };
+  "downloads-popup-closed": void;
+  "history-popup-pick": { url: string; new_tab: boolean };
+  "history-popup-open-all": void;
+  "history-popup-closed": void;
+  "zoom-popup-action": { action: "out" | "reset" | "in" };
+  "zoom-popup-closed": void;
   "find-count": FindCountPayload;
   "hover-url": string;
   "focus-address": void;

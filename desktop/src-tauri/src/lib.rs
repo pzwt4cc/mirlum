@@ -7,6 +7,7 @@ pub mod filter_lists;
 pub mod layout;
 pub mod persist;
 pub mod settings;
+pub mod native_popup;
 pub mod storage;
 pub mod suggestions_popup;
 pub mod tabs;
@@ -1951,6 +1952,12 @@ pub fn run() {
             commands::close_folder_popup,
             commands::show_suggestions_popup,
             commands::hide_suggestions_popup,
+            commands::show_downloads_popup,
+            commands::hide_downloads_popup,
+            commands::show_history_popup,
+            commands::hide_history_popup,
+            commands::show_zoom_popup,
+            commands::hide_zoom_popup,
             commands::tab_move_to_folder,
             commands::shortcut_add,
             commands::shortcut_update,

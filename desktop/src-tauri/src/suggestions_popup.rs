@@ -32,6 +32,7 @@ struct SuggestionPickPayload {
 const MAX_POPUP_ITEMS: usize = 10;
 const MIN_POPUP_WIDTH: i32 = 160;
 const POPOVER_CHROME_X: i32 = 14;
+const POPOVER_TAIL_OFFSET: i32 = 10;
 const POPUP_MAX_HEIGHT: i32 = 268;
 
 fn clamp_selected_index(selected_index: Option<i32>, len: usize) -> Option<usize> {
@@ -45,7 +46,11 @@ fn clamp_selected_index(selected_index: Option<i32>, len: usize) -> Option<usize
 
 fn compute_popover_rect(x: f64, y: f64, width: f64) -> (i32, i32, i32) {
     let ix = if x.is_finite() { x.round() as i32 } else { 0 };
-    let iy = if y.is_finite() { y.round() as i32 } else { 0 };
+    let iy = if y.is_finite() {
+        (y.round() as i32 - POPOVER_TAIL_OFFSET - 1).max(0)
+    } else {
+        0
+    };
     let iw = if width.is_finite() {
         (width.round() as i32).max(MIN_POPUP_WIDTH)
     } else {
@@ -57,14 +62,35 @@ fn compute_popover_rect(x: f64, y: f64, width: f64) -> (i32, i32, i32) {
 #[cfg(target_os = "linux")]
 const POPUP_CSS_DARK: &[u8] = br#"
 popover.mirlum-suggestions-popover,
-popover.background.mirlum-suggestions-popover {
+popover.background.mirlum-suggestions-popover,
+popover.mirlum-suggestions-popover:backdrop,
+popover.background.mirlum-suggestions-popover:backdrop {
+    background: none;
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+}
+popover.mirlum-suggestions-popover arrow,
+popover.mirlum-suggestions-popover > arrow {
+    min-width: 0;
+    min-height: 0;
+    background: none;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+popover.mirlum-suggestions-popover .mirlum-suggestions-card {
     background-color: #1e1e1e;
     background-image: none;
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 6px;
-    margin-top: -4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    margin: 0;
+    box-shadow: none;
 }
 popover.mirlum-suggestions-popover scrolledwindow,
 popover.mirlum-suggestions-popover list,
@@ -72,6 +98,8 @@ popover.mirlum-suggestions-popover viewport {
     background-color: transparent;
     background-image: none;
     border: none;
+    padding: 0;
+    margin: 0;
     box-shadow: none;
 }
 popover.mirlum-suggestions-popover row.mirlum-suggestion-row {
@@ -115,14 +143,35 @@ popover.mirlum-suggestions-popover scrollbar slider {
 #[cfg(target_os = "linux")]
 const POPUP_CSS_LIGHT: &[u8] = br#"
 popover.mirlum-suggestions-popover,
-popover.background.mirlum-suggestions-popover {
+popover.background.mirlum-suggestions-popover,
+popover.mirlum-suggestions-popover:backdrop,
+popover.background.mirlum-suggestions-popover:backdrop {
+    background: none;
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+}
+popover.mirlum-suggestions-popover arrow,
+popover.mirlum-suggestions-popover > arrow {
+    min-width: 0;
+    min-height: 0;
+    background: none;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+popover.mirlum-suggestions-popover .mirlum-suggestions-card {
     background-color: #f7f7f5;
     background-image: none;
     border: 1px solid rgba(0, 0, 0, 0.16);
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 6px;
-    margin-top: -4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+    margin: 0;
+    box-shadow: none;
 }
 popover.mirlum-suggestions-popover scrolledwindow,
 popover.mirlum-suggestions-popover list,
@@ -130,6 +179,8 @@ popover.mirlum-suggestions-popover viewport {
     background-color: transparent;
     background-image: none;
     border: none;
+    padding: 0;
+    margin: 0;
     box-shadow: none;
 }
 popover.mirlum-suggestions-popover row.mirlum-suggestion-row {
@@ -173,6 +224,7 @@ popover.mirlum-suggestions-popover scrollbar slider {
 #[cfg(target_os = "linux")]
 struct PopupState {
     popover: gtk::Popover,
+    card: gtk::Box,
     scrolled: gtk::ScrolledWindow,
     listbox: gtk::ListBox,
     rows: Vec<gtk::ListBoxRow>,
@@ -399,11 +451,17 @@ fn ensure_popup_state(ui_view: &webkit2gtk::WebView) {
         listbox.set_selection_mode(gtk::SelectionMode::None);
         listbox.set_activate_on_single_click(false);
 
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        card.set_can_focus(false);
+        card.style_context().add_class("mirlum-suggestions-card");
+
         scrolled.add(&listbox);
-        popover.add(&scrolled);
+        card.add(&scrolled);
+        popover.add(&card);
 
         *slot.borrow_mut() = Some(PopupState {
             popover,
+            card,
             scrolled,
             listbox,
             rows: Vec::new(),
@@ -487,6 +545,7 @@ pub(crate) fn show_suggestions_popup(
             }
 
             if !state.popover.is_visible() {
+                state.card.show();
                 state.scrolled.show();
                 state.listbox.show();
                 state.popover.popup();
@@ -535,7 +594,8 @@ mod tests {
 
     #[test]
     fn computes_valid_popover_rect() {
-        assert_eq!(compute_popover_rect(120.4, 74.6, 540.2), (120, 75, 540));
+        assert_eq!(compute_popover_rect(120.4, 74.6, 540.2), (120, 64, 540));
+        assert_eq!(compute_popover_rect(10.0, 5.0, 300.0), (10, 0, 300));
         assert_eq!(
             compute_popover_rect(0.0, 0.0, 20.0),
             (0, 0, MIN_POPUP_WIDTH)

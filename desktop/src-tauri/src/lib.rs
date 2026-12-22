@@ -19,9 +19,11 @@ use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
 use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, zoom_adjust};
+#[cfg(target_os = "linux")]
+use layout::cache_native_webview;
 use layout::{
-    apply_window_dark_bg, attach_gtk_size_allocate, cache_native_webview, logical_layout,
-    normalize_scale, sync_layout, sync_layout_for_size, sync_tab_bounds,
+    apply_window_dark_bg, attach_gtk_size_allocate, logical_layout, normalize_scale,
+    sync_layout, sync_layout_for_size, sync_tab_bounds,
 };
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window,

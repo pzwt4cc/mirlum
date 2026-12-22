@@ -3,6 +3,8 @@ use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, Emitter, Manager};
 
+#[cfg(target_os = "linux")]
+use crate::ACTIVE_DOWNLOADS;
 use crate::layout::{remove_native_webview, sync_layout};
 use crate::{
     active_tab_id, active_tab_is_internal, apply_filter_lists, attach_to_all_tabs,
@@ -10,7 +12,7 @@ use crate::{
     emit_filter_status, emit_library_snapshot, emit_tabs_snapshot,
     filter_dirs, filter_lists, hide_all_tabs, internal_tab_title, is_blank_url,
     is_initial_nav_released, normalize_internal_url, resolve_target_url, search_engine, settings,
-    show_only_active_tab, ACTIVE_DOWNLOADS, storage, tab_position, tabs, DownloadsState,
+    show_only_active_tab, storage, tab_position, tabs, DownloadsState,
     FilterState, FilterSyncBusy, LibraryState, SettingsState, TabsState, UiOverlay, MANIFEST_FILE,
     UI_LABEL, WINDOW_LABEL, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
 };
@@ -249,6 +251,17 @@ pub(crate) fn downloads_open_dir(app: AppHandle) -> Result<(), String> {
             .arg(dir)
             .spawn()
             .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        let _ = dir;
     }
     Ok(())
 }

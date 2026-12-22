@@ -1,0 +1,554 @@
+<script>
+  import { onMount, tick } from "svelte";
+  import Icon from "./components/Icon.svelte";
+  import TabBar from "./components/TabBar.svelte";
+  import Toolbar from "./components/Toolbar.svelte";
+  import NewTab from "./components/NewTab.svelte";
+  import SettingsModal from "./components/SettingsModal.svelte";
+  import { invoke, listen } from "./lib/api.js";
+  import {
+    activeTabIdStore,
+    dataStatusStore,
+    downloadsStore,
+    filterStatusStore,
+    foldersStore,
+    libraryStore,
+    navStore,
+    settingsStore,
+    tabsStore,
+  } from "./lib/stores.js";
+  import {
+    FIND_BAR_HEIGHT,
+    INTERNAL_BOOKMARKS,
+    INTERNAL_DOWNLOADS,
+    INTERNAL_HISTORY,
+    INTERNAL_SETTINGS,
+    MENU_OVERLAY_HEIGHT,
+    entryTitle,
+    internalPageForUrl,
+    isBlankUrl,
+    isHttpUrl,
+  } from "./lib/utils.js";
+
+  let tabBarRef = $state(null);
+  let toolbarRef = $state(null);
+  let newTabRef = $state(null);
+  let settingsRef = $state(null);
+  let findInputEl = $state(null);
+
+  let findOpen = $state(false);
+  let findQuery = $state("");
+  let librarySearch = $state("");
+  let activeLibraryTab = $state("history");
+  let lastOverlayHeight = 0;
+  let escapeHandledAt = 0;
+  let suggestOverlayHeight = 0;
+  let menuOpen = $state(false);
+
+  let tabs = $derived($tabsStore);
+  let folders = $derived($foldersStore);
+  let activeTabId = $derived($activeTabIdStore);
+  let nav = $derived($navStore);
+  let settings = $derived($settingsStore);
+  let library = $derived($libraryStore);
+  let downloads = $derived($downloadsStore);
+  let filterStatus = $derived($filterStatusStore);
+  let dataStatus = $derived($dataStatusStore);
+
+  let activeTab = $derived(tabs.find((t) => t.id === activeTabId) || null);
+  let activeInternalPage = $derived(internalPageForUrl(nav.url));
+  let isNewTab = $derived(Boolean(activeTab && isBlankUrl(nav.url)));
+  let isLibrary = $derived(activeInternalPage === INTERNAL_HISTORY || activeInternalPage === INTERNAL_BOOKMARKS);
+  let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
+  let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
+
+  let filteredLibrary = $derived.by(() => {
+    const source = activeLibraryTab === "bookmarks" ? library.bookmarks : library.history;
+    const needle = librarySearch.trim().toLowerCase();
+    if (!needle) return source;
+    return source.filter(
+      (entry) =>
+        (entry.title || "").toLowerCase().includes(needle) ||
+        (entry.url || "").toLowerCase().includes(needle)
+    );
+  });
+
+  let libraryTotalCount = $derived(
+    activeLibraryTab === "bookmarks" ? library.bookmarks.length : library.history.length
+  );
+
+  $effect(() => {
+    if (activeInternalPage === INTERNAL_BOOKMARKS) activeLibraryTab = "bookmarks";
+    else if (activeInternalPage === INTERNAL_HISTORY) activeLibraryTab = "history";
+  });
+
+  function syncOverlayHeight() {
+    let height = 0;
+    if (suggestOverlayHeight > 0) {
+      height = suggestOverlayHeight;
+    } else if (menuOpen && settings.tab_position === "top") {
+      height = MENU_OVERLAY_HEIGHT;
+    } else if (findOpen) {
+      height = FIND_BAR_HEIGHT;
+    }
+    if (height !== lastOverlayHeight) {
+      lastOverlayHeight = height;
+      invoke("set_ui_overlay", { height }).catch(() => {});
+    }
+  }
+
+  function applySettings(next) {
+    if (!next) return;
+    const prevPos = settings.tab_position;
+    settingsStore.set({ ...settings, ...next });
+    if (next.tab_position && next.tab_position !== prevPos) {
+      tabBarRef?.hideMenus();
+      syncOverlayHeight();
+    }
+    if (next.newtab_suggestions_enabled === false) {
+      newTabRef?.hideSuggestions();
+    }
+  }
+
+  function updateSetting(patch) {
+    invoke("update_settings", { patch })
+      .then(applySettings)
+      .catch(() => {});
+  }
+
+  function applyLibraryState(snapshot) {
+    if (!snapshot) return;
+    libraryStore.set({
+      history: Array.isArray(snapshot.history) ? snapshot.history : [],
+      bookmarks: Array.isArray(snapshot.bookmarks) ? snapshot.bookmarks : [],
+      shortcuts: Array.isArray(snapshot.shortcuts) ? snapshot.shortcuts : [],
+    });
+  }
+
+  function applyNavState(payload) {
+    if (!payload) return;
+    navStore.update((prev) => ({
+      url: payload.url || "",
+      title: typeof payload.title === "string" ? payload.title : prev.title,
+      loading: Boolean(payload.loading),
+      can_go_back: Boolean(payload.can_go_back),
+      can_go_forward: Boolean(payload.can_go_forward),
+    }));
+  }
+
+  function applyTabsSnapshot(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.tabs)) return;
+    const prevActive = activeTabId;
+    const nextActive = snapshot.active_tab_id;
+    tabsStore.set(snapshot.tabs);
+    foldersStore.set(Array.isArray(snapshot.folders) ? snapshot.folders : []);
+    activeTabIdStore.set(nextActive);
+    if (prevActive !== null && nextActive !== prevActive && findOpen) {
+      closeFindBar();
+    }
+    const tab = snapshot.tabs.find((t) => t.id === nextActive);
+    if (tab) applyNavState(tab);
+  }
+
+  function hideAllSuggestions() {
+    toolbarRef?.hideSuggestions();
+    newTabRef?.hideSuggestions();
+  }
+
+  function openUrl(url, inNewTab) {
+    hideAllSuggestions();
+    if (inNewTab) {
+      invoke("tab_create", { url }).catch(() => {});
+      return;
+    }
+    navStore.update((prev) => ({ ...prev, loading: true }));
+    invoke("navigate", { url }).catch(() => {
+      navStore.update((prev) => ({ ...prev, loading: false }));
+    });
+  }
+
+  function openInternalTab(targetUrl) {
+    hideAllSuggestions();
+    const isLib = targetUrl === INTERNAL_HISTORY || targetUrl === INTERNAL_BOOKMARKS;
+    const existing = tabs.find((tab) => {
+      const page = internalPageForUrl(tab.url);
+      return isLib ? page === INTERNAL_HISTORY || page === INTERNAL_BOOKMARKS : page === targetUrl;
+    });
+    if (existing) {
+      if (existing.id !== activeTabId) {
+        invoke("tab_switch", { id: existing.id }).catch(() => {});
+      }
+      return;
+    }
+    invoke("tab_create", { url: targetUrl }).catch(() => {});
+  }
+
+  function createNewTab() {
+    invoke("tab_create", { url: null })
+      .then(() => toolbarRef?.focus())
+      .catch(() => {});
+  }
+
+  async function openFindBar() {
+    if (internalPageForUrl(nav.url) !== "") return;
+    hideAllSuggestions();
+    findOpen = true;
+    syncOverlayHeight();
+    await tick();
+    findInputEl?.focus();
+    findInputEl?.select();
+  }
+
+  function closeFindBar() {
+    if (!findOpen) return;
+    findOpen = false;
+    invoke("find_finish").catch(() => {});
+    syncOverlayHeight();
+  }
+
+  function handleEscape() {
+    const now = Date.now();
+    if (now - escapeHandledAt < 50) return false;
+    escapeHandledAt = now;
+    if (settingsRef?.handleEscape()) return true;
+    if (newTabRef?.handleEscape()) return true;
+    if (tabBarRef?.handleEscape()) return true;
+    if (toolbarRef?.isSuggestionsOpen() || newTabRef?.isSuggestionsOpen()) {
+      hideAllSuggestions();
+      return true;
+    }
+    if (findOpen) {
+      closeFindBar();
+      return true;
+    }
+    if (nav.loading) {
+      invoke("stop_loading").catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  function onGlobalKeydown(event) {
+    const key = event.key.toLowerCase();
+    const ctrl = event.ctrlKey && !event.altKey;
+    const alt = event.altKey && !event.ctrlKey && !event.shiftKey;
+
+    if (event.key === "Escape") {
+      if (handleEscape()) event.preventDefault();
+      return;
+    }
+    if (ctrl && event.key === "Tab") {
+      event.preventDefault();
+      invoke("tab_cycle", { forward: !event.shiftKey }).catch(() => {});
+    } else if (ctrl && event.shiftKey && (key === "t" || key === "е")) {
+      event.preventDefault();
+      invoke("tab_reopen_closed").catch(() => {});
+    } else if (ctrl && !event.shiftKey && (key === "t" || key === "е")) {
+      event.preventDefault();
+      createNewTab();
+    } else if (ctrl && !event.shiftKey && (key === "w" || key === "ц")) {
+      event.preventDefault();
+      if (activeTabId !== null) invoke("tab_close", { id: activeTabId }).catch(() => {});
+    } else if (ctrl && !event.shiftKey && (key === "l" || key === "д")) {
+      event.preventDefault();
+      toolbarRef?.focus();
+    } else if (ctrl && !event.shiftKey && (key === "f" || key === "а")) {
+      event.preventDefault();
+      openFindBar();
+    } else if (ctrl && !event.shiftKey && (event.key === "," || key === "б")) {
+      event.preventDefault();
+      openInternalTab(INTERNAL_SETTINGS);
+    } else if (ctrl && !event.shiftKey && (key === "r" || key === "к")) {
+      event.preventDefault();
+      navStore.update((prev) => ({ ...prev, loading: true }));
+      invoke("reload").catch(() => navStore.update((prev) => ({ ...prev, loading: false })));
+    } else if (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F5") {
+      event.preventDefault();
+      navStore.update((prev) => ({ ...prev, loading: true }));
+      invoke("reload").catch(() => navStore.update((prev) => ({ ...prev, loading: false })));
+    } else if (alt && event.key === "ArrowLeft") {
+      event.preventDefault();
+      invoke("go_back").catch(() => {});
+    } else if (alt && event.key === "ArrowRight") {
+      event.preventDefault();
+      invoke("go_forward").catch(() => {});
+    } else if (ctrl && !event.shiftKey && event.key >= "1" && event.key <= "9") {
+      event.preventDefault();
+      invoke("tab_select_index", { index: Number(event.key) - 1 }).catch(() => {});
+    } else if (ctrl && (event.key === "+" || event.key === "=")) {
+      event.preventDefault();
+      invoke("zoom_adjust", { delta: 1 }).catch(() => {});
+    } else if (ctrl && event.key === "-") {
+      event.preventDefault();
+      invoke("zoom_adjust", { delta: -1 }).catch(() => {});
+    } else if (ctrl && !event.shiftKey && event.key === "0") {
+      event.preventDefault();
+      invoke("zoom_adjust", { delta: 0 }).catch(() => {});
+    }
+  }
+
+  function onGlobalClick(event) {
+    tabBarRef?.handleOutsideClick(event.target);
+    settingsRef?.handleOutsideClick(event.target);
+    toolbarRef?.handleOutsideClick(event.target);
+    newTabRef?.handleOutsideClick(event.target);
+  }
+
+  onMount(() => {
+    const unlisteners = [];
+    const sub = (name, fn) => {
+      listen(name, fn).then((un) => unlisteners.push(un)).catch(() => {});
+    };
+
+    sub("tabs-state", ({ payload }) => applyTabsSnapshot(payload));
+    sub("nav-state", ({ payload }) => applyNavState(payload));
+    sub("library-state", ({ payload }) => applyLibraryState(payload));
+    sub("tab-position", ({ payload }) => applySettings({ tab_position: payload }));
+    sub("settings-state", ({ payload }) => applySettings(payload));
+    sub("filters-status", ({ payload }) => {
+      if (!payload) return;
+      filterStatusStore.set({ busy: Boolean(payload.busy), message: payload.message || "" });
+      if (settingsRef?.getActiveCategory() === "data") {
+        dataStatusStore.set(payload.message || "");
+      }
+    });
+    sub("downloads-state", ({ payload }) => downloadsStore.set(Array.isArray(payload) ? payload : []));
+    sub("focus-address", () => toolbarRef?.focus());
+    sub("focus-find", () => openFindBar());
+    sub("open-settings", () => openInternalTab(INTERNAL_SETTINGS));
+    sub("escape-pressed", () => handleEscape());
+
+    document.addEventListener("keydown", onGlobalKeydown);
+    document.addEventListener("click", onGlobalClick);
+
+    invoke("set_ui_overlay", { height: 0 }).catch(() => {});
+    invoke("get_tabs_state").then(applyTabsSnapshot).catch(() => {});
+    invoke("get_settings").then(applySettings).catch(() => {});
+    invoke("get_library_state").then(applyLibraryState).catch(() => {});
+    invoke("get_downloads").then((list) => downloadsStore.set(Array.isArray(list) ? list : [])).catch(() => {});
+
+    return () => {
+      document.removeEventListener("keydown", onGlobalKeydown);
+      document.removeEventListener("click", onGlobalClick);
+      for (const un of unlisteners) un();
+    };
+  });
+</script>
+
+<div
+  id="chrome"
+  class="chrome"
+  data-tab-position={settings.tab_position}
+  data-suggestions-mode={settings.address_suggestions_mode}
+>
+  <TabBar
+    {tabs}
+    {folders}
+    {activeTabId}
+    tabPosition={settings.tab_position}
+    bind:this={tabBarRef}
+    onFocusAddress={() => toolbarRef?.focus()}
+    onMenuChange={(open) => {
+      menuOpen = open;
+      syncOverlayHeight();
+    }}
+  />
+
+  <Toolbar
+    {nav}
+    {tabs}
+    history={library.history}
+    bookmarks={library.bookmarks}
+    {downloads}
+    {settings}
+    {activeInternalPage}
+    bind:this={toolbarRef}
+    onOpenUrl={openUrl}
+    onOpenInternal={openInternalTab}
+    onNewFolder={() => tabBarRef?.createNewFolder()}
+    onToggleTabPosition={() => updateSetting({ tab_position: settings.tab_position === "left" ? "top" : "left" })}
+    onToggleAdblock={() => updateSetting({ adblock_enabled: !settings.adblock_enabled })}
+    onToggleBookmark={() => {
+      if (!isHttpUrl(nav.url)) return;
+      invoke("bookmark_toggle", { url: nav.url, title: nav.title || "" })
+        .then(applyLibraryState)
+        .catch(() => {});
+    }}
+    onSuggestionsState={(st) => {
+      suggestOverlayHeight = st.height;
+      syncOverlayHeight();
+    }}
+  />
+
+  <div id="find-bar" class="find-bar" role="search" aria-label="Find in page" hidden={!findOpen}>
+    <input
+      id="find-input"
+      class="find-input"
+      type="text"
+      placeholder="Find in page..."
+      spellcheck="false"
+      aria-label="Find text"
+      bind:this={findInputEl}
+      bind:value={findQuery}
+      oninput={() => invoke("find_in_page", { query: findQuery }).catch(() => {})}
+      onkeydown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          invoke(event.shiftKey ? "find_previous" : "find_next").catch(() => {});
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeFindBar();
+        }
+      }}
+    />
+    <button id="find-prev-btn" class="icon-btn" type="button" aria-label="Previous match" title="Previous match" onclick={() => invoke("find_previous").catch(() => {})}>
+      <Icon name="chevronUp" />
+    </button>
+    <button id="find-next-btn" class="icon-btn" type="button" aria-label="Next match" title="Next match" onclick={() => invoke("find_next").catch(() => {})}>
+      <Icon name="chevronDown" />
+    </button>
+    <button id="find-close-btn" class="icon-btn" type="button" aria-label="Close find bar" title="Close" onclick={closeFindBar}>
+      <Icon name="close" />
+    </button>
+  </div>
+
+  <NewTab
+    visible={isNewTab}
+    {tabs}
+    {library}
+    suggestionsEnabled={settings.newtab_suggestions_enabled}
+    bind:this={newTabRef}
+    onOpenUrl={openUrl}
+    onLibraryUpdate={applyLibraryState}
+  />
+
+  <section id="library-panel" class="library-panel" aria-label="History and bookmarks" hidden={!isLibrary}>
+    <div class="library-header">
+      <div class="library-tabs" role="tablist" aria-label="Library sections">
+        <button
+          id="library-tab-bookmarks"
+          class="library-tab"
+          class:active={activeLibraryTab === "bookmarks"}
+          type="button"
+          role="tab"
+          aria-selected={activeLibraryTab === "bookmarks"}
+          onclick={() => invoke("navigate", { url: INTERNAL_BOOKMARKS }).catch(() => {})}
+        >Bookmarks</button>
+        <button
+          id="library-tab-history"
+          class="library-tab"
+          class:active={activeLibraryTab === "history"}
+          type="button"
+          role="tab"
+          aria-selected={activeLibraryTab === "history"}
+          onclick={() => invoke("navigate", { url: INTERNAL_HISTORY }).catch(() => {})}
+        >History</button>
+      </div>
+      <div class="library-header-actions">
+        <input id="library-search" class="library-search" type="search" placeholder="Search..." spellcheck="false" aria-label="Filter history and bookmarks" bind:value={librarySearch} />
+        <button
+          id="history-clear-btn"
+          class="text-btn"
+          type="button"
+          hidden={activeLibraryTab === "bookmarks" || libraryTotalCount === 0}
+          onclick={() => invoke("history_clear").then(applyLibraryState).catch(() => {})}
+        >Clear</button>
+      </div>
+    </div>
+
+    <div id="library-list" class="library-list" role="list">
+      {#if filteredLibrary.length === 0}
+        <p id="library-empty" class="library-empty">
+          {librarySearch.trim() ? "No matching entries" : activeLibraryTab === "bookmarks" ? "No bookmarks yet" : "No history yet"}
+        </p>
+      {:else}
+        {#each filteredLibrary as entry (entry.url)}
+          <div
+            class="library-row"
+            role="listitem"
+            title={entry.url}
+            onclick={(event) => openUrl(entry.url, event.ctrlKey || event.metaKey)}
+            onkeydown={(event) => {
+              if (event.key === "Enter") openUrl(entry.url, event.ctrlKey || event.metaKey);
+            }}
+          >
+            <div class="entry-text">
+              <span class="entry-title">{entryTitle(entry)}</span>
+              <span class="entry-url">{entry.url}</span>
+            </div>
+            <div class="row-actions">
+              <button
+                class="icon-btn row-action-btn"
+                type="button"
+                title="Open in new tab"
+                aria-label="Open in new tab"
+                onclick={(event) => {
+                  event.stopPropagation();
+                  openUrl(entry.url, true);
+                }}
+              >
+                <Icon name="external" />
+              </button>
+              <button
+                class="icon-btn row-action-btn"
+                type="button"
+                title={activeLibraryTab === "bookmarks" ? "Remove bookmark" : "Delete from history"}
+                aria-label={activeLibraryTab === "bookmarks" ? "Remove bookmark" : "Delete from history"}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  invoke(activeLibraryTab === "bookmarks" ? "bookmark_remove" : "history_delete", { url: entry.url }).catch(() => {});
+                }}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+          </div>
+        {/each}
+      {/if}
+    </div>
+  </section>
+
+  <section id="downloads-panel" class="library-panel" aria-label="Downloads" hidden={!isDownloads}>
+    <div class="library-header">
+      <span class="settings-title">Downloads</span>
+      <div class="library-header-actions">
+        <button id="downloads-open-btn" class="text-btn" type="button" onclick={() => invoke("downloads_open_dir").catch(() => {})}>Open folder</button>
+      </div>
+    </div>
+    <div id="downloads-list" class="library-list" role="list">
+      {#if downloads.length === 0}
+        <p id="downloads-empty" class="library-empty">No downloads yet</p>
+      {:else}
+        {#each downloads as dl (dl.id)}
+          <div class="library-row" role="listitem">
+            <div class="entry-text">
+              <span class="entry-title">{dl.filename}</span>
+              <span class="entry-url">{dl.status === "downloading" ? `${Math.round((dl.progress || 0) * 100)}%` : dl.status}</span>
+              {#if dl.status === "downloading"}
+                <div class="download-progress">
+                  <div class="download-progress-fill" style:transform={`scaleX(${Math.max(0, Math.min(1, dl.progress || 0))})`}></div>
+                </div>
+              {/if}
+            </div>
+            {#if dl.status === "downloading"}
+              <button class="text-btn" type="button" onclick={() => invoke("download_cancel", { id: dl.id }).catch(() => {})}>Cancel</button>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+    </div>
+  </section>
+
+  <SettingsModal
+    visible={isSettings}
+    {settings}
+    {filterStatus}
+    {dataStatus}
+    bind:this={settingsRef}
+    onUpdateSetting={updateSetting}
+    onHistoryCleared={applyLibraryState}
+    onDataStatus={(msg) => dataStatusStore.set(msg)}
+    onFilterStatus={(st) => filterStatusStore.set(st)}
+  />
+</div>

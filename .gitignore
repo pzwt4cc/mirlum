@@ -45,3 +45,7 @@ $RECYCLE.BIN/
 *~
 
 android/.kotlin/
+
+# Frontend / Vite
+node_modules/
+dist/

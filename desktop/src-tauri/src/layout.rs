@@ -1,10 +1,13 @@
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
 
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window};
 
+#[cfg(target_os = "linux")]
+use crate::{is_blank_url, is_internal_url, tabs};
 use crate::{
-    active_tab_is_internal, hide_all_tabs, is_blank_url, is_internal_url, overlay_height,
-    settings, tab_position, tabs, SettingsState, TabsState, UiOverlay, UI_LABEL,
+    active_tab_is_internal, hide_all_tabs, overlay_height, settings, tab_position,
+    SettingsState, TabsState, UiOverlay, UI_LABEL,
 };
 
 pub const TAB_BAR_HEIGHT: f64 = 36.0;
@@ -95,6 +98,9 @@ fn apply_widget_dark_bg(widget: &impl gtk::prelude::IsA<gtk::Widget>) {
         .style_context()
         .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
+
+#[cfg(not(target_os = "linux"))]
+pub fn apply_window_dark_bg(_window: &Window) {}
 
 #[cfg(target_os = "linux")]
 pub fn apply_window_dark_bg(window: &Window) {
@@ -308,7 +314,7 @@ pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height
         .ok()
         .map(|store| store.active_id());
     if let Some(id) = active_id {
-        let label = tabs::TabStore::webview_label(id);
+        let label = crate::tabs::TabStore::webview_label(id);
         if let Some(content) = window.get_webview(&label) {
             apply_webview_bounds(
                 &content,

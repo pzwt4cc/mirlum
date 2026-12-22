@@ -1,0 +1,225 @@
+<script>
+  import Icon from "./Icon.svelte";
+  import { invoke } from "../lib/api.js";
+  import { entryTitle, tabLabel, SUGGESTION_ROW_HEIGHT, SUGGESTION_MAX_HEIGHT } from "../lib/utils.js";
+
+  const SUGGEST_DEBOUNCE_MS = 70;
+
+  let {
+    id = "suggestions",
+    cardId = "suggestions-card",
+    extraClass = "",
+    tabs = [],
+    history = [],
+    enabled = true,
+    requireQuery = false,
+    compact = false,
+    isOverlay = false,
+    onStateChange = () => {},
+    onPick = () => {},
+  } = $props();
+
+  let items = $state([]);
+  let selected = $state(-1);
+  let visible = $state(false);
+  let requestId = 0;
+  let debounceTimer = null;
+
+  let overlayHeight = $derived(
+    visible && items.length > 0
+      ? Math.min(SUGGESTION_MAX_HEIGHT, items.length * SUGGESTION_ROW_HEIGHT + 30)
+      : 0
+  );
+
+  function notify() {
+    onStateChange({ open: visible && items.length > 0, count: items.length, height: overlayHeight });
+  }
+
+  function clearDebounce() {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+  }
+
+  function matchTabSuggestions(needle) {
+    const matches = [];
+    for (const tab of tabs) {
+      if (!tab.url && !tab.title) continue;
+      const hay = `${tab.title || ""} ${tab.url || ""}`.toLowerCase();
+      if (!needle || hay.includes(needle)) {
+        matches.push({
+          kind: "tab",
+          tabId: tab.id,
+          title: tabLabel(tab),
+          url: tab.url || "",
+          is_bookmark: false,
+        });
+      }
+      if (matches.length >= 3) break;
+    }
+    return matches;
+  }
+
+  export function isOpen() {
+    return visible && items.length > 0;
+  }
+
+  export function count() {
+    return items.length;
+  }
+
+  export function hide() {
+    clearDebounce();
+    requestId += 1;
+    items = [];
+    selected = -1;
+    visible = false;
+    notify();
+  }
+
+  export function refresh(rawQuery) {
+    if (!enabled) {
+      hide();
+      return;
+    }
+    clearDebounce();
+    const query = (rawQuery || "").trim();
+    if (!query && requireQuery) {
+      hide();
+      return;
+    }
+    const tabMatches = matchTabSuggestions(query.toLowerCase());
+    if (!query) {
+      const seen = new Set(tabMatches.map((m) => m.url).filter(Boolean));
+      const extras = [];
+      for (const h of history) {
+        if (tabMatches.length + extras.length >= 6) break;
+        if (!seen.has(h.url)) {
+          seen.add(h.url);
+          extras.push({ kind: "history", title: h.title, url: h.url, is_bookmark: false });
+        }
+      }
+      items = [...tabMatches, ...extras];
+      selected = -1;
+      visible = items.length > 0;
+      notify();
+      return;
+    }
+
+    const currentRequest = requestId + 1;
+    requestId = currentRequest;
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      if (currentRequest !== requestId || !enabled) return;
+      invoke("get_suggestions", { query })
+        .then((remoteItems) => {
+          if (currentRequest !== requestId || !enabled) return;
+          const remote = Array.isArray(remoteItems) ? remoteItems : [];
+          const seen = new Set(tabMatches.map((m) => m.url).filter(Boolean));
+          const merged = [...tabMatches];
+          for (const item of remote) {
+            if (merged.length >= 6) break;
+            if (!seen.has(item.url)) {
+              seen.add(item.url);
+              merged.push({ ...item, kind: "history" });
+            }
+          }
+          items = merged;
+          selected = -1;
+          visible = items.length > 0;
+          notify();
+        })
+        .catch(() => {
+          if (currentRequest === requestId && enabled) {
+            items = tabMatches;
+            selected = -1;
+            visible = items.length > 0;
+            notify();
+          }
+        });
+    }, SUGGEST_DEBOUNCE_MS);
+  }
+
+  export function handleKeydown(event) {
+    if (!visible || items.length === 0) return false;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      selected = (selected + 1) % items.length;
+      return true;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      selected = selected <= 0 ? items.length - 1 : selected - 1;
+      return true;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+      return true;
+    }
+    if (event.key === "Enter" && selected >= 0 && items[selected]) {
+      event.preventDefault();
+      const chosen = items[selected];
+      hide();
+      onPick(chosen, event.ctrlKey || event.metaKey);
+      return true;
+    }
+    return false;
+  }
+
+  function iconName(item) {
+    if (item.kind === "tab") return "tab";
+    if (item.is_bookmark) return "star";
+    if (item.kind === "search") return "search";
+    return "globe";
+  }
+
+  $effect(() => {
+    if (!enabled && (visible || items.length > 0)) {
+      hide();
+    }
+  });
+</script>
+
+<div
+  {id}
+  class={`suggestions ${extraClass}`.trim()}
+  role="listbox"
+  hidden={!visible || items.length === 0}
+  style:height={isOverlay && compact && visible && items.length > 0 ? `${overlayHeight}px` : undefined}
+>
+  <div id={cardId} class="suggestions-card">
+    {#each items as item, idx}
+      <div
+        class="suggestion-row"
+        class:selected={idx === selected}
+        role="option"
+        aria-selected={idx === selected}
+        tabindex="-1"
+        title={item.url || item.title}
+        onmousedown={(event) => {
+          event.preventDefault();
+          hide();
+          onPick(item, event.ctrlKey || event.metaKey);
+        }}
+      >
+        <span class="suggestion-icon">
+          <Icon name={iconName(item)} />
+        </span>
+        <div class="suggestion-inline-text">
+          <span class="suggestion-title">{entryTitle(item)}</span>
+          {#if item.url}
+            <span class="suggestion-url">{item.url}</span>
+          {/if}
+        </div>
+        {#if item.kind === "tab"}
+          <span class="suggestion-kind">Switch</span>
+        {:else if item.is_bookmark}
+          <span class="suggestion-kind">Bookmark</span>
+        {/if}
+      </div>
+    {/each}
+  </div>
+</div>

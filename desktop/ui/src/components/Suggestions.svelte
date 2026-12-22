@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { invoke } from "../lib/api.js";
   import { entryTitle, tabLabel, SUGGESTION_ROW_HEIGHT, SUGGESTION_MAX_HEIGHT } from "../lib/utils.js";
@@ -72,10 +73,11 @@
   export function hide() {
     clearDebounce();
     requestId += 1;
-    items = [];
-    selected = -1;
-    visible = false;
-    notify();
+    const changed = visible || items.length > 0 || selected !== -1;
+    if (items.length > 0) items = [];
+    if (selected !== -1) selected = -1;
+    if (visible) visible = false;
+    if (changed) notify();
   }
 
   export function refresh(rawQuery) {
@@ -178,7 +180,7 @@
 
   $effect(() => {
     if (!enabled && (visible || items.length > 0)) {
-      hide();
+      untrack(() => hide());
     }
   });
 </script>

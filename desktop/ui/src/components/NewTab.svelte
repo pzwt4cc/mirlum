@@ -1,5 +1,5 @@
 <script>
-  import { tick } from "svelte";
+  import {tick, untrack} from "svelte";
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
@@ -58,7 +58,7 @@
       showForm = false;
       shortcutTitle = "";
       shortcutUrl = "";
-      suggestRef?.hide();
+      untrack(() => suggestRef?.hide());
     }
   });
 

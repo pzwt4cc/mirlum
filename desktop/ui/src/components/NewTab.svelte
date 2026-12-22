@@ -3,6 +3,7 @@
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
+  import { t } from "../lib/i18n.js";
   import { MAX_NEWTAB_TILES, entryTitle, monogramChar } from "../lib/utils.js";
 
   let {
@@ -11,6 +12,7 @@
     tabs = [],
     library = { history: [], bookmarks: [], shortcuts: [] },
     suggestionsEnabled = true,
+    lang = "en",
     onOpenUrl = () => {},
     onLibraryUpdate = () => {},
   } = $props();
@@ -113,7 +115,7 @@
   }
 </script>
 
-<section id="newtab-page" class="newtab-page" aria-label="New Tab" hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
+<section id="newtab-page" class="newtab-page" aria-label={t("newTab", lang)} hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
   <div class="newtab-inner">
     <h1 class="newtab-brand">Mirlum</h1>
     <form
@@ -137,9 +139,10 @@
           id="newtab-search-input"
           class="address-input newtab-search-input"
           type="text"
-          placeholder="Search or enter address"
+          placeholder={t("addressPlaceholder", lang)}
           spellcheck="false"
-          aria-label="Search or enter address"
+          role="combobox"
+          aria-label={t("addressPlaceholder", lang)}
           aria-autocomplete="list"
           aria-controls="newtab-suggestions"
           aria-expanded={suggestOpen}
@@ -159,6 +162,7 @@
           requireQuery={true}
           compact={false}
           isOverlay={false}
+          {lang}
           bind:this={suggestRef}
           onStateChange={(st) => (suggestOpen = st.open)}
           onPick={handlePick}
@@ -194,8 +198,8 @@
             <button
               class="newtab-tile-remove"
               type="button"
-              title="Remove shortcut"
-              aria-label="Remove shortcut"
+              title={t("removeShortcut", lang)}
+              aria-label={t("removeShortcut", lang)}
               onclick={(event) => {
                 event.stopPropagation();
                 invoke("shortcut_remove", { id: tile.entry.id }).catch(() => {});
@@ -208,11 +212,11 @@
       {/each}
 
       <div class="newtab-tile-wrap">
-        <button class="newtab-tile" type="button" aria-label="Add shortcut" onclick={openShortcutForm}>
+        <button class="newtab-tile" type="button" aria-label={t("addShortcut", lang)} onclick={openShortcutForm}>
           <span class="newtab-tile-box">
             <Icon name="plus" />
           </span>
-          <span class="newtab-tile-label">Add</span>
+          <span class="newtab-tile-label">{t("add", lang)}</span>
         </button>
       </div>
     </div>
@@ -238,9 +242,9 @@
           id="shortcut-title-input"
           class="shortcut-input"
           type="text"
-          placeholder="Title"
+          placeholder={t("shortcutTitlePlaceholder", lang)}
           maxlength="40"
-          aria-label="Shortcut title"
+          aria-label={t("shortcutTitle", lang)}
           bind:this={shortcutTitleEl}
           bind:value={shortcutTitle}
         />
@@ -250,12 +254,12 @@
           type="text"
           placeholder="https://example.com"
           spellcheck="false"
-          aria-label="Shortcut URL"
+          aria-label={t("shortcutUrl", lang)}
           bind:value={shortcutUrl}
         />
         <div class="shortcut-form-actions">
-          <button id="shortcut-cancel-btn" class="text-btn" type="button" onclick={hideShortcutForm}>Cancel</button>
-          <button class="text-btn primary-btn" type="submit">Add</button>
+          <button id="shortcut-cancel-btn" class="text-btn" type="button" onclick={hideShortcutForm}>{t("cancel", lang)}</button>
+          <button class="text-btn primary-btn" type="submit">{t("add", lang)}</button>
         </div>
       </form>
     {/if}

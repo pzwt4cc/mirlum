@@ -2,8 +2,9 @@
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import { listen } from "../lib/api.js";
+  import { t } from "../lib/i18n.js";
 
-  let { mode = "full" } = $props();
+  let { mode = "full", lang = "en" } = $props();
   let maximized = $state(false);
 
   function currentWindow() {
@@ -54,14 +55,14 @@
   }
 </script>
 
-<div class="window-controls" aria-label="Window controls">
+<div class="window-controls" aria-label={t("windowControls", lang)}>
   {#if mode === "full"}
     <button
       id="win-minimize-btn"
       class="window-ctrl-btn"
       type="button"
-      aria-label="Minimize window"
-      title="Minimize"
+      aria-label={t("minimizeWindow", lang)}
+      title={t("minimize", lang)}
       onclick={onMinimize}
     >
       <Icon name="winMinimize" />
@@ -70,8 +71,8 @@
       id="win-maximize-btn"
       class="window-ctrl-btn"
       type="button"
-      aria-label={maximized ? "Restore window" : "Maximize window"}
-      title={maximized ? "Restore" : "Maximize"}
+      aria-label={maximized ? t("restoreWindow", lang) : t("maximizeWindow", lang)}
+      title={maximized ? t("restore", lang) : t("maximize", lang)}
       onclick={onToggleMaximize}
     >
       <Icon name={maximized ? "winRestore" : "winMaximize"} />
@@ -81,8 +82,8 @@
     id="win-close-btn"
     class="window-ctrl-btn window-ctrl-close"
     type="button"
-    aria-label="Close window"
-    title="Close"
+    aria-label={t("closeWindow", lang)}
+    title={t("close", lang)}
     onclick={onClose}
   >
     <Icon name="winClose" />

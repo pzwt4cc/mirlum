@@ -1,8 +1,13 @@
 #[cfg(target_os = "linux")]
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 #[cfg(target_os = "linux")]
-const MENU_CSS: &[u8] = br#"
+use crate::settings::{Language, Theme};
+#[cfg(target_os = "linux")]
+use crate::SettingsState;
+
+#[cfg(target_os = "linux")]
+const MENU_CSS_DARK: &[u8] = br#"
 window.mirlum-context-menu,
 window.mirlum-context-menu decoration {
     background-color: transparent;
@@ -50,30 +55,183 @@ menu.mirlum-context-menu {
 "#;
 
 #[cfg(target_os = "linux")]
+const MENU_CSS_LIGHT: &[u8] = br#"
+window.mirlum-context-menu,
+window.mirlum-context-menu decoration {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+menu.mirlum-context-menu {
+    background-color: #f4f4f2;
+    background-image: none;
+    border: 1px solid rgba(0, 0, 0, 0.11);
+    border-radius: 8px;
+    padding: 5px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+.mirlum-context-menu menuitem {
+    border-radius: 5px;
+    padding: 6px 12px;
+    margin: 1px 0;
+    font-size: 13px;
+    color: #1e1e1e;
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    min-height: 0;
+}
+.mirlum-context-menu menuitem:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+    color: #111111;
+}
+.mirlum-context-menu menuitem:disabled,
+.mirlum-context-menu menuitem:disabled label {
+    color: #929292;
+}
+.mirlum-context-menu menuitem label {
+    color: inherit;
+    font-size: 13px;
+}
+.mirlum-context-menu separator {
+    background-color: rgba(0, 0, 0, 0.08);
+    min-height: 1px;
+    margin: 4px 8px;
+}
+"#;
+
+#[cfg(target_os = "linux")]
+struct MenuLabels {
+    open_link_new_tab: &'static str,
+    open_link: &'static str,
+    copy_link_address: &'static str,
+    save_link_as: &'static str,
+    open_image_new_tab: &'static str,
+    copy_image_address: &'static str,
+    save_image: &'static str,
+    cut: &'static str,
+    copy: &'static str,
+    paste: &'static str,
+    select_all: &'static str,
+    search_selection: &'static str,
+    back: &'static str,
+    forward: &'static str,
+    reload: &'static str,
+    find_in_page: &'static str,
+    inspect_element: &'static str,
+}
+
+#[cfg(target_os = "linux")]
+fn labels_for(lang: Language) -> MenuLabels {
+    match lang {
+        Language::En => MenuLabels {
+            open_link_new_tab: "Open Link in New Tab",
+            open_link: "Open Link",
+            copy_link_address: "Copy Link Address",
+            save_link_as: "Save Link As",
+            open_image_new_tab: "Open Image in New Tab",
+            copy_image_address: "Copy Image Address",
+            save_image: "Save Image",
+            cut: "Cut",
+            copy: "Copy",
+            paste: "Paste",
+            select_all: "Select All",
+            search_selection: "Search Selection",
+            back: "Back",
+            forward: "Forward",
+            reload: "Reload",
+            find_in_page: "Find in Page",
+            inspect_element: "Inspect Element",
+        },
+        Language::Ru => MenuLabels {
+            open_link_new_tab: "Открыть ссылку в новой вкладке",
+            open_link: "Открыть ссылку",
+            copy_link_address: "Копировать адрес ссылки",
+            save_link_as: "Сохранить ссылку как",
+            open_image_new_tab: "Открыть изображение в новой вкладке",
+            copy_image_address: "Копировать адрес изображения",
+            save_image: "Сохранить изображение",
+            cut: "Вырезать",
+            copy: "Копировать",
+            paste: "Вставить",
+            select_all: "Выделить всё",
+            search_selection: "Найти выделенное",
+            back: "Назад",
+            forward: "Вперёд",
+            reload: "Обновить",
+            find_in_page: "Найти на странице",
+            inspect_element: "Исследовать элемент",
+        },
+        Language::Uk => MenuLabels {
+            open_link_new_tab: "Відкрити посилання у новій вкладці",
+            open_link: "Відкрити посилання",
+            copy_link_address: "Копіювати адресу посилання",
+            save_link_as: "Зберегти посилання як",
+            open_image_new_tab: "Відкрити зображення у новій вкладці",
+            copy_image_address: "Копіювати адресу зображення",
+            save_image: "Зберегти зображення",
+            cut: "Вирізати",
+            copy: "Копіювати",
+            paste: "Вставити",
+            select_all: "Виділити все",
+            search_selection: "Знайти виділене",
+            back: "Назад",
+            forward: "Вперед",
+            reload: "Оновити",
+            find_in_page: "Знайти на сторінці",
+            inspect_element: "Дослідити елемент",
+        },
+    }
+}
+
+#[cfg(target_os = "linux")]
 thread_local! {
-    static MENU_CSS_LOADED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static MENU_CSS_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
+    static MENU_THEME: std::cell::Cell<Option<Theme>> = const { std::cell::Cell::new(None) };
     static ACTIVE_MENU: std::cell::RefCell<Option<gtk::Menu>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(target_os = "linux")]
-fn ensure_menu_css() {
-    MENU_CSS_LOADED.with(|loaded| {
-        if loaded.get() {
-            return;
+pub(crate) fn apply_theme(theme: Theme) {
+    use gtk::prelude::CssProviderExt;
+    let css = match theme {
+        Theme::Dark => MENU_CSS_DARK,
+        Theme::Light => MENU_CSS_LIGHT,
+    };
+    MENU_CSS_PROVIDER.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let created = guard.is_none();
+        let provider = guard.get_or_insert_with(gtk::CssProvider::new);
+        MENU_THEME.with(|cur| {
+            if cur.get() != Some(theme) {
+                let _ = provider.load_from_data(css);
+                cur.set(Some(theme));
+            }
+        });
+        if created {
+            if let Some(screen) = gdk::Screen::default() {
+                gtk::StyleContext::add_provider_for_screen(
+                    &screen,
+                    provider,
+                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                );
+            }
         }
-        use gtk::prelude::CssProviderExt;
-        let Some(screen) = gdk::Screen::default() else {
-            return;
-        };
-        let provider = gtk::CssProvider::new();
-        let _ = provider.load_from_data(MENU_CSS);
-        gtk::StyleContext::add_provider_for_screen(
-            &screen,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-        loaded.set(true);
     });
+}
+
+#[cfg(target_os = "linux")]
+fn current_lang_theme(app: &AppHandle) -> (Language, Theme) {
+    app.state::<SettingsState>()
+        .0
+        .lock()
+        .map(|store| {
+            let s = store.get();
+            (s.language, s.theme)
+        })
+        .unwrap_or((Language::En, Theme::Dark))
 }
 
 #[cfg(target_os = "linux")]
@@ -166,12 +324,17 @@ fn trigger_action_or_download(
 
 #[cfg(target_os = "linux")]
 pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
-    use gtk::prelude::{GtkMenuExt, StyleContextExt, WidgetExt};
+    use gtk::prelude::{GtkMenuExt, MenuShellExt, StyleContextExt, WidgetExt};
     use webkit2gtk::{ContextMenuAction, HitTestResultExt, SettingsExt, WebInspectorExt, WebViewExt};
 
-    ensure_menu_css();
+    let (_, initial_theme) = current_lang_theme(&app);
+    apply_theme(initial_theme);
+
     view.connect_context_menu(move |wv, context_menu, event, hit| {
-        use gtk::prelude::MenuShellExt;
+        let (lang, theme) = current_lang_theme(&app);
+        apply_theme(theme);
+        let labels = labels_for(lang);
+
         let menu = gtk::Menu::builder().attach_widget(wv).build();
         menu.style_context().add_class("mirlum-context-menu");
         if let Some(toplevel) = menu.toplevel() {
@@ -206,7 +369,7 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
         if let Some(uri) = link_uri {
             let app_new = app.clone();
             let uri_new = uri.clone();
-            add_item(&menu, "Open Link in New Tab", true, move || {
+            add_item(&menu, labels.open_link_new_tab, true, move || {
                 let next_app = app_new.clone();
                 let target = uri_new.clone();
                 glib::idle_add_local_once(move || {
@@ -215,17 +378,17 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
             });
             let wv_open = wv.clone();
             let uri_open = uri.clone();
-            add_item(&menu, "Open Link", true, move || {
+            add_item(&menu, labels.open_link, true, move || {
                 wv_open.load_uri(&uri_open);
             });
             let uri_copy = uri.clone();
-            add_item(&menu, "Copy Link Address", true, move || {
+            add_item(&menu, labels.copy_link_address, true, move || {
                 copy_to_clipboard(&uri_copy);
             });
             let dl_action = stock_action_state(context_menu, ContextMenuAction::DownloadLinkToDisk)
                 .and_then(|(enabled, act)| if enabled { act } else { None });
             let wv_dl = wv.clone();
-            add_item(&menu, "Save Link As", true, move || {
+            add_item(&menu, labels.save_link_as, true, move || {
                 trigger_action_or_download(&wv_dl, dl_action.clone(), &uri);
             });
             has_section = true;
@@ -237,7 +400,7 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
             }
             let app_img = app.clone();
             let uri_new = uri.clone();
-            add_item(&menu, "Open Image in New Tab", true, move || {
+            add_item(&menu, labels.open_image_new_tab, true, move || {
                 let next_app = app_img.clone();
                 let target = uri_new.clone();
                 glib::idle_add_local_once(move || {
@@ -245,13 +408,13 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
                 });
             });
             let uri_copy = uri.clone();
-            add_item(&menu, "Copy Image Address", true, move || {
+            add_item(&menu, labels.copy_image_address, true, move || {
                 copy_to_clipboard(&uri_copy);
             });
             let dl_action = stock_action_state(context_menu, ContextMenuAction::DownloadImageToDisk)
                 .and_then(|(enabled, act)| if enabled { act } else { None });
             let wv_dl = wv.clone();
-            add_item(&menu, "Save Image", true, move || {
+            add_item(&menu, labels.save_image, true, move || {
                 trigger_action_or_download(&wv_dl, dl_action.clone(), &uri);
             });
             has_section = true;
@@ -271,19 +434,19 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
                 .map(|(enabled, _)| enabled)
                 .unwrap_or(true);
             let wv_cut = wv.clone();
-            add_item(&menu, "Cut", can_cut, move || {
+            add_item(&menu, labels.cut, can_cut, move || {
                 wv_cut.execute_editing_command("Cut");
             });
             let wv_copy = wv.clone();
-            add_item(&menu, "Copy", can_copy, move || {
+            add_item(&menu, labels.copy, can_copy, move || {
                 wv_copy.execute_editing_command("Copy");
             });
             let wv_paste = wv.clone();
-            add_item(&menu, "Paste", can_paste, move || {
+            add_item(&menu, labels.paste, can_paste, move || {
                 wv_paste.execute_editing_command("Paste");
             });
             let wv_all = wv.clone();
-            add_item(&menu, "Select All", true, move || {
+            add_item(&menu, labels.select_all, true, move || {
                 wv_all.execute_editing_command("SelectAll");
             });
             has_section = true;
@@ -292,12 +455,12 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
                 add_separator(&menu);
             }
             let wv_copy = wv.clone();
-            add_item(&menu, "Copy", true, move || {
+            add_item(&menu, labels.copy, true, move || {
                 wv_copy.execute_editing_command("Copy");
             });
             let wv_search = wv.clone();
             let app_search = app.clone();
-            add_item(&menu, "Search Selection", true, move || {
+            add_item(&menu, labels.search_selection, true, move || {
                 search_selection(&wv_search, &app_search);
             });
             has_section = true;
@@ -305,26 +468,26 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
 
         if !has_section {
             let wv_back = wv.clone();
-            add_item(&menu, "Back", wv.can_go_back(), move || {
+            add_item(&menu, labels.back, wv.can_go_back(), move || {
                 wv_back.go_back();
             });
             let wv_fwd = wv.clone();
-            add_item(&menu, "Forward", wv.can_go_forward(), move || {
+            add_item(&menu, labels.forward, wv.can_go_forward(), move || {
                 wv_fwd.go_forward();
             });
             let wv_reload = wv.clone();
-            add_item(&menu, "Reload", true, move || {
+            add_item(&menu, labels.reload, true, move || {
                 wv_reload.reload();
             });
             let app_find = app.clone();
-            add_item(&menu, "Find in Page", true, move || {
+            add_item(&menu, labels.find_in_page, true, move || {
                 crate::focus_find(&app_find);
             });
         }
 
         add_separator(&menu);
         let wv_inspect = wv.clone();
-        add_item(&menu, "Inspect Element", true, move || {
+        add_item(&menu, labels.inspect_element, true, move || {
             if let Some(settings) = WebViewExt::settings(&wv_inspect) {
                 if !settings.enables_developer_extras() {
                     settings.set_enable_developer_extras(true);

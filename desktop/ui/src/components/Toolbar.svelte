@@ -4,6 +4,7 @@
   import WindowControls from "./WindowControls.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
+  import { t } from "../lib/i18n.js";
   import {
     INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
@@ -23,6 +24,7 @@
     activeInternalPage = "",
     activeTabId = null,
     windowControlsMode = "full",
+    lang = "en",
     onOpenUrl = () => {},
     onOpenInternal = () => {},
     onNewFolder = () => {},
@@ -148,18 +150,18 @@
 
 <header class="toolbar" data-tauri-drag-region={isLeft ? "" : undefined}>
   <div class="nav-controls">
-    <button id="back-btn" class="icon-btn" type="button" aria-label="Back" title="Back" disabled={isInternal || !nav.can_go_back} onclick={() => invoke("go_back").catch(() => {})}>
+    <button id="back-btn" class="icon-btn" type="button" aria-label={t("back", lang)} title={t("back", lang)} disabled={isInternal || !nav.can_go_back} onclick={() => invoke("go_back").catch(() => {})}>
       <Icon name="chevronLeft" />
     </button>
-    <button id="forward-btn" class="icon-btn" type="button" aria-label="Forward" title="Forward" disabled={isInternal || !nav.can_go_forward} onclick={() => invoke("go_forward").catch(() => {})}>
+    <button id="forward-btn" class="icon-btn" type="button" aria-label={t("forward", lang)} title={t("forward", lang)} disabled={isInternal || !nav.can_go_forward} onclick={() => invoke("go_forward").catch(() => {})}>
       <Icon name="chevronRight" />
     </button>
     <button
       id="reload-btn"
       class="icon-btn"
       type="button"
-      aria-label={nav.loading ? "Stop loading" : "Reload"}
-      title={nav.loading ? "Stop" : "Reload"}
+      aria-label={nav.loading ? t("stopLoading", lang) : t("reload", lang)}
+      title={nav.loading ? t("stop", lang) : t("reload", lang)}
       disabled={isInternal || !(nav.url || "").length}
       onclick={() => {
         if (nav.loading) invoke("stop_loading").catch(() => {});
@@ -189,12 +191,12 @@
       </span>
       <input
         id="address-input"
-        class="address-input"
-        class:has-zoom={showZoomBadge}
+        class={["address-input", showZoomBadge && "has-zoom"]}
         type="text"
-        placeholder="Search or enter address"
+        placeholder={t("addressPlaceholder", lang)}
         spellcheck="false"
-        aria-label="Address"
+        role="combobox"
+        aria-label={t("address", lang)}
         aria-autocomplete="list"
         aria-controls="suggestions"
         aria-expanded={suggestOpen}
@@ -216,23 +218,22 @@
         <div class="zoom-control" bind:this={zoomControlEl}>
           <button
             id="zoom-badge"
-            class="zoom-badge"
-            class:active={zoomPopupOpen}
+            class={["zoom-badge", zoomPopupOpen && "active"]}
             type="button"
-            title="Page zoom controls"
-            aria-label={`Page zoom ${zoomPercent}%`}
+            title={t("pageZoomControls", lang)}
+            aria-label={`${t("zoomControls", lang)} ${zoomPercent}%`}
             aria-expanded={zoomPopupOpen}
             onmousedown={(event) => event.preventDefault()}
             onclick={() => setZoomPopupOpen(!zoomPopupOpen)}
           >{zoomPercent}%</button>
           {#if zoomPopupOpen}
-            <div id="zoom-popup" class="zoom-popup" role="dialog" aria-label="Zoom controls">
+            <div id="zoom-popup" class="zoom-popup" role="dialog" aria-label={t("zoomControls", lang)}>
               <button
                 id="zoom-out-btn"
                 class="zoom-popup-btn"
                 type="button"
-                title="Zoom out"
-                aria-label="Zoom out"
+                title={t("zoomOut", lang)}
+                aria-label={t("zoomOut", lang)}
                 onmousedown={(event) => event.preventDefault()}
                 onclick={() => onZoomStep(-1)}
               >&minus;</button>
@@ -240,8 +241,8 @@
                 id="zoom-reset-btn"
                 class="zoom-popup-value"
                 type="button"
-                title="Reset zoom to 100%"
-                aria-label={`Reset zoom from ${zoomPercent}% to 100%`}
+                title={t("resetZoom", lang)}
+                aria-label={`${t("resetZoom", lang)} (${zoomPercent}%)`}
                 onmousedown={(event) => event.preventDefault()}
                 onclick={() => onResetZoom()}
               >{zoomPercent}%</button>
@@ -249,8 +250,8 @@
                 id="zoom-in-btn"
                 class="zoom-popup-btn"
                 type="button"
-                title="Zoom in"
-                aria-label="Zoom in"
+                title={t("zoomIn", lang)}
+                aria-label={t("zoomIn", lang)}
                 onmousedown={(event) => event.preventDefault()}
                 onclick={() => onZoomStep(1)}
               >+</button>
@@ -267,6 +268,7 @@
         requireQuery={false}
         compact={settings.address_suggestions_mode === "compact"}
         isOverlay={true}
+        {lang}
         bind:this={suggestRef}
         onStateChange={(st) => {
           suggestOpen = st.open;
@@ -278,16 +280,15 @@
   </form>
 
   <div class="toolbar-actions">
-    <button id="new-folder-btn" class="icon-btn" type="button" aria-label="New folder" title="New folder" onclick={onNewFolder}>
+    <button id="new-folder-btn" class="icon-btn" type="button" aria-label={t("newFolder", lang)} title={t("newFolder", lang)} onclick={onNewFolder}>
       <Icon name="folderPlus" />
     </button>
     <button
       id="tab-position-btn"
-      class="icon-btn"
-      class:active={isLeft}
+      class={["icon-btn", isLeft && "active"]}
       type="button"
-      aria-label={isLeft ? "Switch to top tabs" : "Switch to sidebar tabs"}
-      title={isLeft ? "Top tabs" : "Sidebar tabs"}
+      aria-label={isLeft ? t("switchToTopTabs", lang) : t("switchToSidebarTabs", lang)}
+      title={isLeft ? t("topTabs", lang) : t("sidebarTabs", lang)}
       aria-pressed={isLeft}
       onclick={onToggleTabPosition}
     >
@@ -295,11 +296,10 @@
     </button>
     <button
       id="adblock-btn"
-      class="icon-btn"
-      class:active={settings.adblock_enabled}
+      class={["icon-btn", settings.adblock_enabled && "active"]}
       type="button"
-      aria-label="Toggle ad blocker"
-      title={settings.adblock_enabled ? "Ad blocker on" : "Ad blocker off"}
+      aria-label={t("toggleAdblocker", lang)}
+      title={settings.adblock_enabled ? t("adblockerOn", lang) : t("adblockerOff", lang)}
       aria-pressed={settings.adblock_enabled}
       onclick={onToggleAdblock}
     >
@@ -307,11 +307,10 @@
     </button>
     <button
       id="bookmark-btn"
-      class="icon-btn"
-      class:active={bookmarked}
+      class={["icon-btn", bookmarked && "active"]}
       type="button"
-      aria-label="Toggle bookmark"
-      title={bookmarked ? "Remove bookmark" : "Bookmark"}
+      aria-label={t("toggleBookmark", lang)}
+      title={bookmarked ? t("removeBookmark", lang) : t("bookmark", lang)}
       aria-pressed={bookmarked}
       disabled={!canBookmark}
       onclick={onToggleBookmark}
@@ -320,12 +319,10 @@
     </button>
     <button
       id="downloads-btn"
-      class="icon-btn"
-      class:active={isDownloads}
-      class:has-badge={hasActiveDownload}
+      class={["icon-btn", isDownloads && "active", hasActiveDownload && "has-badge"]}
       type="button"
-      aria-label="Downloads"
-      title="Downloads"
+      aria-label={t("downloads", lang)}
+      title={t("downloads", lang)}
       aria-expanded={isDownloads}
       aria-controls="downloads-panel"
       onclick={() => onOpenInternal(INTERNAL_DOWNLOADS)}
@@ -334,11 +331,10 @@
     </button>
     <button
       id="library-btn"
-      class="icon-btn"
-      class:active={isLibrary}
+      class={["icon-btn", isLibrary && "active"]}
       type="button"
-      aria-label="History and bookmarks"
-      title="History and bookmarks"
+      aria-label={t("historyAndBookmarks", lang)}
+      title={t("historyAndBookmarks", lang)}
       aria-expanded={isLibrary}
       aria-controls="library-panel"
       onclick={() => onOpenInternal(INTERNAL_HISTORY)}
@@ -347,11 +343,10 @@
     </button>
     <button
       id="settings-btn"
-      class="icon-btn"
-      class:active={isSettings}
+      class={["icon-btn", isSettings && "active"]}
       type="button"
-      aria-label="Settings"
-      title="Settings"
+      aria-label={t("settings", lang)}
+      title={t("settings", lang)}
       aria-expanded={isSettings}
       aria-controls="settings-panel"
       onclick={() => onOpenInternal(INTERNAL_SETTINGS)}
@@ -361,10 +356,10 @@
   </div>
 
   {#if isLeft}
-    <WindowControls mode={windowControlsMode} />
+    <WindowControls mode={windowControlsMode} {lang} />
   {/if}
 
   <div class="progress-track" aria-hidden="true">
-    <div id="progress-bar" class="progress-bar" class:active={nav.loading}></div>
+    <div id="progress-bar" class={["progress-bar", nav.loading && "active"]}></div>
   </div>
 </header>

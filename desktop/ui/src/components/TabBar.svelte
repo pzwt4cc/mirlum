@@ -3,6 +3,7 @@
   import Icon from "./Icon.svelte";
   import WindowControls from "./WindowControls.svelte";
   import { invoke } from "../lib/api.js";
+  import { t } from "../lib/i18n.js";
   import {
     INTERNAL_BOOKMARKS,
     INTERNAL_DOWNLOADS,
@@ -20,6 +21,7 @@
     activeTabId = null,
     tabPosition = "top",
     windowControlsMode = "full",
+    lang = "en",
     onFocusAddress = () => {},
     onMenuChange = () => {},
   } = $props();
@@ -45,7 +47,27 @@
   let validFolderIds = $derived(new Set(folders.map((f) => f.id)));
   let rootTabs = $derived(tabs.filter((t) => t.folder_id === null || !validFolderIds.has(t.folder_id)));
   let openFolder = $derived(folders.find((f) => f.id === openFolderId) || null);
-  let openFolderTabs = $derived(openFolder ? tabs.filter((t) => t.folder_id === openFolder.id) : []);
+  let tabsByFolder = $derived.by(() => {
+    const map = new Map();
+    for (const tab of tabs) {
+      if (tab.folder_id === null || !validFolderIds.has(tab.folder_id)) continue;
+      let list = map.get(tab.folder_id);
+      if (!list) {
+        list = [];
+        map.set(tab.folder_id, list);
+      }
+      list.push(tab);
+    }
+    return map;
+  });
+  let openFolderTabs = $derived(openFolder ? (tabsByFolder.get(openFolder.id) || []) : []);
+  let tabLabels = $derived({
+    newTab: t("newTab", lang),
+    settings: t("settings", lang),
+    downloads: t("downloads", lang),
+    history: t("history", lang),
+    bookmarks: t("bookmarks", lang),
+  });
 
   $effect(() => {
     if (pendingRenameFolderId !== null && tabPosition === "left") {
@@ -107,7 +129,7 @@
   }
 
   export function createNewFolder() {
-    invoke("folder_create", { name: "New Folder" })
+    invoke("folder_create", { name: t("defaultFolderName", lang) })
       .then((folder) => {
         if (folder && typeof folder.id === "number") {
           pendingRenameFolderId = folder.id;
@@ -219,18 +241,12 @@
 </script>
 
 {#snippet tabRow(tab)}
-  {@const isActive = tab.id === activeTabId}
-  {@const internalIcon = iconForInternal(tab.url)}
-  {@const favKey = `${tab.id}|${tab.favicon || ""}`}
   <div
-    class="tab"
-    class:active={isActive}
-    class:pinned={tab.pinned}
-    class:dragging={dragTabId === tab.id}
+    class={["tab", tab.id === activeTabId && "active", tab.pinned && "pinned", dragTabId === tab.id && "dragging"]}
     role="tab"
     tabindex="0"
-    aria-selected={isActive}
-    title={tab.title || tab.url || "New Tab"}
+    aria-selected={tab.id === activeTabId}
+    title={tabLabel(tab, tabLabels)}
     draggable={!tab.pinned && tabPosition === "left"}
     onclick={() => {
       if (tab.id !== activeTabId) invoke("tab_switch", { id: tab.id }).catch(() => {});
@@ -257,15 +273,16 @@
     <span class="tab-icon">
       {#if tab.pinned}
         <span class="tab-pin-dot"></span>
-      {:else if internalIcon}
-        <Icon name={internalIcon} />
-      {:else if tab.favicon && isHttpUrl(tab.favicon) && !failedFavicons[favKey]}
+      {:else if iconForInternal(tab.url)}
+        <Icon name={iconForInternal(tab.url)} />
+      {:else if tab.favicon && isHttpUrl(tab.favicon) && !failedFavicons[`${tab.id}|${tab.favicon}`]}
         <img
           class="tab-favicon"
           alt=""
           src={tab.favicon}
           onerror={() => {
-            failedFavicons = { ...failedFavicons, [favKey]: true };
+            const key = `${tab.id}|${tab.favicon}`;
+            failedFavicons = { ...failedFavicons, [key]: true };
           }}
         />
       {:else if isHttpUrl(tab.url)}
@@ -278,12 +295,12 @@
         <Icon name="compass" />
       {/if}
     </span>
-    <span class="tab-title">{tabLabel(tab)}</span>
+    <span class="tab-title">{tabLabel(tab, tabLabels)}</span>
     {#if !tab.pinned}
       <button
         class="tab-close"
         type="button"
-        aria-label="Close tab"
+        aria-label={t("closeTab", lang)}
         onclick={(event) => {
           event.stopPropagation();
           invoke("tab_close", { id: tab.id }).catch(() => {});
@@ -295,34 +312,31 @@
   </div>
 {/snippet}
 
-<nav class="tab-bar" aria-label="Tabs">
+<nav class="tab-bar" aria-label={t("tabs", lang)}>
   <div class="sidebar-header" data-tauri-drag-region>
     <span class="sidebar-brand" data-tauri-drag-region>Mirlum</span>
     <div class="sidebar-actions">
-      <button id="sidebar-new-folder-btn" class="icon-btn" type="button" aria-label="New folder" title="New folder" onclick={createNewFolder}>
+      <button id="sidebar-new-folder-btn" class="icon-btn" type="button" aria-label={t("newFolder", lang)} title={t("newFolder", lang)} onclick={createNewFolder}>
         <Icon name="folderPlus" />
       </button>
-      <button id="sidebar-new-tab-btn" class="icon-btn" type="button" aria-label="New tab" title="New tab" onclick={() => createNewTab()}>
+      <button id="sidebar-new-tab-btn" class="icon-btn" type="button" aria-label={t("newTab", lang)} title={t("newTab", lang)} onclick={() => createNewTab()}>
         <Icon name="plus" />
       </button>
     </div>
   </div>
 
-  <div id="folder-chips" class="folder-chips" aria-label="Folders" hidden={tabPosition !== "top" || folders.length === 0} bind:this={folderChipsEl}>
+  <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden={tabPosition !== "top" || folders.length === 0} bind:this={folderChipsEl}>
     {#each folders as folder (folder.id)}
-      {@const memberTabs = tabs.filter((t) => t.folder_id === folder.id)}
       <button
         type="button"
-        class="folder-chip"
-        class:has-active={memberTabs.some((t) => t.id === activeTabId)}
-        class:open={openFolderId === folder.id}
+        class={["folder-chip", (tabsByFolder.get(folder.id) || []).some((tab) => tab.id === activeTabId) && "has-active", openFolderId === folder.id && "open"]}
         data-folder-id={folder.id}
         onclick={(event) => toggleFolderChip(folder, event)}
       >
         <Icon name="folder" />
         <span class="folder-chip-name">{folder.name}</span>
-        {#if memberTabs.length > 0}
-          <span class="folder-chip-count">{memberTabs.length}</span>
+        {#if (tabsByFolder.get(folder.id) || []).length > 0}
+          <span class="folder-chip-count">{(tabsByFolder.get(folder.id) || []).length}</span>
         {/if}
       </button>
     {/each}
@@ -331,11 +345,9 @@
   <div id="tab-list" class="tab-list" role="tablist" data-tauri-drag-region={tabPosition === "top" ? "" : undefined}>
     {#if tabPosition === "left"}
       {#each folders as folder (folder.id)}
-        {@const memberTabs = tabs.filter((t) => t.folder_id === folder.id)}
-        <div class="folder-group" class:collapsed={folder.collapsed}>
+        <div class={["folder-group", folder.collapsed && "collapsed"]}>
           <div
-            class="folder-header"
-            class:drag-over={dragOverFolderId === folder.id}
+            class={["folder-header", dragOverFolderId === folder.id && "drag-over"]}
             role="button"
             tabindex="0"
             onclick={() => {
@@ -395,13 +407,13 @@
                 }}
               >{folder.name}</span>
             {/if}
-            <span class="folder-count">{memberTabs.length}</span>
+            <span class="folder-count">{(tabsByFolder.get(folder.id) || []).length}</span>
             <div class="folder-actions">
               <button
                 class="icon-btn folder-action-btn"
                 type="button"
-                title="New tab in folder"
-                aria-label="New tab in folder"
+                title={t("newTabInFolder", lang)}
+                aria-label={t("newTabInFolder", lang)}
                 onclick={(event) => {
                   event.stopPropagation();
                   createNewTab(folder.id);
@@ -412,8 +424,8 @@
               <button
                 class="icon-btn folder-action-btn"
                 type="button"
-                title="Rename folder"
-                aria-label="Rename folder"
+                title={t("renameFolder", lang)}
+                aria-label={t("renameFolder", lang)}
                 onclick={(event) => {
                   event.stopPropagation();
                   startFolderRename(folder);
@@ -424,8 +436,8 @@
               <button
                 class="icon-btn folder-action-btn"
                 type="button"
-                title="Delete folder"
-                aria-label="Delete folder"
+                title={t("deleteFolder", lang)}
+                aria-label={t("deleteFolder", lang)}
                 onclick={(event) => {
                   event.stopPropagation();
                   invoke("folder_delete", { id: folder.id }).catch(() => {});
@@ -438,7 +450,7 @@
           <div class="folder-children">
             <div class="folder-children-inner">
               <div class="folder-tabs">
-                {#each memberTabs as tab (tab.id)}
+                {#each tabsByFolder.get(folder.id) || [] as tab (tab.id)}
                   {@render tabRow(tab)}
                 {/each}
               </div>
@@ -453,8 +465,7 @@
 
       {#if folders.length > 0}
         <div
-          class="sidebar-root-drop"
-          class:drag-over={dragOverRoot}
+          class={["sidebar-root-drop", dragOverRoot && "drag-over"]}
           role="presentation"
           ondragover={(event) => {
             if (dragTabId === null) return;
@@ -472,13 +483,13 @@
     {/if}
   </div>
 
-  <button id="new-tab-btn" class="icon-btn new-tab-btn" type="button" aria-label="New tab" title="New tab" onclick={() => createNewTab()}>
+  <button id="new-tab-btn" class="icon-btn new-tab-btn" type="button" aria-label={t("newTab", lang)} title={t("newTab", lang)} onclick={() => createNewTab()}>
     <Icon name="plus" />
   </button>
 
   {#if tabPosition === "top"}
     <div class="titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
-    <WindowControls mode={windowControlsMode} />
+    <WindowControls mode={windowControlsMode} {lang} />
   {/if}
 </nav>
 
@@ -501,7 +512,7 @@
         hideMenus();
         invoke("tab_toggle_pin", { id }).catch(() => {});
       }}
-    >{contextMenuTab.pinned ? "Unpin tab" : "Pin tab"}</button>
+    >{contextMenuTab.pinned ? t("unpinTab", lang) : t("pinTab", lang)}</button>
     <button
       id="ctx-dup"
       class="ctx-item"
@@ -512,10 +523,10 @@
         hideMenus();
         invoke("tab_duplicate", { id }).catch(() => {});
       }}
-    >Duplicate tab</button>
+    >{t("duplicateTab", lang)}</button>
     {#if !contextMenuTab.pinned && (folders.length > 0 || contextMenuTab.folder_id !== null)}
       <div id="ctx-folders" class="ctx-section">
-        <div class="ctx-label">Folder</div>
+        <div class="ctx-label">{t("folder", lang)}</div>
         {#each folders as folder (folder.id)}
           {#if folder.id !== contextMenuTab.folder_id}
             <button
@@ -545,7 +556,7 @@
             }}
           >
             <Icon name="arrowRight" />
-            <span class="ctx-item-label">Remove from folder</span>
+            <span class="ctx-item-label">{t("removeFromFolder", lang)}</span>
           </button>
         {/if}
       </div>
@@ -562,7 +573,7 @@
         hideMenus();
         invoke("tab_close", { id }).catch(() => {});
       }}
-    >Close tab</button>
+    >{t("closeTab", lang)}</button>
   </div>
 {/if}
 
@@ -587,7 +598,7 @@
         }}
       >
         <Icon name="tab" />
-        <span class="ctx-item-label">{tabLabel(tab)}</span>
+        <span class="ctx-item-label">{tabLabel(tab, tabLabels)}</span>
       </button>
     {/each}
     <div class="ctx-divider"></div>
@@ -602,7 +613,7 @@
       }}
     >
       <Icon name="plus" />
-      <span class="ctx-item-label">New tab in folder</span>
+      <span class="ctx-item-label">{t("newTabInFolder", lang)}</span>
     </button>
     <button
       class="ctx-item"
@@ -615,7 +626,7 @@
       }}
     >
       <Icon name="trash" />
-      <span class="ctx-item-label">Delete folder</span>
+      <span class="ctx-item-label">{t("deleteFolder", lang)}</span>
     </button>
   </div>
 {/if}

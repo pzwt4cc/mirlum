@@ -2,6 +2,7 @@
   import Icon from "./Icon.svelte";
   import Dropdown from "./Dropdown.svelte";
   import { invoke } from "../lib/api.js";
+  import { LANGUAGES, t } from "../lib/i18n.js";
   import { SEARCH_ENGINES } from "../lib/utils.js";
 
   let {
@@ -15,6 +16,8 @@
       adblock_enabled: true,
       address_suggestions_mode: "full",
       newtab_suggestions_enabled: true,
+      language: "en",
+      theme: "dark",
     },
     filterStatus = { busy: false, message: "" },
     dataStatus = "",
@@ -24,15 +27,17 @@
     onFilterStatus = () => {},
   } = $props();
 
-  const CATEGORIES = [
-    { id: "appearance", label: "Appearance", icon: "sidebar" },
-    { id: "search", label: "Search & Startup", icon: "search" },
-    { id: "adblock", label: "Ad Blocker", icon: "shield" },
-    { id: "data", label: "Data", icon: "database" },
-  ];
+  let lang = $derived(settings.language || "en");
+  let categories = $derived([
+    { id: "appearance", label: t("catAppearance", lang), icon: "sidebar" },
+    { id: "search", label: t("catSearch", lang), icon: "search" },
+    { id: "adblock", label: t("catAdblock", lang), icon: "shield" },
+    { id: "data", label: t("catData", lang), icon: "database" },
+  ]);
 
   let activeCategory = $state("appearance");
   let engineDropdown = $state(null);
+  let langDropdown = $state(null);
   let homePageValue = $state("");
   let homePageFocused = $state(false);
   let customFilters = $state("");
@@ -58,6 +63,7 @@
     }
     if (!visible && wasVisible) {
       engineDropdown?.close();
+      langDropdown?.close();
       confirmHistory = false;
       confirmFilters = false;
     }
@@ -81,6 +87,7 @@
   function setCategory(id) {
     activeCategory = id;
     engineDropdown?.close();
+    langDropdown?.close();
     confirmHistory = false;
     confirmFilters = false;
   }
@@ -90,6 +97,10 @@
   }
 
   export function handleEscape() {
+    if (langDropdown?.isOpen()) {
+      langDropdown.close();
+      return true;
+    }
     if (engineDropdown?.isOpen()) {
       engineDropdown.close();
       return true;
@@ -103,20 +114,22 @@
   }
 
   export function handleOutsideClick(target) {
+    if (langDropdown?.isOpen() && !langDropdown.contains(target)) {
+      langDropdown.close();
+    }
     if (engineDropdown?.isOpen() && !engineDropdown.contains(target)) {
       engineDropdown.close();
     }
   }
 </script>
 
-<section id="settings-panel" class="settings-panel" aria-label="Settings" hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
+<section id="settings-panel" class="settings-panel" aria-label={t("settings", lang)} hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
   <div class="settings-shell">
-    <nav class="settings-nav" role="tablist" aria-label="Settings categories">
-      <span class="settings-title">Settings</span>
-      {#each CATEGORIES as cat}
+    <div class="settings-nav" role="tablist" aria-label={t("settingsCategories", lang)}>
+      <span class="settings-title">{t("settings", lang)}</span>
+      {#each categories as cat}
         <button
-          class="settings-nav-btn"
-          class:active={activeCategory === cat.id}
+          class={["settings-nav-btn", activeCategory === cat.id && "active"]}
           type="button"
           role="tab"
           aria-selected={activeCategory === cat.id}
@@ -127,71 +140,108 @@
           <span>{cat.label}</span>
         </button>
       {/each}
-    </nav>
+    </div>
 
     <div class="settings-content">
       <div class="settings-section" role="tabpanel" data-settings-pane="appearance" hidden={activeCategory !== "appearance"}>
-        <h2 class="settings-section-title">Appearance</h2>
+        <h2 class="settings-section-title">{t("catAppearance", lang)}</h2>
         <div class="settings-card">
           <div class="settings-item">
             <div class="settings-item-meta">
-              <span class="settings-item-label">Tab position</span>
-              <span class="settings-item-desc">Show tabs along the top edge or inside a left sidebar</span>
+              <span class="settings-item-label">{t("theme", lang)}</span>
+              <span class="settings-item-desc">{t("themeDesc", lang)}</span>
             </div>
-            <div class="segmented" role="group" aria-label="Tab position">
+            <div class="segmented" role="group" aria-label={t("theme", lang)}>
               <button
-                id="settings-tab-top"
-                class="segmented-btn"
-                class:active={settings.tab_position !== "left"}
+                id="settings-theme-dark"
+                class={["segmented-btn", settings.theme !== "light" && "active"]}
                 type="button"
-                aria-pressed={settings.tab_position !== "left"}
-                onclick={() => onUpdateSetting({ tab_position: "top" })}
-              >Top</button>
+                aria-pressed={settings.theme !== "light"}
+                onclick={() => onUpdateSetting({ theme: "dark" })}
+              >{t("themeDark", lang)}</button>
               <button
-                id="settings-tab-left"
-                class="segmented-btn"
-                class:active={settings.tab_position === "left"}
+                id="settings-theme-light"
+                class={["segmented-btn", settings.theme === "light" && "active"]}
                 type="button"
-                aria-pressed={settings.tab_position === "left"}
-                onclick={() => onUpdateSetting({ tab_position: "left" })}
-              >Left</button>
+                aria-pressed={settings.theme === "light"}
+                onclick={() => onUpdateSetting({ theme: "light" })}
+              >{t("themeLight", lang)}</button>
             </div>
           </div>
 
           <div class="settings-item">
             <div class="settings-item-meta">
-              <span class="settings-item-label">Address bar suggestions</span>
-              <span class="settings-item-desc">Match the address bar width or use a centered compact dropdown</span>
+              <span id="language-label" class="settings-item-label">{t("language", lang)}</span>
+              <span class="settings-item-desc">{t("languageDesc", lang)}</span>
             </div>
-            <div class="segmented" role="group" aria-label="Address bar suggestions width">
+            <Dropdown
+              id="language-select"
+              triggerId="language-trigger"
+              valueId="language-value"
+              menuId="language-menu"
+              labelId="language-label"
+              options={LANGUAGES}
+              value={settings.language || "en"}
+              bind:this={langDropdown}
+              onChange={(next) => onUpdateSetting({ language: next })}
+            />
+          </div>
+
+          <div class="settings-item">
+            <div class="settings-item-meta">
+              <span class="settings-item-label">{t("tabPosition", lang)}</span>
+              <span class="settings-item-desc">{t("tabPositionDesc", lang)}</span>
+            </div>
+            <div class="segmented" role="group" aria-label={t("tabPosition", lang)}>
+              <button
+                id="settings-tab-top"
+                class={["segmented-btn", settings.tab_position !== "left" && "active"]}
+                type="button"
+                aria-pressed={settings.tab_position !== "left"}
+                onclick={() => onUpdateSetting({ tab_position: "top" })}
+              >{t("tabPositionTop", lang)}</button>
+              <button
+                id="settings-tab-left"
+                class={["segmented-btn", settings.tab_position === "left" && "active"]}
+                type="button"
+                aria-pressed={settings.tab_position === "left"}
+                onclick={() => onUpdateSetting({ tab_position: "left" })}
+              >{t("tabPositionLeft", lang)}</button>
+            </div>
+          </div>
+
+          <div class="settings-item">
+            <div class="settings-item-meta">
+              <span class="settings-item-label">{t("addressSuggestions", lang)}</span>
+              <span class="settings-item-desc">{t("addressSuggestionsDesc", lang)}</span>
+            </div>
+            <div class="segmented" role="group" aria-label={t("addressSuggestions", lang)}>
               <button
                 id="settings-suggest-full"
-                class="segmented-btn"
-                class:active={settings.address_suggestions_mode !== "compact"}
+                class={["segmented-btn", settings.address_suggestions_mode !== "compact" && "active"]}
                 type="button"
                 aria-pressed={settings.address_suggestions_mode !== "compact"}
                 onclick={() => onUpdateSetting({ address_suggestions_mode: "full" })}
-              >Full width</button>
+              >{t("suggestionsFull", lang)}</button>
               <button
                 id="settings-suggest-compact"
-                class="segmented-btn"
-                class:active={settings.address_suggestions_mode === "compact"}
+                class={["segmented-btn", settings.address_suggestions_mode === "compact" && "active"]}
                 type="button"
                 aria-pressed={settings.address_suggestions_mode === "compact"}
                 onclick={() => onUpdateSetting({ address_suggestions_mode: "compact" })}
-              >Compact</button>
+              >{t("suggestionsCompact", lang)}</button>
             </div>
           </div>
         </div>
       </div>
 
       <div class="settings-section" role="tabpanel" data-settings-pane="search" hidden={activeCategory !== "search"}>
-        <h2 class="settings-section-title">Search &amp; Startup</h2>
+        <h2 class="settings-section-title">{t("catSearch", lang)}</h2>
         <div class="settings-card">
           <div class="settings-item">
             <div class="settings-item-meta">
-              <span id="search-engine-label" class="settings-item-label">Default search engine</span>
-              <span class="settings-item-desc">Used for queries entered in the address bar and New Tab</span>
+              <span id="search-engine-label" class="settings-item-label">{t("searchEngine", lang)}</span>
+              <span class="settings-item-desc">{t("searchEngineDesc", lang)}</span>
             </div>
             <Dropdown
               id="search-engine-select"
@@ -208,8 +258,8 @@
 
           <div class="settings-item">
             <div class="settings-item-meta">
-              <label class="settings-item-label" for="newtab-suggestions-toggle">New Tab suggestions</label>
-              <span class="settings-item-desc">Show open tabs, history, and bookmarks below the New Tab search bar</span>
+              <label class="settings-item-label" for="newtab-suggestions-toggle">{t("newtabSuggestions", lang)}</label>
+              <span class="settings-item-desc">{t("newtabSuggestionsDesc", lang)}</span>
             </div>
             <input
               id="newtab-suggestions-toggle"
@@ -222,14 +272,14 @@
 
           <div class="settings-item">
             <div class="settings-item-meta">
-              <label class="settings-item-label" for="home-page-input">Home page</label>
-              <span class="settings-item-desc">Leave empty to start on the built-in New Tab page</span>
+              <label class="settings-item-label" for="home-page-input">{t("homePage", lang)}</label>
+              <span class="settings-item-desc">{t("homePageDesc", lang)}</span>
             </div>
             <input
               id="home-page-input"
               class="settings-input"
               type="text"
-              placeholder="Blank / New Tab"
+              placeholder={t("homePagePlaceholder", lang)}
               spellcheck="false"
               bind:value={homePageValue}
               onfocus={() => (homePageFocused = true)}
@@ -240,8 +290,8 @@
 
           <div class="settings-item">
             <div class="settings-item-meta">
-              <label class="settings-item-label" for="restore-session-toggle">Restore session</label>
-              <span class="settings-item-desc">Reopen your previous tabs and folders on launch</span>
+              <label class="settings-item-label" for="restore-session-toggle">{t("restoreSession", lang)}</label>
+              <span class="settings-item-desc">{t("restoreSessionDesc", lang)}</span>
             </div>
             <input
               id="restore-session-toggle"
@@ -255,12 +305,12 @@
       </div>
 
       <div class="settings-section" role="tabpanel" data-settings-pane="adblock" hidden={activeCategory !== "adblock"}>
-        <h2 class="settings-section-title">Ad Blocker</h2>
+        <h2 class="settings-section-title">{t("catAdblock", lang)}</h2>
         <div class="settings-card">
           <div class="settings-item">
             <div class="settings-item-meta">
-              <label class="settings-item-label" for="adblock-enabled-toggle">Enable ad blocker</label>
-              <span class="settings-item-desc">Apply content blocking rules across open tabs</span>
+              <label class="settings-item-label" for="adblock-enabled-toggle">{t("enableAdblock", lang)}</label>
+              <span class="settings-item-desc">{t("enableAdblockDesc", lang)}</span>
             </div>
             <input
               id="adblock-enabled-toggle"
@@ -274,7 +324,7 @@
           <div class="settings-item settings-item-stack">
             <div class="settings-item-head">
               <div class="settings-item-meta">
-                <span class="settings-item-label">Filter lists</span>
+                <span class="settings-item-label">{t("filterLists", lang)}</span>
                 <span id="filters-status" class="settings-item-desc">{filterStatus.message}</span>
               </div>
               <button
@@ -287,14 +337,14 @@
                     onFilterStatus({ busy: false, message: String(err) });
                   });
                 }}
-              >Refresh lists</button>
+              >{t("refreshLists", lang)}</button>
             </div>
             <div id="filter-lists-info" class="filter-lists-info">
               {#if filterLists.length === 0}
-                <span class="settings-status">Built-in defaults only</span>
+                <span class="settings-status">{t("builtInDefaultsOnly", lang)}</span>
               {:else}
                 {#each filterLists as item (item.name)}
-                  <span class="filter-pill">{item.name} ({Math.max(1, Math.round((item.bytes || 0) / 1024))} KB)</span>
+                  <span class="filter-pill">{item.name} ({Math.max(1, Math.round((item.bytes || 0) / 1024))} {t("kb", lang)})</span>
                 {/each}
               {/if}
             </div>
@@ -303,8 +353,8 @@
           <div class="settings-item settings-item-stack">
             <div class="settings-item-head">
               <div class="settings-item-meta">
-                <label class="settings-item-label" for="custom-filters-input">Custom filters (custom.txt)</label>
-                <span class="settings-item-desc">One filter rule per line, applied after saving</span>
+                <label class="settings-item-label" for="custom-filters-input">{t("customFilters", lang)}</label>
+                <span class="settings-item-desc">{t("customFiltersDesc", lang)}</span>
               </div>
               <button
                 id="save-custom-btn"
@@ -316,7 +366,7 @@
                     onFilterStatus({ busy: false, message: String(err) });
                   });
                 }}
-              >Save &amp; apply</button>
+              >{t("saveAndApply", lang)}</button>
             </div>
             <textarea
               id="custom-filters-input"
@@ -331,12 +381,12 @@
       </div>
 
       <div class="settings-section" role="tabpanel" data-settings-pane="data" hidden={activeCategory !== "data"}>
-        <h2 class="settings-section-title">Data</h2>
+        <h2 class="settings-section-title">{t("catData", lang)}</h2>
         <div class="settings-card">
           <div class="settings-item">
             <div class="settings-item-meta">
-              <span class="settings-item-label">Browsing history</span>
-              <span class="settings-item-desc">Remove all locally stored visited URLs</span>
+              <span class="settings-item-label">{t("browsingHistory", lang)}</span>
+              <span class="settings-item-desc">{t("browsingHistoryDesc", lang)}</span>
             </div>
             <div class="inline-confirm" data-confirm-group="history">
               {#if !confirmHistory}
@@ -348,10 +398,10 @@
                     confirmFilters = false;
                     confirmHistory = true;
                   }}
-                >Clear history</button>
+                >{t("clearHistory", lang)}</button>
               {:else}
                 <div id="confirm-history-actions" class="inline-confirm-actions">
-                  <button id="confirm-history-cancel" class="text-btn" type="button" onclick={() => (confirmHistory = false)}>Cancel</button>
+                  <button id="confirm-history-cancel" class="text-btn" type="button" onclick={() => (confirmHistory = false)}>{t("cancel", lang)}</button>
                   <button
                     id="confirm-history-yes"
                     class="text-btn primary-btn"
@@ -361,11 +411,11 @@
                       invoke("history_clear")
                         .then((snap) => {
                           onHistoryCleared(snap);
-                          onDataStatus("History cleared");
+                          onDataStatus(t("historyCleared", lang));
                         })
                         .catch(() => {});
                     }}
-                  >Confirm</button>
+                  >{t("confirm", lang)}</button>
                 </div>
               {/if}
             </div>
@@ -373,8 +423,8 @@
 
           <div class="settings-item">
             <div class="settings-item-meta">
-              <span class="settings-item-label">Filter cache</span>
-              <span class="settings-item-desc">Delete downloaded filter lists while keeping custom.txt</span>
+              <span class="settings-item-label">{t("filterCache", lang)}</span>
+              <span class="settings-item-desc">{t("filterCacheDesc", lang)}</span>
             </div>
             <div class="inline-confirm" data-confirm-group="filters">
               {#if !confirmFilters}
@@ -386,10 +436,10 @@
                     confirmHistory = false;
                     confirmFilters = true;
                   }}
-                >Clear cache</button>
+                >{t("clearCache", lang)}</button>
               {:else}
                 <div id="confirm-filters-actions" class="inline-confirm-actions">
-                  <button id="confirm-filters-cancel" class="text-btn" type="button" onclick={() => (confirmFilters = false)}>Cancel</button>
+                  <button id="confirm-filters-cancel" class="text-btn" type="button" onclick={() => (confirmFilters = false)}>{t("cancel", lang)}</button>
                   <button
                     id="confirm-filters-yes"
                     class="text-btn primary-btn"
@@ -402,7 +452,7 @@
                         onFilterStatus({ busy: false, message: msg });
                       });
                     }}
-                  >Confirm</button>
+                  >{t("confirm", lang)}</button>
                 </div>
               {/if}
             </div>

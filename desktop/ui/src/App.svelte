@@ -6,6 +6,7 @@
   import NewTab from "./components/NewTab.svelte";
   import SettingsModal from "./components/SettingsModal.svelte";
   import { invoke, listen } from "./lib/api.js";
+  import { normalizeLang, t } from "./lib/i18n.js";
   import {
     activeTabIdStore,
     dataStatusStore,
@@ -68,6 +69,8 @@
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let pageZoom = $derived(nav.zoom ?? 1);
+  let lang = $derived(normalizeLang(settings.language));
+  let theme = $derived(settings.theme === "light" ? "light" : "dark");
 
   let filteredLibrary = $derived.by(() => {
     const source = activeLibraryTab === "bookmarks" ? library.bookmarks : library.history;
@@ -87,6 +90,11 @@
   $effect(() => {
     if (activeInternalPage === INTERNAL_BOOKMARKS) activeLibraryTab = "bookmarks";
     else if (activeInternalPage === INTERNAL_HISTORY) activeLibraryTab = "history";
+  });
+
+  $effect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.lang = lang;
   });
 
   function syncOverlayHeight() {
@@ -419,6 +427,7 @@
     {activeTabId}
     tabPosition={settings.tab_position}
     {windowControlsMode}
+    {lang}
     bind:this={tabBarRef}
     onFocusAddress={() => toolbarRef?.focus()}
     onMenuChange={(open) => {
@@ -437,6 +446,7 @@
     {activeInternalPage}
     {activeTabId}
     {windowControlsMode}
+    {lang}
     bind:this={toolbarRef}
     onOpenUrl={openUrl}
     onOpenInternal={openInternalTab}
@@ -467,14 +477,14 @@
     }}
   />
 
-  <div id="find-bar" class="find-bar" role="search" aria-label="Find in page" hidden={!findOpen}>
+  <div id="find-bar" class="find-bar" role="search" aria-label={t("findInPage", lang)} hidden={!findOpen}>
     <input
       id="find-input"
       class="find-input"
       type="text"
-      placeholder="Find in page..."
+      placeholder={t("findPlaceholder", lang)}
       spellcheck="false"
-      aria-label="Find text"
+      aria-label={t("findText", lang)}
       bind:this={findInputEl}
       bind:value={findQuery}
       oninput={() => {
@@ -492,16 +502,16 @@
         }
       }}
     />
-    <span class="find-count" class:empty={findCount === 0} hidden={findCount === null || !findQuery}>
+    <span class={["find-count", findCount === 0 && "empty"]} hidden={findCount === null || !findQuery}>
       {findCount === 0 ? "0" : findCount >= 1000 ? "1000+" : findCount}
     </span>
-    <button id="find-prev-btn" class="icon-btn" type="button" aria-label="Previous match" title="Previous match" onclick={() => invoke("find_previous").catch(() => {})}>
+    <button id="find-prev-btn" class="icon-btn" type="button" aria-label={t("prevMatch", lang)} title={t("prevMatch", lang)} onclick={() => invoke("find_previous").catch(() => {})}>
       <Icon name="chevronUp" />
     </button>
-    <button id="find-next-btn" class="icon-btn" type="button" aria-label="Next match" title="Next match" onclick={() => invoke("find_next").catch(() => {})}>
+    <button id="find-next-btn" class="icon-btn" type="button" aria-label={t("nextMatch", lang)} title={t("nextMatch", lang)} onclick={() => invoke("find_next").catch(() => {})}>
       <Icon name="chevronDown" />
     </button>
-    <button id="find-close-btn" class="icon-btn" type="button" aria-label="Close find bar" title="Close" onclick={closeFindBar}>
+    <button id="find-close-btn" class="icon-btn" type="button" aria-label={t("close", lang)} title={t("close", lang)} onclick={closeFindBar}>
       <Icon name="close" />
     </button>
   </div>
@@ -512,59 +522,62 @@
     {tabs}
     {library}
     suggestionsEnabled={settings.newtab_suggestions_enabled}
+    {lang}
     bind:this={newTabRef}
     onOpenUrl={openUrl}
     onLibraryUpdate={applyLibraryState}
   />
 
-  <section id="library-panel" class="library-panel" aria-label="History and bookmarks" hidden={!isLibrary} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
+  <section id="library-panel" class="library-panel" aria-label={t("historyAndBookmarks", lang)} hidden={!isLibrary} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
     <div class="library-header">
       <div class="library-tabs" role="tablist" aria-label="Library sections">
         <button
           id="library-tab-bookmarks"
-          class="library-tab"
-          class:active={activeLibraryTab === "bookmarks"}
+          class={["library-tab", activeLibraryTab === "bookmarks" && "active"]}
           type="button"
           role="tab"
           aria-selected={activeLibraryTab === "bookmarks"}
           onclick={() => invoke("navigate", { url: INTERNAL_BOOKMARKS }).catch(() => {})}
-        >Bookmarks</button>
+        >{t("bookmarks", lang)}</button>
         <button
           id="library-tab-history"
-          class="library-tab"
-          class:active={activeLibraryTab === "history"}
+          class={["library-tab", activeLibraryTab === "history" && "active"]}
           type="button"
           role="tab"
           aria-selected={activeLibraryTab === "history"}
           onclick={() => invoke("navigate", { url: INTERNAL_HISTORY }).catch(() => {})}
-        >History</button>
+        >{t("history", lang)}</button>
       </div>
       <div class="library-header-actions">
-        <input id="library-search" class="library-search" type="search" placeholder="Search..." spellcheck="false" aria-label="Filter history and bookmarks" bind:value={librarySearch} />
+        <input id="library-search" class="library-search" type="search" placeholder={t("searchPlaceholder", lang)} spellcheck="false" aria-label={t("filterLibrary", lang)} bind:value={librarySearch} />
         <button
           id="history-clear-btn"
           class="text-btn"
           type="button"
           hidden={activeLibraryTab === "bookmarks" || libraryTotalCount === 0}
           onclick={() => invoke("history_clear").then(applyLibraryState).catch(() => {})}
-        >Clear</button>
+        >{t("clear", lang)}</button>
       </div>
     </div>
 
     <div id="library-list" class="library-list" role="list">
       {#if filteredLibrary.length === 0}
         <p id="library-empty" class="library-empty">
-          {librarySearch.trim() ? "No matching entries" : activeLibraryTab === "bookmarks" ? "No bookmarks yet" : "No history yet"}
+          {librarySearch.trim() ? t("noMatchingEntries", lang) : activeLibraryTab === "bookmarks" ? t("noBookmarks", lang) : t("noHistory", lang)}
         </p>
       {:else}
         {#each filteredLibrary as entry (entry.url)}
           <div
             class="library-row"
-            role="listitem"
+            role="button"
+            tabindex="0"
             title={entry.url}
             onclick={(event) => openUrl(entry.url, event.ctrlKey || event.metaKey)}
             onkeydown={(event) => {
-              if (event.key === "Enter") openUrl(entry.url, event.ctrlKey || event.metaKey);
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                openUrl(entry.url, event.ctrlKey || event.metaKey);
+              }
             }}
           >
             <div class="entry-text">
@@ -575,8 +588,8 @@
               <button
                 class="icon-btn row-action-btn"
                 type="button"
-                title="Open in new tab"
-                aria-label="Open in new tab"
+                title={t("openInNewTab", lang)}
+                aria-label={t("openInNewTab", lang)}
                 onclick={(event) => {
                   event.stopPropagation();
                   openUrl(entry.url, true);
@@ -587,8 +600,8 @@
               <button
                 class="icon-btn row-action-btn"
                 type="button"
-                title={activeLibraryTab === "bookmarks" ? "Remove bookmark" : "Delete from history"}
-                aria-label={activeLibraryTab === "bookmarks" ? "Remove bookmark" : "Delete from history"}
+                title={activeLibraryTab === "bookmarks" ? t("removeBookmark", lang) : t("deleteFromHistory", lang)}
+                aria-label={activeLibraryTab === "bookmarks" ? t("removeBookmark", lang) : t("deleteFromHistory", lang)}
                 onclick={(event) => {
                   event.stopPropagation();
                   invoke(activeLibraryTab === "bookmarks" ? "bookmark_remove" : "history_delete", { url: entry.url }).catch(() => {});
@@ -603,16 +616,16 @@
     </div>
   </section>
 
-  <section id="downloads-panel" class="library-panel" aria-label="Downloads" hidden={!isDownloads} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
+  <section id="downloads-panel" class="library-panel" aria-label={t("downloads", lang)} hidden={!isDownloads} style:zoom={Math.abs(pageZoom - 1) > 0.005 ? pageZoom : undefined}>
     <div class="library-header">
-      <span class="settings-title">Downloads</span>
+      <span class="settings-title">{t("downloads", lang)}</span>
       <div class="library-header-actions">
-        <button id="downloads-open-btn" class="text-btn" type="button" onclick={() => invoke("downloads_open_dir").catch(() => {})}>Open folder</button>
+        <button id="downloads-open-btn" class="text-btn" type="button" onclick={() => invoke("downloads_open_dir").catch(() => {})}>{t("openFolder", lang)}</button>
       </div>
     </div>
     <div id="downloads-list" class="library-list" role="list">
       {#if downloads.length === 0}
-        <p id="downloads-empty" class="library-empty">No downloads yet</p>
+        <p id="downloads-empty" class="library-empty">{t("noDownloads", lang)}</p>
       {:else}
         {#each downloads as dl (dl.id)}
           <div class="library-row" role="listitem">
@@ -626,7 +639,7 @@
               {/if}
             </div>
             {#if dl.status === "downloading"}
-              <button class="text-btn" type="button" onclick={() => invoke("download_cancel", { id: dl.id }).catch(() => {})}>Cancel</button>
+              <button class="text-btn" type="button" onclick={() => invoke("download_cancel", { id: dl.id }).catch(() => {})}>{t("cancel", lang)}</button>
             {/if}
           </div>
         {/each}

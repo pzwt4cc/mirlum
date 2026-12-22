@@ -793,7 +793,7 @@ svg * {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--shadow-popover);
     animation: popover-in 120ms var(--ease);
     z-index: 35;
 }
@@ -898,7 +898,7 @@ svg * {
     background: var(--bg-chrome);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    box-shadow: var(--shadow-find);
     animation: popover-in 140ms var(--ease);
 }
 
@@ -980,7 +980,7 @@ svg * {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--shadow-popover);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
@@ -1619,7 +1619,7 @@ svg * {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    box-shadow: var(--shadow-popover);
     animation: popover-in 140ms var(--ease);
 }
 
@@ -1815,7 +1815,7 @@ svg * {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--shadow-popover);
     animation: popover-in 140ms var(--ease);
 }
 
@@ -2059,7 +2059,7 @@ svg * {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--bg-elevated);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--shadow-popover);
     animation: popover-in 140ms var(--ease);
 }
 
@@ -2126,12 +2126,12 @@ svg * {
 }
 
 .window-ctrl-close:hover {
-    background: rgba(180, 90, 90, 0.24);
+    background: var(--window-close-hover);
     color: var(--text-primary);
 }
 
 .window-ctrl-close:active {
-    background: rgba(180, 90, 90, 0.34);
+    background: var(--window-close-active);
     color: var(--text-primary);
 }
 

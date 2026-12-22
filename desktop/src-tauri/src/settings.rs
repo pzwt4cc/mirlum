@@ -32,6 +32,46 @@ pub enum AddressSuggestionsMode {
     Compact,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    Ru,
+    Uk,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+fn deserialize_language<'de, D>(deserializer: D) -> Result<Language, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("ru") => Language::Ru,
+        Some("uk") => Language::Uk,
+        _ => Language::En,
+    })
+}
+
+fn deserialize_theme<'de, D>(deserializer: D) -> Result<Theme, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(match raw.as_deref().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("light") => Theme::Light,
+        _ => Theme::Dark,
+    })
+}
+
 impl SearchEngine {
     pub fn search_url(self) -> &'static str {
         match self {
@@ -60,6 +100,10 @@ pub struct AppSettings {
     pub address_suggestions_mode: AddressSuggestionsMode,
     #[serde(default = "default_true")]
     pub newtab_suggestions_enabled: bool,
+    #[serde(default, deserialize_with = "deserialize_language")]
+    pub language: Language,
+    #[serde(default, deserialize_with = "deserialize_theme")]
+    pub theme: Theme,
 }
 
 impl Default for AppSettings {
@@ -72,6 +116,8 @@ impl Default for AppSettings {
             adblock_enabled: true,
             address_suggestions_mode: AddressSuggestionsMode::Full,
             newtab_suggestions_enabled: true,
+            language: Language::En,
+            theme: Theme::Dark,
         }
     }
 }
@@ -86,6 +132,8 @@ pub struct SettingsPatch {
     pub adblock_enabled: Option<bool>,
     pub address_suggestions_mode: Option<AddressSuggestionsMode>,
     pub newtab_suggestions_enabled: Option<bool>,
+    pub language: Option<Language>,
+    pub theme: Option<Theme>,
 }
 
 pub struct SettingsStore {
@@ -150,6 +198,12 @@ impl SettingsStore {
         if let Some(enabled) = patch.newtab_suggestions_enabled {
             self.settings.newtab_suggestions_enabled = enabled;
         }
+        if let Some(language) = patch.language {
+            self.settings.language = language;
+        }
+        if let Some(theme) = patch.theme {
+            self.settings.theme = theme;
+        }
         self.save();
         self.settings.clone()
     }
@@ -158,8 +212,8 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::{
-        AddressSuggestionsMode, AppSettings, SearchEngine, SettingsPatch, SettingsStore,
-        TabPosition,
+        AddressSuggestionsMode, AppSettings, Language, SearchEngine, SettingsPatch, SettingsStore,
+        TabPosition, Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -193,6 +247,8 @@ mod tests {
             adblock_enabled: Some(false),
             address_suggestions_mode: Some(AddressSuggestionsMode::Compact),
             newtab_suggestions_enabled: Some(false),
+            language: Some(Language::Uk),
+            theme: Some(Theme::Light),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -204,6 +260,8 @@ mod tests {
         assert!(!got.adblock_enabled);
         assert_eq!(got.address_suggestions_mode, AddressSuggestionsMode::Compact);
         assert!(!got.newtab_suggestions_enabled);
+        assert_eq!(got.language, Language::Uk);
+        assert_eq!(got.theme, Theme::Light);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -228,6 +286,28 @@ mod tests {
         assert!(!loaded.adblock_enabled);
         assert_eq!(loaded.address_suggestions_mode, AddressSuggestionsMode::Full);
         assert!(loaded.newtab_suggestions_enabled);
+        assert_eq!(loaded.language, Language::En);
+        assert_eq!(loaded.theme, Theme::Dark);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn falls_back_on_unknown_language_and_theme_values() {
+        let dir = temp_dir("settings-fallback");
+        let raw = r#"{
+            "tab_position": "left",
+            "search_engine": "brave",
+            "language": "de",
+            "theme": "sepia"
+        }"#;
+        fs::write(dir.join("settings.json"), raw).unwrap();
+
+        let loaded = SettingsStore::load(dir.clone()).get();
+        assert_eq!(loaded.tab_position, TabPosition::Left);
+        assert_eq!(loaded.search_engine, SearchEngine::Brave);
+        assert_eq!(loaded.language, Language::En);
+        assert_eq!(loaded.theme, Theme::Dark);
 
         let _ = fs::remove_dir_all(&dir);
     }

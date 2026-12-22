@@ -74,7 +74,7 @@
   }
 </script>
 
-<div id={id} class="custom-select" class:open data-value={value} bind:this={rootEl}>
+<div id={id} class={["custom-select", open && "open"]} data-value={value} bind:this={rootEl}>
   <button
     id={triggerId}
     class="custom-select-trigger"
@@ -99,9 +99,7 @@
     {#each options as opt, idx}
       <button
         type="button"
-        class="custom-select-option"
-        class:selected={opt.value === value}
-        class:highlighted={idx === highlighted}
+        class={["custom-select-option", opt.value === value && "selected", idx === highlighted && "highlighted"]}
         role="option"
         aria-selected={opt.value === value}
         onmouseenter={() => (highlighted = idx)}

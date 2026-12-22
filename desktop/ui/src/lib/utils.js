@@ -60,9 +60,16 @@ export function entryTitle(entry) {
   return "Untitled";
 }
 
-export function tabLabel(tab) {
+export function tabLabel(tab, labels = null) {
+  const page = internalPageForUrl(tab?.url || "");
+  if (page && labels) {
+    if (page === INTERNAL_SETTINGS && labels.settings) return labels.settings;
+    if (page === INTERNAL_DOWNLOADS && labels.downloads) return labels.downloads;
+    if (page === INTERNAL_HISTORY && labels.history) return labels.history;
+    if (page === INTERNAL_BOOKMARKS && labels.bookmarks) return labels.bookmarks;
+  }
   const title = (tab?.title || "").trim();
   if (title) return title;
   if (tab?.url) return hostFromUrl(tab.url);
-  return "New Tab";
+  return labels?.newTab || "New Tab";
 }

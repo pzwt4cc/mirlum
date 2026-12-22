@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { invoke } from "../lib/api.js";
+  import { t } from "../lib/i18n.js";
   import { entryTitle, tabLabel, SUGGESTION_ROW_HEIGHT, SUGGESTION_MAX_HEIGHT } from "../lib/utils.js";
 
   const SUGGEST_DEBOUNCE_MS = 70;
@@ -17,6 +18,7 @@
     compact = false,
     isOverlay = false,
     onStateChange = () => {},
+    lang = "en",
     onPick = () => {},
   } = $props();
 
@@ -52,7 +54,7 @@
         matches.push({
           kind: "tab",
           tabId: tab.id,
-          title: tabLabel(tab),
+          title: tabLabel(tab, { newTab: t("newTab", lang), settings: t("settings", lang), downloads: t("downloads", lang), history: t("history", lang), bookmarks: t("bookmarks", lang) }),
           url: tab.url || "",
           is_bookmark: false,
         });
@@ -195,8 +197,7 @@
   <div id={cardId} class="suggestions-card">
     {#each items as item, idx}
       <div
-        class="suggestion-row"
-        class:selected={idx === selected}
+        class={["suggestion-row", idx === selected && "selected"]}
         role="option"
         aria-selected={idx === selected}
         tabindex="-1"
@@ -217,9 +218,9 @@
           {/if}
         </div>
         {#if item.kind === "tab"}
-          <span class="suggestion-kind">Switch</span>
+          <span class="suggestion-kind">{t("suggestionSwitch", lang)}</span>
         {:else if item.is_bookmark}
-          <span class="suggestion-kind">Bookmark</span>
+          <span class="suggestion-kind">{t("suggestionBookmark", lang)}</span>
         {/if}
       </div>
     {/each}

@@ -25,7 +25,7 @@ use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, ta
 use layout::cache_native_webview;
 #[cfg(not(target_os = "linux"))]
 use layout::{normalize_scale, sync_layout_for_size};
-use layout::{apply_window_dark_bg, attach_gtk_size_allocate, logical_layout, sync_layout};
+use layout::{apply_window_bg, attach_gtk_size_allocate, logical_layout, sync_layout};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window,
     WindowEvent,
@@ -66,6 +66,14 @@ pub(crate) fn step_zoom(current: f64, direction: i8) -> f64 {
     }
 }
 const BG_COLOR: Color = Color(0x0F, 0x0F, 0x0F, 0xFF);
+const LIGHT_BG_COLOR: Color = Color(0xEE, 0xEE, 0xEC, 0xFF);
+
+fn theme_bg_color(theme: settings::Theme) -> Color {
+    match theme {
+        settings::Theme::Dark => BG_COLOR,
+        settings::Theme::Light => LIGHT_BG_COLOR,
+    }
+}
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 pub(crate) const MANIFEST_FILE: &str = "manifest.tsv";
 
@@ -1550,12 +1558,24 @@ pub fn run() {
                 .decorations(false)
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(640.0, 420.0)
-                .background_color(BG_COLOR)
+                .background_color(theme_bg_color(
+                    app.state::<SettingsState>()
+                        .0
+                        .lock()
+                        .map(|store| store.get().theme)
+                        .unwrap_or(settings::Theme::Dark),
+                ))
                 .build()?;
 
             let layout = logical_layout(app.handle(), &window);
+            let initial_theme = app
+                .state::<SettingsState>()
+                .0
+                .lock()
+                .map(|store| store.get().theme)
+                .unwrap_or(settings::Theme::Dark);
             let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
-                .background_color(BG_COLOR);
+                .background_color(theme_bg_color(initial_theme));
 
             let ui_webview = window.add_child(
                 ui_builder,
@@ -1573,7 +1593,10 @@ pub fn run() {
 
 
             #[cfg(target_os = "linux")]
-            apply_window_dark_bg(&window);
+            {
+                apply_window_bg(&window, initial_theme);
+                context_menu::apply_theme(initial_theme);
+            }
             attach_shortcuts(&window, app.handle().clone());
             attach_gtk_size_allocate(&window, app.handle().clone());
 

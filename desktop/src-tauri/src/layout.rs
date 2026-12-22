@@ -105,43 +105,65 @@ enum GtkSyncResult {
 }
 
 #[cfg(target_os = "linux")]
+fn theme_bg_css(theme: settings::Theme) -> &'static [u8] {
+    match theme {
+        settings::Theme::Dark => b"* { background-color: #0f0f0f; background-image: none; }",
+        settings::Theme::Light => b"* { background-color: #eeeeec; background-image: none; }",
+    }
+}
+
+#[cfg(target_os = "linux")]
 thread_local! {
     static NATIVE_WEBVIEWS: std::cell::RefCell<HashMap<String, webkit2gtk::WebView>> = Default::default();
     static LAST_BOUNDS: std::cell::RefCell<HashMap<String, (i32, i32, i32, i32)>> = Default::default();
     static IN_SIZE_ALLOCATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static DARK_BG_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
+    static BG_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
+    static BG_THEME: std::cell::Cell<Option<settings::Theme>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(target_os = "linux")]
-fn apply_widget_dark_bg(widget: &impl gtk::prelude::IsA<gtk::Widget>) {
-    use gtk::prelude::{CssProviderExt, StyleContextExt, WidgetExt};
-    DARK_BG_PROVIDER.with(|slot| {
+fn ensure_bg_provider(theme: settings::Theme) -> gtk::CssProvider {
+    use gtk::prelude::CssProviderExt;
+    BG_PROVIDER.with(|slot| {
         let mut guard = slot.borrow_mut();
-        let provider = guard.get_or_insert_with(|| {
-            let p = gtk::CssProvider::new();
-            let _ = p.load_from_data(b"* { background-color: #0f0f0f; background-image: none; }");
-            p
+        let provider = guard.get_or_insert_with(gtk::CssProvider::new);
+        BG_THEME.with(|cur| {
+            if cur.get() != Some(theme) {
+                let _ = provider.load_from_data(theme_bg_css(theme));
+                cur.set(Some(theme));
+            }
         });
-        widget
-            .style_context()
-            .add_provider(provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    });
+        provider.clone()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn apply_widget_bg(widget: &impl gtk::prelude::IsA<gtk::Widget>, theme: settings::Theme) {
+    use gtk::prelude::{StyleContextExt, WidgetExt};
+    let provider = ensure_bg_provider(theme);
+    widget
+        .style_context()
+        .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn apply_window_dark_bg(_window: &Window) {}
+pub fn apply_window_bg(_window: &Window, _theme: settings::Theme) {}
 
 #[cfg(target_os = "linux")]
-pub fn apply_window_dark_bg(window: &Window) {
+pub fn apply_window_bg(window: &Window, theme: settings::Theme) {
     use gtk::prelude::{Cast, ContainerExt};
+    let provider = ensure_bg_provider(theme);
     if let Ok(gtk_win) = window.gtk_window() {
-        apply_widget_dark_bg(&gtk_win);
+        apply_widget_bg(&gtk_win, theme);
     }
     if let Ok(vbox) = window.default_vbox() {
-        apply_widget_dark_bg(&vbox);
+        apply_widget_bg(&vbox, theme);
         for child in vbox.children() {
             if let Ok(fixed) = child.downcast::<gtk::Fixed>() {
-                apply_widget_dark_bg(&fixed);
+                use gtk::prelude::{StyleContextExt, WidgetExt};
+                fixed
+                    .style_context()
+                    .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
             }
         }
     }
@@ -150,9 +172,10 @@ pub fn apply_window_dark_bg(window: &Window) {
 #[cfg(target_os = "linux")]
 pub fn cache_native_webview(label: String, view: webkit2gtk::WebView) {
     use gtk::prelude::{Cast, WidgetExt};
+    let theme = BG_THEME.with(|cur| cur.get().unwrap_or(settings::Theme::Dark));
     if let Some(parent) = view.parent() {
         if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
-            apply_widget_dark_bg(&fixed);
+            apply_widget_bg(&fixed, theme);
         }
     }
     LAST_BOUNDS.with(|bounds| {

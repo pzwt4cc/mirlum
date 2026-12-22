@@ -19,6 +19,8 @@ export const settingsStore = writable({
   adblock_enabled: true,
   address_suggestions_mode: "full",
   newtab_suggestions_enabled: true,
+  language: "en",
+  theme: "dark",
 });
 export const libraryStore = writable({
   history: [],

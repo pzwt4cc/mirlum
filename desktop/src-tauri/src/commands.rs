@@ -5,7 +5,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(target_os = "linux")]
 use crate::ACTIVE_DOWNLOADS;
-use crate::layout::{apply_webview_zoom, remove_native_webview, sync_layout};
+use crate::layout::{apply_webview_zoom, apply_window_bg, remove_native_webview, sync_layout};
 use crate::{
     active_tab_id, active_tab_is_internal, apply_filter_lists, attach_to_all_tabs, clamp_zoom,
     content_blocker, create_tab_webview, default_filter_spec, downloads, downloads_dir,
@@ -85,12 +85,20 @@ pub(crate) fn update_settings(
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
     let adblock_changed = patch.adblock_enabled.is_some();
+    let theme_changed = patch.theme.is_some();
     let next = app
         .state::<SettingsState>()
         .0
         .lock()
         .map(|mut store| store.update(patch))
         .map_err(|e| e.to_string())?;
+    if theme_changed {
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            apply_window_bg(&window, next.theme);
+        }
+        #[cfg(target_os = "linux")]
+        crate::context_menu::apply_theme(next.theme);
+    }
     if pos_changed {
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);

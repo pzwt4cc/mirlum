@@ -11,6 +11,7 @@ const tabList = document.getElementById("tab-list");
 const newTabBtn = document.getElementById("new-tab-btn");
 
 let currentUrl = "";
+let activeTabId = null;
 
 function setLoading(loading) {
   progressBar.classList.toggle("active", loading);
@@ -47,6 +48,7 @@ function renderTabs(snapshot) {
     return;
   }
   const activeId = snapshot.active_tab_id;
+  activeTabId = activeId;
   tabList.replaceChildren();
 
   for (const tab of snapshot.tabs) {
@@ -93,6 +95,51 @@ listen("tabs-state", ({ payload }) => {
 
 listen("nav-state", ({ payload }) => {
   applyNavState(payload);
+});
+
+listen("focus-address", () => {
+  input.focus();
+  input.select();
+});
+
+document.addEventListener("keydown", (event) => {
+  const key = event.key.toLowerCase();
+  const ctrl = event.ctrlKey && !event.altKey;
+  const alt = event.altKey && !event.ctrlKey && !event.shiftKey;
+
+  if (ctrl && event.key === "Tab") {
+    event.preventDefault();
+    invoke("tab_cycle", { forward: !event.shiftKey }).catch(() => {});
+  } else if (ctrl && !event.shiftKey && (key === "t" || key === "е")) {
+    event.preventDefault();
+    invoke("tab_create", { url: null }).then(() => {
+      input.focus();
+      input.select();
+    }).catch(() => {});
+  } else if (ctrl && !event.shiftKey && (key === "w" || key === "ц")) {
+    event.preventDefault();
+    if (activeTabId !== null) {
+      invoke("tab_close", { id: activeTabId }).catch(() => {});
+    }
+  } else if (ctrl && !event.shiftKey && (key === "l" || key === "д")) {
+    event.preventDefault();
+    input.focus();
+    input.select();
+  } else if (ctrl && !event.shiftKey && (key === "r" || key === "к")) {
+    event.preventDefault();
+    setLoading(true);
+    invoke("reload").catch(() => setLoading(false));
+  } else if (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F5") {
+    event.preventDefault();
+    setLoading(true);
+    invoke("reload").catch(() => setLoading(false));
+  } else if (alt && event.key === "ArrowLeft") {
+    event.preventDefault();
+    invoke("go_back").catch(() => {});
+  } else if (alt && event.key === "ArrowRight") {
+    event.preventDefault();
+    invoke("go_forward").catch(() => {});
+  }
 });
 
 newTabBtn.addEventListener("click", () => {

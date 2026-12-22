@@ -1727,10 +1727,12 @@ name = "mirlum"
 version = "0.1.0"
 dependencies = [
  "adblock",
+ "gdk",
  "gio-sys",
  "glib",
  "glib-sys",
  "gobject-sys",
+ "gtk",
  "serde",
  "serde_json",
  "tauri",

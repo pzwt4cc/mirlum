@@ -710,6 +710,125 @@ fn tab_create(app: AppHandle, url: Option<String>) -> Result<u64, String> {
     Ok(new_id)
 }
 
+fn focus_address(app: &AppHandle) {
+    if let Some(ui) = app.get_webview(UI_LABEL) {
+        let _ = ui.set_focus();
+    }
+    let _ = app.emit_to(UI_LABEL, "focus-address", ());
+}
+
+#[tauri::command]
+fn tab_cycle(app: AppHandle, forward: bool) -> Result<(), String> {
+    let next_id = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.cycle(forward))
+        .map_err(|e| e.to_string())?;
+    let Some(id) = next_id else {
+        return Ok(());
+    };
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        show_only_active_tab(&app, &window, id);
+    }
+    emit_tabs_snapshot(&app);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShortcutAction {
+    NewTab,
+    CloseTab,
+    CycleTab(bool),
+    FocusAddress,
+    Reload,
+    GoBack,
+    GoForward,
+}
+
+#[cfg(target_os = "linux")]
+fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<ShortcutAction> {
+    use gdk::keys::constants as keys;
+    use gdk::ModifierType;
+
+    let mods = state & (ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK | ModifierType::MOD1_MASK);
+    let ctrl = mods.contains(ModifierType::CONTROL_MASK);
+    let shift = mods.contains(ModifierType::SHIFT_MASK);
+    let alt = mods.contains(ModifierType::MOD1_MASK);
+    let lower = key.to_lower();
+
+    if ctrl && !alt && (key == keys::Tab || key == keys::ISO_Left_Tab) {
+        let forward = !shift && key != keys::ISO_Left_Tab;
+        return Some(ShortcutAction::CycleTab(forward));
+    }
+    if ctrl && !alt && !shift {
+        return match lower {
+            keys::t | keys::Cyrillic_ie => Some(ShortcutAction::NewTab),
+            keys::w | keys::Cyrillic_tse => Some(ShortcutAction::CloseTab),
+            keys::l | keys::Cyrillic_de => Some(ShortcutAction::FocusAddress),
+            keys::r | keys::Cyrillic_ka => Some(ShortcutAction::Reload),
+            _ => None,
+        };
+    }
+    if !ctrl && !alt && !shift && key == keys::F5 {
+        return Some(ShortcutAction::Reload);
+    }
+    if alt && !ctrl && !shift {
+        return match key {
+            keys::Left => Some(ShortcutAction::GoBack),
+            keys::Right => Some(ShortcutAction::GoForward),
+            _ => None,
+        };
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn attach_shortcuts(window: &Window, app: AppHandle) {
+    use gtk::prelude::WidgetExt;
+
+    let Ok(gtk_win) = window.gtk_window() else {
+        eprintln!("shortcut init error: missing gtk window");
+        return;
+    };
+    gtk_win.connect_key_press_event(move |_win, event| {
+        let Some(action) = match_shortcut(event.keyval(), event.state()) else {
+            return glib::Propagation::Proceed;
+        };
+        let app_handle = app.clone();
+        match action {
+            ShortcutAction::NewTab => {
+                if tab_create(app_handle.clone(), None).is_ok() {
+                    focus_address(&app_handle);
+                }
+            }
+            ShortcutAction::CloseTab => {
+                if let Some(id) = active_tab_id(&app_handle) {
+                    let _ = tab_close(app_handle, id);
+                }
+            }
+            ShortcutAction::CycleTab(forward) => {
+                let _ = tab_cycle(app_handle, forward);
+            }
+            ShortcutAction::FocusAddress => focus_address(&app_handle),
+            ShortcutAction::Reload => {
+                let _ = reload(app_handle);
+            }
+            ShortcutAction::GoBack => {
+                let _ = go_back(app_handle);
+            }
+            ShortcutAction::GoForward => {
+                let _ = go_forward(app_handle);
+            }
+        }
+        glib::Propagation::Stop
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn attach_shortcuts(_window: &Window, _app: AppHandle) {}
+
 #[tauri::command]
 fn tab_switch(app: AppHandle, id: u64) -> Result<(), String> {
     let switched = app
@@ -883,6 +1002,8 @@ pub fn run() {
                 LogicalSize::new(width, ui_height),
             )?;
 
+            attach_shortcuts(&window, app.handle().clone());
+
             let win = window.clone();
             let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
@@ -902,6 +1023,7 @@ pub fn run() {
             get_tabs_state,
             tab_create,
             tab_switch,
+            tab_cycle,
             tab_close,
             navigate,
             go_back,
@@ -928,5 +1050,39 @@ mod tests {
         assert_eq!(gate.release(), Some((1, second)));
         assert_eq!(gate.release(), None);
         assert!(!gate.queue_or_update(1, Url::parse("https://third.example/").unwrap()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn matches_browser_shortcuts_with_lock_masks() {
+        use super::{match_shortcut, ShortcutAction};
+        use gdk::keys::constants as keys;
+        use gdk::ModifierType;
+
+        let ctrl_num = ModifierType::CONTROL_MASK | ModifierType::MOD2_MASK;
+        assert_eq!(match_shortcut(keys::t, ctrl_num), Some(ShortcutAction::NewTab));
+        assert_eq!(
+            match_shortcut(keys::Cyrillic_ie, ctrl_num),
+            Some(ShortcutAction::NewTab)
+        );
+        assert_eq!(match_shortcut(keys::w, ctrl_num), Some(ShortcutAction::CloseTab));
+        assert_eq!(match_shortcut(keys::l, ctrl_num), Some(ShortcutAction::FocusAddress));
+        assert_eq!(match_shortcut(keys::r, ctrl_num), Some(ShortcutAction::Reload));
+        assert_eq!(match_shortcut(keys::Tab, ctrl_num), Some(ShortcutAction::CycleTab(true)));
+        assert_eq!(
+            match_shortcut(keys::ISO_Left_Tab, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::CycleTab(false))
+        );
+        assert_eq!(
+            match_shortcut(keys::Tab, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::CycleTab(false))
+        );
+        assert_eq!(match_shortcut(keys::F5, ModifierType::MOD2_MASK), Some(ShortcutAction::Reload));
+        assert_eq!(match_shortcut(keys::Left, ModifierType::MOD1_MASK), Some(ShortcutAction::GoBack));
+        assert_eq!(
+            match_shortcut(keys::Right, ModifierType::MOD1_MASK),
+            Some(ShortcutAction::GoForward)
+        );
+        assert_eq!(match_shortcut(keys::t, ModifierType::empty()), None);
     }
 }

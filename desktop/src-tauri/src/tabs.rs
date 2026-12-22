@@ -95,6 +95,22 @@ impl TabStore {
         }
     }
 
+    pub fn cycle(&mut self, forward: bool) -> Option<u64> {
+        let len = self.tabs.len();
+        if len <= 1 {
+            return None;
+        }
+        let idx = self.tabs.iter().position(|tab| tab.id == self.active_tab_id)?;
+        let next_idx = if forward {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        let next_id = self.tabs[next_idx].id;
+        self.active_tab_id = next_id;
+        Some(next_id)
+    }
+
     pub fn close(&mut self, id: u64) -> Option<CloseResult> {
         let idx = self.tabs.iter().position(|tab| tab.id == id)?;
         let removed = self.tabs.remove(idx);
@@ -162,5 +178,20 @@ mod tests {
         assert_eq!(store.snapshot().tabs.len(), 1);
         assert_eq!(store.active_id(), 3);
         assert_eq!(store.active().unwrap().url, "");
+    }
+
+    #[test]
+    fn cycles_tabs_with_wrap_around() {
+        let mut store = TabStore::new();
+        assert_eq!(store.cycle(true), None);
+
+        store.create("https://two.example/".to_string());
+        store.create("https://three.example/".to_string());
+        assert_eq!(store.active_id(), 3);
+
+        assert_eq!(store.cycle(true), Some(1));
+        assert_eq!(store.cycle(true), Some(2));
+        assert_eq!(store.cycle(false), Some(1));
+        assert_eq!(store.cycle(false), Some(3));
     }
 }

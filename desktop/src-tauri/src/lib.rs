@@ -24,6 +24,9 @@ const TAB_BAR_HEIGHT: f64 = 34.0;
 const TOOLBAR_HEIGHT: f64 = 48.0;
 const CHROME_TOP_HEIGHT: f64 = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT;
 const SIDEBAR_WIDTH: f64 = 220.0;
+const ZOOM_MIN: f64 = 0.3;
+const ZOOM_MAX: f64 = 3.0;
+const ZOOM_STEP: f64 = 0.1;
 const BG_COLOR: Color = Color(0x10, 0x15, 0x1B, 0xFF);
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 const MANIFEST_FILE: &str = "manifest.tsv";
@@ -1114,6 +1117,87 @@ fn focus_address(app: &AppHandle) {
 }
 
 #[tauri::command]
+fn tab_select_index(app: AppHandle, index: usize) -> Result<(), String> {
+    let next_id = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.select_by_index(index))
+        .map_err(|e| e.to_string())?;
+    let Some(id) = next_id else {
+        return Ok(());
+    };
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        show_only_active_tab(&app, &window, id);
+    }
+    emit_tabs_snapshot(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn zoom_adjust(app: AppHandle, delta: i8) -> Result<(), String> {
+    if active_tab_is_internal(&app) {
+        return Ok(());
+    }
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    {
+        content
+            .with_webview(move |platform| {
+                use webkit2gtk::WebViewExt;
+                let view = platform.inner();
+                let next = if delta == 0 {
+                    1.0
+                } else {
+                    let current = view.zoom_level();
+                    (current + (delta as f64) * ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX)
+                };
+                view.set_zoom_level(next);
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (content, delta, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_loading(app: AppHandle) -> Result<(), String> {
+    if active_tab_is_internal(&app) {
+        return Ok(());
+    }
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    {
+        content
+            .with_webview(|platform| {
+                use webkit2gtk::WebViewExt;
+                platform.inner().stop_loading();
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = content;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn tab_cycle(app: AppHandle, forward: bool) -> Result<(), String> {
     let next_id = app
         .state::<TabsState>()
@@ -1137,10 +1221,15 @@ enum ShortcutAction {
     NewTab,
     CloseTab,
     CycleTab(bool),
+    SelectTab(usize),
     FocusAddress,
     Reload,
     GoBack,
     GoForward,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    Escape,
 }
 
 #[cfg(target_os = "linux")]
@@ -1158,7 +1247,30 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
         let forward = !shift && key != keys::ISO_Left_Tab;
         return Some(ShortcutAction::CycleTab(forward));
     }
+    if ctrl && !alt {
+        match key {
+            keys::plus | keys::equal | keys::KP_Add => return Some(ShortcutAction::ZoomIn),
+            keys::minus | keys::KP_Subtract => return Some(ShortcutAction::ZoomOut),
+            keys::_0 | keys::KP_0 if !shift => return Some(ShortcutAction::ZoomReset),
+            _ => {}
+        }
+    }
     if ctrl && !alt && !shift {
+        let indexed = match key {
+            keys::_1 => Some(0),
+            keys::_2 => Some(1),
+            keys::_3 => Some(2),
+            keys::_4 => Some(3),
+            keys::_5 => Some(4),
+            keys::_6 => Some(5),
+            keys::_7 => Some(6),
+            keys::_8 => Some(7),
+            keys::_9 => Some(8),
+            _ => None,
+        };
+        if let Some(index) = indexed {
+            return Some(ShortcutAction::SelectTab(index));
+        }
         return match lower {
             keys::t | keys::Cyrillic_ie => Some(ShortcutAction::NewTab),
             keys::w | keys::Cyrillic_tse => Some(ShortcutAction::CloseTab),
@@ -1166,6 +1278,9 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
             keys::r | keys::Cyrillic_ka => Some(ShortcutAction::Reload),
             _ => None,
         };
+    }
+    if !ctrl && !alt && !shift && key == keys::Escape {
+        return Some(ShortcutAction::Escape);
     }
     if !ctrl && !alt && !shift && key == keys::F5 {
         return Some(ShortcutAction::Reload);
@@ -1207,6 +1322,9 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
             ShortcutAction::CycleTab(forward) => {
                 let _ = tab_cycle(app_handle, forward);
             }
+            ShortcutAction::SelectTab(index) => {
+                let _ = tab_select_index(app_handle, index);
+            }
             ShortcutAction::FocusAddress => focus_address(&app_handle),
             ShortcutAction::Reload => {
                 let _ = reload(app_handle);
@@ -1216,6 +1334,19 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
             }
             ShortcutAction::GoForward => {
                 let _ = go_forward(app_handle);
+            }
+            ShortcutAction::ZoomIn => {
+                let _ = zoom_adjust(app_handle, 1);
+            }
+            ShortcutAction::ZoomOut => {
+                let _ = zoom_adjust(app_handle, -1);
+            }
+            ShortcutAction::ZoomReset => {
+                let _ = zoom_adjust(app_handle, 0);
+            }
+            ShortcutAction::Escape => {
+                let _ = app_handle.emit_to(UI_LABEL, "escape-pressed", ());
+                return glib::Propagation::Proceed;
             }
         }
         glib::Propagation::Stop
@@ -1489,6 +1620,9 @@ pub fn run() {
             tab_create,
             tab_switch,
             tab_cycle,
+            tab_select_index,
+            zoom_adjust,
+            stop_loading,
             tab_close,
             navigate,
             go_back,
@@ -1586,6 +1720,16 @@ mod tests {
             match_shortcut(keys::Right, ModifierType::MOD1_MASK),
             Some(ShortcutAction::GoForward)
         );
+        assert_eq!(match_shortcut(keys::_1, ctrl_num), Some(ShortcutAction::SelectTab(0)));
+        assert_eq!(match_shortcut(keys::_9, ctrl_num), Some(ShortcutAction::SelectTab(8)));
+        assert_eq!(match_shortcut(keys::equal, ctrl_num), Some(ShortcutAction::ZoomIn));
+        assert_eq!(
+            match_shortcut(keys::plus, ctrl_num | ModifierType::SHIFT_MASK),
+            Some(ShortcutAction::ZoomIn)
+        );
+        assert_eq!(match_shortcut(keys::minus, ctrl_num), Some(ShortcutAction::ZoomOut));
+        assert_eq!(match_shortcut(keys::_0, ctrl_num), Some(ShortcutAction::ZoomReset));
+        assert_eq!(match_shortcut(keys::Escape, ModifierType::empty()), Some(ShortcutAction::Escape));
         assert_eq!(match_shortcut(keys::t, ModifierType::empty()), None);
     }
 }

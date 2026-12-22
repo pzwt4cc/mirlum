@@ -95,6 +95,20 @@ impl TabStore {
         }
     }
 
+    pub fn select_by_index(&mut self, index: usize) -> Option<u64> {
+        if self.tabs.is_empty() {
+            return None;
+        }
+        let target = if index >= 8 {
+            self.tabs.last()
+        } else {
+            self.tabs.get(index)
+        }?;
+        let id = target.id;
+        self.active_tab_id = id;
+        Some(id)
+    }
+
     pub fn cycle(&mut self, forward: bool) -> Option<u64> {
         let len = self.tabs.len();
         if len <= 1 {
@@ -193,5 +207,9 @@ mod tests {
         assert_eq!(store.cycle(true), Some(2));
         assert_eq!(store.cycle(false), Some(1));
         assert_eq!(store.cycle(false), Some(3));
+        assert_eq!(store.select_by_index(0), Some(1));
+        assert_eq!(store.select_by_index(1), Some(2));
+        assert_eq!(store.select_by_index(7), None);
+        assert_eq!(store.select_by_index(8), Some(3));
     }
 }

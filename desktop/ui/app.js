@@ -42,6 +42,8 @@ let activeTabId = null;
 let activeTabTitle = "";
 let library = { history: [], bookmarks: [] };
 let activeInternalPage = "";
+let activeTabLoading = false;
+let escapeHandledAt = 0;
 let activeLibraryTab = "history";
 let suggestions = [];
 let selectedSuggestion = -1;
@@ -176,7 +178,8 @@ function applyNavState(payload) {
   if (document.activeElement !== input) {
     input.value = currentUrl;
   }
-  setLoading(Boolean(payload.loading));
+  activeTabLoading = Boolean(payload.loading);
+  setLoading(activeTabLoading);
   const internal = internalPageForUrl(currentUrl) !== "";
   backBtn.disabled = internal || !payload.can_go_back;
   forwardBtn.disabled = internal || !payload.can_go_forward;
@@ -456,8 +459,29 @@ listen("filters-status", ({ payload }) => {
   applyFilterStatus(payload);
 });
 
+function handleEscape() {
+  const now = Date.now();
+  if (now - escapeHandledAt < 50) {
+    return false;
+  }
+  escapeHandledAt = now;
+  if (suggestions.length > 0) {
+    hideSuggestions();
+    return true;
+  }
+  if (activeTabLoading) {
+    invoke("stop_loading").catch(() => {});
+    return true;
+  }
+  return false;
+}
+
 listen("focus-address", () => {
   focusAddress();
+});
+
+listen("escape-pressed", () => {
+  handleEscape();
 });
 
 document.addEventListener("keydown", (event) => {
@@ -466,9 +490,8 @@ document.addEventListener("keydown", (event) => {
   const alt = event.altKey && !event.ctrlKey && !event.shiftKey;
 
   if (event.key === "Escape") {
-    if (suggestions.length > 0) {
+    if (handleEscape()) {
       event.preventDefault();
-      hideSuggestions();
     }
     return;
   }
@@ -504,6 +527,18 @@ document.addEventListener("keydown", (event) => {
   } else if (alt && event.key === "ArrowRight") {
     event.preventDefault();
     invoke("go_forward").catch(() => {});
+  } else if (ctrl && !event.shiftKey && event.key >= "1" && event.key <= "9") {
+    event.preventDefault();
+    invoke("tab_select_index", { index: Number(event.key) - 1 }).catch(() => {});
+  } else if (ctrl && (event.key === "+" || event.key === "=")) {
+    event.preventDefault();
+    invoke("zoom_adjust", { delta: 1 }).catch(() => {});
+  } else if (ctrl && event.key === "-") {
+    event.preventDefault();
+    invoke("zoom_adjust", { delta: -1 }).catch(() => {});
+  } else if (ctrl && !event.shiftKey && event.key === "0") {
+    event.preventDefault();
+    invoke("zoom_adjust", { delta: 0 }).catch(() => {});
   }
 });
 

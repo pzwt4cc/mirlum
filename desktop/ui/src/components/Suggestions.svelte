@@ -1,7 +1,7 @@
 <script>
   import { onMount, untrack } from "svelte";
   import Icon from "./Icon.svelte";
-  import { invoke } from "../lib/api.js";
+  import { invoke, listen } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
   import { createOverlayHold, popover } from "../lib/motion.js";
   import {
@@ -30,6 +30,8 @@
     requireQuery = false,
     compact = false,
     isOverlay = false,
+    isLeft = false,
+    theme = "dark",
     anchorEl = null,
     onStateChange = () => {},
     lang = "en",
@@ -45,6 +47,10 @@
   let requestId = 0;
   let debounceTimer = null;
   let heldHeight = 0;
+  let nativeSupported = $state(null);
+  let nativeVisible = false;
+  let nativePending = false;
+  let nativeGen = 0;
 
   function computeOverlayHeight(count, top) {
     if (!count) return 0;
@@ -63,9 +69,109 @@
     }
   });
 
+  function resolvePopupGeometry() {
+    const rect = anchorEl?.getBoundingClientRect() || null;
+    const y = rect ? Math.round(rect.bottom + ANCHOR_GAP) : resolveHeaderBottom() + POPUP_GAP;
+    if (compact) {
+      const leftBound = isLeft ? 228 + 12 : 12;
+      const rightBound = window.innerWidth - 12;
+      const width = Math.min(640, Math.max(160, rightBound - leftBound));
+      const x = Math.round(leftBound + (rightBound - leftBound - width) / 2);
+      return { x, y, width };
+    }
+    return {
+      x: rect ? Math.round(rect.left) : 0,
+      y,
+      width: rect ? Math.round(rect.width) : 320,
+    };
+  }
+
+  function buildNativeItems() {
+    return items.map((item) => ({
+      title: entryTitle(item),
+      url: item.url || "",
+      kind: item.kind || "history",
+      is_bookmark: Boolean(item.is_bookmark),
+      badge: item.kind === "tab"
+        ? t("suggestionSwitch", lang)
+        : item.is_bookmark
+          ? t("suggestionBookmark", lang)
+          : null,
+    }));
+  }
+
+  function showNativePopup() {
+    if (!isOverlay || nativeSupported === false || !visible || items.length === 0) return;
+    const { x, y, width } = resolvePopupGeometry();
+    const gen = ++nativeGen;
+    nativePending = true;
+    invoke("show_suggestions_popup", {
+      items: buildNativeItems(),
+      selectedIndex: selected >= 0 ? selected : null,
+      x,
+      y,
+      width,
+      theme: theme === "light" ? "light" : "dark",
+    })
+      .then((ok) => {
+        if (gen !== nativeGen) {
+          if (ok) invoke("hide_suggestions_popup").catch(() => {});
+          return;
+        }
+        nativePending = false;
+        if (ok) {
+          nativeSupported = true;
+          nativeVisible = true;
+          heldHeight = 0;
+          onStateChange({ open: true, height: 0 });
+        } else {
+          nativeSupported = false;
+          nativeVisible = false;
+          if (visible && items.length > 0) {
+            overlayTop = y;
+            if (!compact) {
+              overlayLeft = x;
+              overlayWidth = width;
+            }
+            const nextHeight = computeOverlayHeight(items.length, overlayTop);
+            overlayHold.hold();
+            heldHeight = nextHeight;
+            onStateChange({ open: true, height: nextHeight });
+          }
+        }
+      })
+      .catch(() => {
+        if (gen !== nativeGen) return;
+        nativePending = false;
+        nativeSupported = false;
+        nativeVisible = false;
+        if (visible && items.length > 0) {
+          notify();
+        }
+      });
+  }
+
+  function hideNativePopup() {
+    if (!isOverlay) return;
+    const shouldHide = nativeVisible || nativePending;
+    nativeGen += 1;
+    nativePending = false;
+    nativeVisible = false;
+    if (shouldHide) {
+      invoke("hide_suggestions_popup").catch(() => {});
+    }
+  }
+
   function notify() {
     const open = visible && items.length > 0;
     if (open) {
+      if (isOverlay && nativeSupported !== false) {
+        showNativePopup();
+        overlayHold.hold();
+        heldHeight = 0;
+        onStateChange({ open: true, height: 0 });
+        return;
+      }
       let nextHeight = 0;
       if (isOverlay) {
         const rect = anchorEl?.getBoundingClientRect() || null;
@@ -79,6 +185,11 @@
       overlayHold.hold();
       heldHeight = nextHeight;
       onStateChange({ open: true, height: nextHeight });
+    } else if (isOverlay && nativeSupported !== false) {
+      hideNativePopup();
+      overlayHold.cancel();
+      heldHeight = 0;
+      onStateChange({ open: false, height: 0 });
     } else if (isOverlay && heldHeight > 0) {
       onStateChange({ open: false, height: heldHeight });
       overlayHold.release(SUGGEST_EXIT_MS);
@@ -196,11 +307,13 @@
     if (event.key === "ArrowDown") {
       event.preventDefault();
       selected = (selected + 1) % items.length;
+      if (isOverlay && nativeSupported === true) showNativePopup();
       return true;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
       selected = selected <= 0 ? items.length - 1 : selected - 1;
+      if (isOverlay && nativeSupported === true) showNativePopup();
       return true;
     }
     if (event.key === "Escape") {
@@ -232,13 +345,40 @@
     }
   });
 
-  onMount(() => () => {
-    clearDebounce();
-    overlayHold.cancel();
+  $effect(() => {
+    const _theme = theme;
+    if (isOverlay && nativeSupported === true && visible && items.length > 0) {
+      untrack(() => showNativePopup());
+    }
+  });
+
+  onMount(() => {
+    let unlistenPick = null;
+    if (isOverlay) {
+      listen("suggestions-popup-pick", ({ payload }) => {
+        if (!payload || !visible) return;
+        const idx = payload.index;
+        if (typeof idx !== "number" || idx < 0 || idx >= items.length) return;
+        const chosen = items[idx];
+        const newTab = Boolean(payload.new_tab);
+        hide();
+        onPick(chosen, newTab);
+      })
+        .then((fn) => {
+          unlistenPick = fn;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      clearDebounce();
+      overlayHold.cancel();
+      hideNativePopup();
+      if (unlistenPick) unlistenPick();
+    };
   });
 </script>
 
-{#if visible && items.length > 0}
+{#if visible && items.length > 0 && !(isOverlay && nativeSupported !== false)}
   <div
     {id}
     class={`suggestions ${extraClass}`.trim()}

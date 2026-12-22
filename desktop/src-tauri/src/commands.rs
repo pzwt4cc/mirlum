@@ -936,6 +936,32 @@ pub(crate) fn close_folder_popup() {
 }
 
 #[tauri::command]
+pub(crate) fn show_suggestions_popup(
+    app: AppHandle,
+    items: Vec<crate::suggestions_popup::SuggestionPopupItem>,
+    selected_index: Option<i32>,
+    x: f64,
+    y: f64,
+    width: f64,
+    theme: Option<String>,
+) -> bool {
+    crate::suggestions_popup::show_suggestions_popup(
+        &app,
+        items,
+        selected_index,
+        x,
+        y,
+        width,
+        theme,
+    )
+}
+
+#[tauri::command]
+pub(crate) fn hide_suggestions_popup(app: AppHandle) {
+    crate::suggestions_popup::hide_suggestions_popup(&app);
+}
+
+#[tauri::command]
 pub(crate) fn folder_delete(app: AppHandle, id: u64, delete_tabs: Option<bool>) -> Result<(), String> {
     let deleted = app
         .state::<TabsState>()

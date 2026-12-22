@@ -336,6 +336,8 @@
         requireQuery={true}
         compact={settings.address_suggestions_mode === "compact"}
         isOverlay={true}
+        {isLeft}
+        theme={settings.theme === "light" ? "light" : "dark"}
         anchorEl={addressWrapEl}
         {lang}
         bind:this={suggestRef}

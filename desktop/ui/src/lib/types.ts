@@ -161,6 +161,14 @@ export interface NativeContextMenuEntry {
   action_id?: number;
 }
 
+export interface SuggestionPopupItem {
+  title: string;
+  url: string;
+  kind: string;
+  is_bookmark: boolean;
+  badge: string | null;
+}
+
 export interface FolderPopupItem {
   id: number;
   label: string;
@@ -265,6 +273,18 @@ export interface IpcCommandMap {
     result: boolean;
   };
   close_folder_popup: { args: Record<string, never>; result: void };
+  show_suggestions_popup: {
+    args: {
+      items: SuggestionPopupItem[];
+      selectedIndex: number | null;
+      x: number;
+      y: number;
+      width: number;
+      theme?: Theme;
+    };
+    result: boolean;
+  };
+  hide_suggestions_popup: { args: Record<string, never>; result: void };
   tab_move_to_folder: {
     args: { tab_id: number; folder_id: number | null };
     result: void;

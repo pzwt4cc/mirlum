@@ -8,6 +8,7 @@ pub mod layout;
 pub mod persist;
 pub mod settings;
 pub mod storage;
+pub mod suggestions_popup;
 pub mod tabs;
 pub mod zoom;
 
@@ -1948,6 +1949,8 @@ pub fn run() {
             commands::show_folder_popup,
             commands::show_context_menu,
             commands::close_folder_popup,
+            commands::show_suggestions_popup,
+            commands::hide_suggestions_popup,
             commands::tab_move_to_folder,
             commands::shortcut_add,
             commands::shortcut_update,

@@ -84,9 +84,9 @@ menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-head
     font-weight: 500;
 }
 menu.mirlum-folder-menu menuitem.mirlum-folder-item {
-    padding: 0 10px;
+    padding: 0 6px 0 10px;
     margin: 1px 0;
-    min-height: 32px;
+    min-height: 34px;
     border-radius: 6px;
     font-size: 13px;
     color: #d6d6d6;
@@ -115,9 +115,9 @@ menu.mirlum-folder-menu .mirlum-folder-favicon {
     border-radius: 3px;
 }
 menu.mirlum-folder-menu .mirlum-folder-close-btn {
-    border-radius: 4px;
+    border-radius: 6px;
     background-color: transparent;
-    padding: 2px;
+    padding: 0;
     opacity: 0.7;
 }
 menu.mirlum-folder-menu .mirlum-folder-close-btn.is-close-hover {
@@ -204,9 +204,9 @@ menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-head
     font-weight: 500;
 }
 menu.mirlum-folder-menu menuitem.mirlum-folder-item {
-    padding: 0 10px;
+    padding: 0 6px 0 10px;
     margin: 1px 0;
-    min-height: 32px;
+    min-height: 34px;
     border-radius: 6px;
     font-size: 13px;
     color: #2c2c2c;
@@ -235,13 +235,13 @@ menu.mirlum-folder-menu .mirlum-folder-favicon {
     border-radius: 3px;
 }
 menu.mirlum-folder-menu .mirlum-folder-close-btn {
-    border-radius: 4px;
+    border-radius: 6px;
     background-color: transparent;
-    padding: 2px;
+    padding: 0;
     opacity: 0.65;
 }
 menu.mirlum-folder-menu .mirlum-folder-close-btn.is-close-hover {
-    background-color: rgba(0, 0, 0, 0.1);
+    background-color: rgba(0, 0, 0, 0.08);
     opacity: 1;
 }
 "#;
@@ -656,6 +656,8 @@ pub(crate) fn show_folder_popup(
             Theme::Light => ("#666666", "#6a6a6a"),
         };
 
+        let pointer_cursor = gdk::Cursor::from_name(&ui_view.display(), "pointer");
+
         let menu = build_menu(&ui_view);
         menu.style_context().add_class("mirlum-folder-menu");
         menu.set_reserve_toggle_size(false);
@@ -723,29 +725,51 @@ pub(crate) fn show_folder_popup(
 
             let close_btn = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             close_btn.style_context().add_class("mirlum-folder-close-btn");
-            close_btn.set_size_request(20, 20);
+            close_btn.set_size_request(26, 26);
             close_btn.set_valign(gtk::Align::Center);
             let close_icon = gtk::Image::new();
             if let Some(pb) = svg_pixbuf(
                 r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
                 close_color,
-                12,
+                13,
             ) {
                 close_icon.set_from_pixbuf(Some(&pb));
             }
             close_btn.set_center_widget(Some(&close_icon));
+            close_btn.set_tooltip_text(Some(&entry.close_tooltip));
 
             row.pack_start(&icon, false, false, 0);
             row.pack_start(&label, true, true, 0);
             row.pack_end(&close_btn, false, false, 0);
             item.add(&row);
-            item.set_tooltip_text(Some(&entry.close_tooltip));
             item.add_events(gdk::EventMask::POINTER_MOTION_MASK);
 
+            let hit_test_close = |widget: &gtk::MenuItem, btn: &gtk::Box, pos: (f64, f64)| -> bool {
+                if let Some((cx, cy)) = btn.translate_coordinates(widget, 0, 0) {
+                    let bw = btn.allocated_width().max(26) as f64;
+                    let bh = btn.allocated_height().max(26) as f64;
+                    let cx = cx as f64;
+                    let cy = cy as f64;
+                    pos.0 >= cx && pos.0 <= cx + bw && pos.1 >= cy && pos.1 <= cy + bh
+                } else {
+                    pos.0 >= widget.allocation().width() as f64 - 32.0
+                }
+            };
+
+            let cursor_select = pointer_cursor.clone();
+            item.connect_select(move |widget| {
+                if let Some(win) = widget.window() {
+                    win.set_cursor(cursor_select.as_ref());
+                }
+            });
+
             let close_hover = close_btn.clone();
+            let cursor_motion = pointer_cursor.clone();
             item.connect_motion_notify_event(move |widget, event| {
-                let alloc = widget.allocation();
-                let on_close = event.position().0 >= alloc.width() as f64 - 30.0;
+                if let Some(win) = widget.window() {
+                    win.set_cursor(cursor_motion.as_ref());
+                }
+                let on_close = hit_test_close(widget, &close_hover, event.position());
                 let ctx = close_hover.style_context();
                 if on_close {
                     ctx.add_class("is-close-hover");
@@ -755,9 +779,12 @@ pub(crate) fn show_folder_popup(
                 glib::Propagation::Proceed
             });
 
-            let close_deselect = close_btn;
-            item.connect_deselect(move |_| {
+            let close_deselect = close_btn.clone();
+            item.connect_deselect(move |widget| {
                 close_deselect.style_context().remove_class("is-close-hover");
+                if let Some(win) = widget.window() {
+                    win.set_cursor(None);
+                }
             });
 
             let tab_id = entry.id;
@@ -771,10 +798,10 @@ pub(crate) fn show_folder_popup(
 
             let app_close = app_for_menu.clone();
             let menu_close = menu.clone();
+            let close_hit = close_btn;
             item.connect_button_release_event(move |widget, event| {
                 let btn = event.button();
-                let alloc = widget.allocation();
-                let on_close = btn == 1 && event.position().0 >= alloc.width() as f64 - 30.0;
+                let on_close = btn == 1 && hit_test_close(widget, &close_hit, event.position());
                 if btn == 2 || on_close {
                     let next_app = app_close.clone();
                     glib::idle_add_local_once(move || {
@@ -802,6 +829,9 @@ pub(crate) fn show_folder_popup(
                         false
                     }
                 });
+                if let Some(win) = target.window() {
+                    win.set_cursor(None);
+                }
                 if target.attach_widget().is_some() {
                     target.detach();
                 }

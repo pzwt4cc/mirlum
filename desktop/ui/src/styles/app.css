@@ -533,9 +533,10 @@ svg * {
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 32px;
-    padding: 0 10px;
+    height: 34px;
+    padding: 0 6px 0 10px;
     border-radius: 6px;
+    cursor: pointer;
     transition: background-color var(--t-fast) var(--ease);
 }
 
@@ -551,11 +552,17 @@ svg * {
 .folder-dropdown-open {
     flex: 1 1 0;
     min-width: 0;
-    height: 32px;
+    height: 34px;
     padding: 0;
     gap: 8px;
     font-size: 13px;
+    cursor: pointer;
     background: transparent;
+}
+
+.folder-dropdown-open .tab-icon,
+.folder-dropdown-open svg {
+    pointer-events: none;
 }
 
 .folder-dropdown-open:hover:not(:disabled) {
@@ -580,25 +587,26 @@ svg * {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 20px;
-    height: 20px;
+    width: 26px;
+    height: 26px;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-xs);
+    border-radius: 6px;
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
-    opacity: 0.65;
+    opacity: 0.72;
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
 }
 
 .folder-dropdown-close svg {
-    width: 12px;
-    height: 12px;
+    width: 13px;
+    height: 13px;
+    pointer-events: none;
 }
 
 .folder-dropdown-close:hover {
-    background: var(--bg-surface-hover);
+    background: var(--accent-soft);
     color: var(--text-primary);
     opacity: 1;
 }
@@ -675,11 +683,11 @@ svg * {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-xs);
+    border-radius: 6px;
     background: transparent;
     color: var(--text-muted);
     opacity: 0;
@@ -689,8 +697,9 @@ svg * {
 }
 
 .tab-close svg {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
+    pointer-events: none;
 }
 
 .tab:hover .tab-close,

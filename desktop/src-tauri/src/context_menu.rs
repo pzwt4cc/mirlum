@@ -20,7 +20,7 @@ menu.mirlum-context-menu {
     background-image: none;
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 6px;
-    padding: 5px;
+    padding: 6px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 .mirlum-context-menu menuitem {
@@ -52,6 +52,41 @@ menu.mirlum-context-menu {
     min-height: 1px;
     margin: 4px 6px;
 }
+.mirlum-context-menu menuitem.mirlum-menu-header,
+.mirlum-context-menu menuitem.mirlum-menu-header:disabled,
+.mirlum-context-menu menuitem.mirlum-menu-header label,
+.mirlum-context-menu menuitem.mirlum-menu-header:disabled label {
+    color: #9a9a9a;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 10px 4px;
+    min-height: 16px;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item {
+    padding: 5px 8px 5px 10px;
+    min-height: 22px;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item.is-active {
+    background-color: #2c2c2c;
+    color: #f0f0f0;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item.is-active:hover {
+    background-color: #343434;
+    color: #f0f0f0;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item.is-unloaded label {
+    color: #8a8a8a;
+}
+.mirlum-context-menu .mirlum-folder-dot {
+    color: #b8b8b8;
+    font-size: 11px;
+    min-width: 10px;
+}
+.mirlum-context-menu .mirlum-folder-close {
+    color: #7d7d7d;
+    font-size: 13px;
+    padding: 0 2px;
+}
 "#;
 
 #[cfg(target_os = "linux")]
@@ -68,7 +103,7 @@ menu.mirlum-context-menu {
     background-image: none;
     border: 1px solid rgba(0, 0, 0, 0.16);
     border-radius: 6px;
-    padding: 5px;
+    padding: 6px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
 }
 .mirlum-context-menu menuitem {
@@ -99,6 +134,41 @@ menu.mirlum-context-menu {
     background-color: rgba(0, 0, 0, 0.08);
     min-height: 1px;
     margin: 4px 6px;
+}
+.mirlum-context-menu menuitem.mirlum-menu-header,
+.mirlum-context-menu menuitem.mirlum-menu-header:disabled,
+.mirlum-context-menu menuitem.mirlum-menu-header label,
+.mirlum-context-menu menuitem.mirlum-menu-header:disabled label {
+    color: #666666;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 10px 4px;
+    min-height: 16px;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item {
+    padding: 5px 8px 5px 10px;
+    min-height: 22px;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item.is-active {
+    background-color: #e0e0dc;
+    color: #141414;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item.is-active:hover {
+    background-color: #d6d6d2;
+    color: #141414;
+}
+.mirlum-context-menu menuitem.mirlum-folder-item.is-unloaded label {
+    color: #7a7a7a;
+}
+.mirlum-context-menu .mirlum-folder-dot {
+    color: #4a4a4a;
+    font-size: 11px;
+    min-width: 10px;
+}
+.mirlum-context-menu .mirlum-folder-close {
+    color: #7a7a7a;
+    font-size: 13px;
+    padding: 0 2px;
 }
 "#;
 
@@ -323,8 +393,204 @@ fn trigger_action_or_download(
 }
 
 #[cfg(target_os = "linux")]
+fn build_menu(attach_widget: &impl gtk::prelude::IsA<gtk::Widget>) -> gtk::Menu {
+    use gtk::prelude::{StyleContextExt, WidgetExt};
+    let menu = gtk::Menu::builder().attach_widget(attach_widget).build();
+    menu.style_context().add_class("mirlum-context-menu");
+    if let Some(toplevel) = menu.toplevel() {
+        toplevel.style_context().add_class("mirlum-context-menu");
+        if let Some(visual) = toplevel.screen().and_then(|s| {
+            if s.is_composited() {
+                s.rgba_visual()
+            } else {
+                None
+            }
+        }) {
+            toplevel.set_visual(Some(&visual));
+            toplevel.set_app_paintable(true);
+        }
+    }
+    menu
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn close_active_menu() {
+    use gtk::prelude::GtkMenuExt;
+    ACTIVE_MENU.with(|slot| {
+        if let Some(menu) = slot.borrow_mut().take() {
+            menu.popdown();
+        }
+    });
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct FolderPopupItem {
+    pub id: u64,
+    pub label: String,
+    pub active: bool,
+    pub unloaded: bool,
+    pub close_tooltip: String,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn show_folder_popup(
+    app: &AppHandle,
+    folder_id: u64,
+    folder_name: String,
+    items: Vec<FolderPopupItem>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    use gtk::prelude::{
+        BoxExt, ContainerExt, GtkMenuExt, GtkMenuItemExt, LabelExt, MenuShellExt,
+        StyleContextExt, WidgetExt,
+    };
+    use tauri::Emitter;
+
+    let Some(ui) = app.get_webview(crate::UI_LABEL) else {
+        return false;
+    };
+    let app_for_menu = app.clone();
+    let res = ui.with_webview(move |platform| {
+        let ui_view = platform.inner();
+        let (_, theme) = current_lang_theme(&app_for_menu);
+        apply_theme(theme);
+        close_active_menu();
+
+        let menu = build_menu(&ui_view);
+
+        let header = gtk::MenuItem::with_label(&folder_name);
+        header.set_sensitive(false);
+        header.style_context().add_class("mirlum-menu-header");
+        menu.append(&header);
+
+        if !items.is_empty() {
+            add_separator(&menu);
+        }
+
+        for entry in items {
+            let item = gtk::MenuItem::new();
+            item.style_context().add_class("mirlum-folder-item");
+            if entry.active {
+                item.style_context().add_class("is-active");
+            }
+            if entry.unloaded {
+                item.style_context().add_class("is-unloaded");
+            }
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let dot = gtk::Label::new(Some(if entry.active { "•" } else { "" }));
+            dot.style_context().add_class("mirlum-folder-dot");
+            dot.set_width_chars(1);
+            let label = gtk::Label::new(Some(&entry.label));
+            label.set_xalign(0.0);
+            label.set_hexpand(true);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            label.set_max_width_chars(30);
+            let close = gtk::Label::new(Some("×"));
+            close.style_context().add_class("mirlum-folder-close");
+            row.pack_start(&dot, false, false, 0);
+            row.pack_start(&label, true, true, 0);
+            row.pack_end(&close, false, false, 0);
+            item.add(&row);
+            item.set_tooltip_text(Some(&entry.close_tooltip));
+
+            let tab_id = entry.id;
+            let app_switch = app_for_menu.clone();
+            item.connect_activate(move |_| {
+                let next_app = app_switch.clone();
+                glib::idle_add_local_once(move || {
+                    let _ = crate::commands::tab_switch(next_app, tab_id);
+                });
+            });
+
+            let app_close = app_for_menu.clone();
+            let menu_close = menu.clone();
+            item.connect_button_release_event(move |widget, event| {
+                let btn = event.button();
+                let alloc = widget.allocation();
+                let on_close = btn == 1 && event.position().0 >= alloc.width() as f64 - 28.0;
+                if btn == 2 || on_close {
+                    let next_app = app_close.clone();
+                    glib::idle_add_local_once(move || {
+                        let _ = crate::commands::tab_close(next_app, tab_id);
+                    });
+                    menu_close.popdown();
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
+
+            menu.append(&item);
+        }
+
+        let app_deactivate = app_for_menu.clone();
+        menu.connect_deactivate(move |deactivated| {
+            let target = deactivated.clone();
+            let emit_app = app_deactivate.clone();
+            glib::idle_add_local_once(move || {
+                let was_active = ACTIVE_MENU.with(|slot| {
+                    if slot.borrow().as_ref() == Some(&target) {
+                        slot.borrow_mut().take();
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if target.attach_widget().is_some() {
+                    target.detach();
+                }
+                if was_active {
+                    let _ = emit_app.emit_to(crate::UI_LABEL, "folder-menu-closed", folder_id);
+                }
+            });
+        });
+
+        menu.show_all();
+        if let Some(gdk_win) = ui_view.window() {
+            let rect = gdk::Rectangle::new(
+                x.round() as i32,
+                y.round() as i32,
+                width.round().max(1.0) as i32,
+                height.round().max(1.0) as i32,
+            );
+            let trigger = gtk::current_event();
+            menu.popup_at_rect(
+                &gdk_win,
+                &rect,
+                gdk::Gravity::SouthWest,
+                gdk::Gravity::NorthWest,
+                trigger.as_ref(),
+            );
+        }
+        ACTIVE_MENU.with(|slot| {
+            *slot.borrow_mut() = Some(menu);
+        });
+    });
+    res.is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn close_active_menu() {}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn show_folder_popup(
+    _app: &tauri::AppHandle,
+    _folder_id: u64,
+    _folder_name: String,
+    _items: Vec<FolderPopupItem>,
+    _x: f64,
+    _y: f64,
+    _width: f64,
+    _height: f64,
+) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
-    use gtk::prelude::{GtkMenuExt, MenuShellExt, StyleContextExt, WidgetExt};
+    use gtk::prelude::{GtkMenuExt, MenuShellExt, WidgetExt};
     use webkit2gtk::{ContextMenuAction, HitTestResultExt, SettingsExt, WebInspectorExt, WebViewExt};
 
     let (_, initial_theme) = current_lang_theme(&app);
@@ -335,21 +601,7 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
         apply_theme(theme);
         let labels = labels_for(lang);
 
-        let menu = gtk::Menu::builder().attach_widget(wv).build();
-        menu.style_context().add_class("mirlum-context-menu");
-        if let Some(toplevel) = menu.toplevel() {
-            toplevel.style_context().add_class("mirlum-context-menu");
-            if let Some(visual) = toplevel.screen().and_then(|s| {
-                if s.is_composited() {
-                    s.rgba_visual()
-                } else {
-                    None
-                }
-            }) {
-                toplevel.set_visual(Some(&visual));
-                toplevel.set_app_paintable(true);
-            }
-        }
+        let menu = build_menu(wv);
 
         let link_uri = if hit.context_is_link() {
             hit.link_uri().map(|g| g.to_string())

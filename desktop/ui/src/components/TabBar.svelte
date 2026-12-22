@@ -3,7 +3,7 @@
   import Icon from "./Icon.svelte";
   import ChromeItem from "./ChromeItem.svelte";
   import WindowControls from "./WindowControls.svelte";
-  import { invoke } from "../lib/api.js";
+  import { invoke, listen } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
@@ -87,6 +87,7 @@
   let renameInputEl = $state(null);
 
   let openFolderId = $state(null);
+  let nativeFolderMenuOpen = $state(false);
   let folderDropdownPos = $state({ x: 8, y: 36 });
   let folderDropdownEl = $state(null);
   let folderChipsEl = $state(null);
@@ -139,7 +140,16 @@
   });
 
   function updateMenuState() {
-    onMenuChange(openFolderId !== null);
+    onMenuChange(openFolderId !== null && !nativeFolderMenuOpen);
+  }
+
+  function closeFolderMenu() {
+    const had = openFolderId !== null;
+    const wasNative = nativeFolderMenuOpen;
+    openFolderId = null;
+    nativeFolderMenuOpen = false;
+    if (wasNative) invoke("close_folder_popup").catch(() => {});
+    if (had) updateMenuState();
   }
 
   export function hasOpenMenu() {
@@ -148,9 +158,7 @@
 
   export function hideMenus() {
     closeContextMenu();
-    const had = openFolderId !== null;
-    openFolderId = null;
-    if (had) updateMenuState();
+    closeFolderMenu();
   }
 
   export function clearDragIndicator() {
@@ -167,8 +175,7 @@
       return true;
     }
     if (openFolderId !== null) {
-      openFolderId = null;
-      updateMenuState();
+      closeFolderMenu();
       return true;
     }
     return false;
@@ -177,7 +184,23 @@
   onMount(() => {
     const onWinDragEnd = () => clearBarDragState();
     window.addEventListener("dragend", onWinDragEnd);
-    return () => window.removeEventListener("dragend", onWinDragEnd);
+    let disposed = false;
+    let unlistenFolder = null;
+    listen("folder-menu-closed", (event) => {
+      if (openFolderId === event.payload) {
+        openFolderId = null;
+        nativeFolderMenuOpen = false;
+        updateMenuState();
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenFolder = fn;
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      window.removeEventListener("dragend", onWinDragEnd);
+      if (unlistenFolder) unlistenFolder();
+    };
   });
 
   export function handleOutsideClick(target) {
@@ -236,8 +259,7 @@
 
   async function startFolderRename(folder) {
     if (openFolderId === folder.id) {
-      openFolderId = null;
-      updateMenuState();
+      closeFolderMenu();
     }
     renamingFolderId = folder.id;
     renameValue = folder.name;
@@ -344,9 +366,8 @@
   function openFolderContextMenu(folder, event) {
     event.preventDefault();
     event.stopPropagation();
-    if (openFolderId !== null && openFolderId !== folder.id) {
-      openFolderId = null;
-      updateMenuState();
+    if (openFolderId !== null) {
+      closeFolderMenu();
     }
     openContextMenu(
       event,
@@ -373,17 +394,43 @@
   function toggleFolderChip(folder, event) {
     event.stopPropagation();
     if (openFolderId === folder.id) {
-      openFolderId = null;
-      updateMenuState();
+      closeFolderMenu();
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    folderDropdownPos = {
-      x: Math.max(8, Math.min(rect.left, window.innerWidth - 220)),
-      y: rect.bottom + 4,
-    };
-    openFolderId = folder.id;
-    updateMenuState();
+    const items = (tabsByFolder.get(folder.id) || []).map((tab) => ({
+      id: tab.id,
+      label: tabLabel(tab, tabLabels),
+      active: tab.id === activeTabId,
+      unloaded: Boolean(tab.unloaded),
+      close_tooltip: tab.url ? t("unloadTab", lang) : t("closeTab", lang),
+    }));
+    const fid = folder.id;
+    invoke("show_folder_popup", {
+      folderId: fid,
+      folderName: folder.name,
+      items,
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height + 4,
+    })
+      .then((handled) => {
+        if (handled) {
+          nativeFolderMenuOpen = true;
+          openFolderId = fid;
+          updateMenuState();
+        } else {
+          nativeFolderMenuOpen = false;
+          folderDropdownPos = {
+            x: Math.max(8, Math.min(rect.left, window.innerWidth - 220)),
+            y: rect.bottom + 4,
+          };
+          openFolderId = fid;
+          updateMenuState();
+        }
+      })
+      .catch(() => {});
   }
 
   function onDragStart(tab, event) {
@@ -652,45 +699,76 @@
   />
 {/snippet}
 
+{#snippet tabBadge(tab, fallbackIcon = "tab")}
+  {#if iconForInternal(tab.url)}
+    <Icon name={iconForInternal(tab.url)} />
+  {:else if tab.favicon && isHttpUrl(tab.favicon) && !failedFavicons[`${tab.id}|${tab.favicon}`]}
+    <img
+      class="tab-favicon"
+      alt=""
+      src={tab.favicon}
+      onerror={() => {
+        const key = `${tab.id}|${tab.favicon}`;
+        failedFavicons = { ...failedFavicons, [key]: true };
+      }}
+    />
+  {:else if isHttpUrl(tab.url) && monogramChar(tab.url)}
+    <span class="tab-monogram">{monogramChar(tab.url)}</span>
+  {:else}
+    <Icon name={fallbackIcon} />
+  {/if}
+{/snippet}
+
+{#snippet folderChip(folder, activeFolderTab)}
+  <div
+    role="button"
+    tabindex="0"
+    class={["folder-chip", activeFolderTab && "has-active", openFolderId === folder.id && "open", dragOverFolderId === folder.id && "drag-over"]}
+    data-folder-id={folder.id}
+    title={activeFolderTab ? `${folder.name} — ${tabLabel(activeFolderTab, tabLabels)}` : folder.name}
+    onclick={(event) => {
+      if (renamingFolderId !== folder.id) toggleFolderChip(folder, event);
+    }}
+    onkeydown={(event) => {
+      if ((event.key === "Enter" || event.key === " ") && renamingFolderId !== folder.id) {
+        event.preventDefault();
+        toggleFolderChip(folder, event);
+      }
+    }}
+    ondragover={(event) => {
+      if (dragTabId === null) return;
+      event.preventDefault();
+      dragOverFolderId = folder.id;
+    }}
+    ondragleave={() => {
+      if (dragOverFolderId === folder.id) dragOverFolderId = null;
+    }}
+    ondrop={(event) => dropOnFolder(folder.id, event)}
+    oncontextmenu={(event) => {
+      if (renamingFolderId === folder.id) return;
+      openFolderContextMenu(folder, event);
+    }}
+  >
+    <Icon name={openFolderId === folder.id ? "folderOpen" : "folder"} />
+    {#if renamingFolderId === folder.id}
+      {@render folderRenameInput(folder)}
+    {:else}
+      <span class="folder-chip-name">{folder.name}</span>
+      {#if activeFolderTab}
+        <span class="folder-chip-sep" aria-hidden="true"></span>
+        <span class="folder-chip-tab">
+          <span class="tab-icon folder-chip-tab-icon">{@render tabBadge(activeFolderTab, "globe")}</span>
+          <span class="folder-chip-tab-title">{tabLabel(activeFolderTab, tabLabels)}</span>
+        </span>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet topTabsAnchor()}
   <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden={folders.length === 0} bind:this={folderChipsEl}>
     {#each folders as folder (folder.id)}
-      <div
-        role="button"
-        tabindex="0"
-        class={["folder-chip", (tabsByFolder.get(folder.id) || []).some((tab) => tab.id === activeTabId) && "has-active", openFolderId === folder.id && "open", dragOverFolderId === folder.id && "drag-over"]}
-        data-folder-id={folder.id}
-        title={folder.name}
-        onclick={(event) => {
-          if (renamingFolderId !== folder.id) toggleFolderChip(folder, event);
-        }}
-        onkeydown={(event) => {
-          if ((event.key === "Enter" || event.key === " ") && renamingFolderId !== folder.id) {
-            event.preventDefault();
-            toggleFolderChip(folder, event);
-          }
-        }}
-        ondragover={(event) => {
-          if (dragTabId === null) return;
-          event.preventDefault();
-          dragOverFolderId = folder.id;
-        }}
-        ondragleave={() => {
-          if (dragOverFolderId === folder.id) dragOverFolderId = null;
-        }}
-        ondrop={(event) => dropOnFolder(folder.id, event)}
-        oncontextmenu={(event) => {
-          if (renamingFolderId === folder.id) return;
-          openFolderContextMenu(folder, event);
-        }}
-      >
-        <Icon name={openFolderId === folder.id ? "folderOpen" : "folder"} />
-        {#if renamingFolderId === folder.id}
-          {@render folderRenameInput(folder)}
-        {:else}
-          <span class="folder-chip-name">{folder.name}</span>
-        {/if}
-      </div>
+      {@render folderChip(folder, (tabsByFolder.get(folder.id) || []).find((tab) => tab.id === activeTabId) || null)}
     {/each}
   </div>
 
@@ -1069,7 +1147,7 @@
   {/if}
 </nav>
 
-{#if openFolder}
+{#if openFolder && !nativeFolderMenuOpen}
   <div
     id="folder-dropdown"
     class="popover-menu folder-dropdown"
@@ -1097,25 +1175,7 @@
             invoke("tab_switch", { id: tab.id }).catch(() => {});
           }}
         >
-          <span class="tab-icon">
-            {#if iconForInternal(tab.url)}
-              <Icon name={iconForInternal(tab.url)} />
-            {:else if tab.favicon && isHttpUrl(tab.favicon) && !failedFavicons[`${tab.id}|${tab.favicon}`]}
-              <img
-                class="tab-favicon"
-                alt=""
-                src={tab.favicon}
-                onerror={() => {
-                  const key = `${tab.id}|${tab.favicon}`;
-                  failedFavicons = { ...failedFavicons, [key]: true };
-                }}
-              />
-            {:else if isHttpUrl(tab.url) && monogramChar(tab.url)}
-              <span class="tab-monogram">{monogramChar(tab.url)}</span>
-            {:else}
-              <Icon name="tab" />
-            {/if}
-          </span>
+          <span class="tab-icon">{@render tabBadge(tab)}</span>
           <span class="ctx-item-label">{tabLabel(tab, tabLabels)}</span>
         </button>
         <button

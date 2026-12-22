@@ -909,6 +909,35 @@ pub(crate) fn folder_toggle(app: AppHandle, id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_folder_popup(
+    app: AppHandle,
+    folder_id: u64,
+    folder_name: String,
+    items: Vec<crate::context_menu::FolderPopupItem>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    crate::context_menu::show_folder_popup(
+        &app,
+        folder_id,
+        folder_name,
+        items,
+        x,
+        y,
+        width,
+        height,
+    )
+}
+
+#[tauri::command]
+pub(crate) fn close_folder_popup() {
+    crate::context_menu::close_active_menu();
+}
+
+#[tauri::command]
 pub(crate) fn folder_delete(app: AppHandle, id: u64) -> Result<(), String> {
     let changed = app
         .state::<TabsState>()

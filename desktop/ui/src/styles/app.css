@@ -106,7 +106,7 @@ svg * {
     gap: 4px;
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 38%;
+    max-width: 44%;
     overflow-x: auto;
     scrollbar-width: none;
 }
@@ -143,7 +143,43 @@ svg * {
 }
 
 .folder-chip-name {
-    flex: 1 1 0;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.folder-chip-sep {
+    width: 1px;
+    height: 12px;
+    background: var(--border-strong);
+    flex-shrink: 0;
+}
+
+.folder-chip-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 140px;
+    color: var(--text-secondary);
+}
+
+.folder-chip-tab-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.folder-chip-tab-icon .tab-favicon,
+.folder-chip-tab-icon .tab-monogram {
+    width: 14px;
+    height: 14px;
+}
+
+.folder-chip-tab-title {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -164,9 +200,19 @@ svg * {
 }
 
 .folder-chip.has-active {
+    max-width: 280px;
     background: var(--bg-active);
-    border-color: var(--border-strong);
+    border-color: var(--border-subtle);
     color: var(--text-primary);
+}
+
+.folder-chip.has-active:hover,
+.folder-chip.has-active.open {
+    border-color: var(--border-strong);
+}
+
+.folder-chip.has-active svg {
+    color: var(--accent);
 }
 
 .folder-chip.drag-over {
@@ -437,10 +483,21 @@ svg * {
     opacity: 0.82;
 }
 
+.folder-dropdown {
+    padding: 6px;
+    gap: 2px;
+}
+
+.folder-dropdown .ctx-label {
+    padding: 4px 10px 6px;
+    font-weight: 500;
+}
+
 .folder-dropdown-row {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
+    padding-right: 2px;
     border-radius: var(--radius-sm);
 }
 
@@ -452,6 +509,7 @@ svg * {
 .folder-dropdown-open {
     flex: 1 1 auto;
     min-width: 0;
+    padding: 0 8px 0 10px;
 }
 
 .folder-dropdown-close {

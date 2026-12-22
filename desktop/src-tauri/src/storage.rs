@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 const MAX_HISTORY: usize = 500;
 const HISTORY_FILE: &str = "history.json";
 const BOOKMARKS_FILE: &str = "bookmarks.json";
-const SETTINGS_FILE: &str = "settings.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryEntry {
@@ -30,42 +29,6 @@ pub struct Suggestion {
     pub is_bookmark: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TabPosition {
-    #[default]
-    Top,
-    Left,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SearchEngine {
-    #[default]
-    DuckDuckGo,
-    Brave,
-    Google,
-    Startpage,
-}
-
-impl SearchEngine {
-    pub fn search_url(self) -> &'static str {
-        match self {
-            Self::DuckDuckGo => "https://duckduckgo.com/",
-            Self::Brave => "https://search.brave.com/search",
-            Self::Google => "https://www.google.com/search",
-            Self::Startpage => "https://www.startpage.com/sp/search",
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AppSettings {
-    pub tab_position: TabPosition,
-    pub search_engine: SearchEngine,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LibrarySnapshot {
     pub history: Vec<HistoryEntry>,
@@ -76,7 +39,6 @@ pub struct LibraryStore {
     dir: Option<PathBuf>,
     history: Vec<HistoryEntry>,
     bookmarks: Vec<BookmarkEntry>,
-    settings: AppSettings,
 }
 
 impl Default for LibraryStore {
@@ -122,19 +84,16 @@ impl LibraryStore {
             dir: None,
             history: Vec::new(),
             bookmarks: Vec::new(),
-            settings: AppSettings::default(),
         }
     }
 
     pub fn load(dir: PathBuf) -> Self {
         let history = read_json(&dir.join(HISTORY_FILE));
         let bookmarks = read_json(&dir.join(BOOKMARKS_FILE));
-        let settings = read_json(&dir.join(SETTINGS_FILE));
         Self {
             dir: Some(dir),
             history,
             bookmarks,
-            settings,
         }
     }
 
@@ -152,38 +111,6 @@ impl LibraryStore {
                 eprintln!("library bookmarks write error: {err}");
             }
         }
-    }
-
-    fn save_settings(&self) {
-        if let Some(dir) = &self.dir {
-            if let Err(err) = write_json(&dir.join(SETTINGS_FILE), &self.settings) {
-                eprintln!("library settings write error: {err}");
-            }
-        }
-    }
-
-    pub fn settings(&self) -> AppSettings {
-        self.settings.clone()
-    }
-
-    pub fn tab_position(&self) -> TabPosition {
-        self.settings.tab_position
-    }
-
-    pub fn set_tab_position(&mut self, position: TabPosition) -> TabPosition {
-        self.settings.tab_position = position;
-        self.save_settings();
-        position
-    }
-
-    pub fn search_engine(&self) -> SearchEngine {
-        self.settings.search_engine
-    }
-
-    pub fn set_search_engine(&mut self, engine: SearchEngine) -> AppSettings {
-        self.settings.search_engine = engine;
-        self.save_settings();
-        self.settings.clone()
     }
 
     pub fn record_visit(&mut self, url: &str, title: &str) -> bool {
@@ -358,14 +285,6 @@ mod tests {
 
         reloaded.clear_history();
         assert!(reloaded.snapshot().history.is_empty());
-
-        assert_eq!(reloaded.tab_position(), super::TabPosition::Top);
-        assert_eq!(reloaded.search_engine(), super::SearchEngine::DuckDuckGo);
-        reloaded.set_tab_position(super::TabPosition::Left);
-        reloaded.set_search_engine(super::SearchEngine::Brave);
-        let reopened = LibraryStore::load(dir.clone());
-        assert_eq!(reopened.tab_position(), super::TabPosition::Left);
-        assert_eq!(reopened.search_engine(), super::SearchEngine::Brave);
 
         let _ = fs::remove_dir_all(&dir);
     }

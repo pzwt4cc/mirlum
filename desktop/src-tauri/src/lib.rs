@@ -1,6 +1,7 @@
 pub mod adblock;
 pub mod content_blocker;
 pub mod filter_lists;
+pub mod settings;
 pub mod storage;
 pub mod tabs;
 
@@ -78,6 +79,9 @@ struct FilterState(Mutex<FilterInner>);
 struct TabsState(Mutex<tabs::TabStore>);
 
 #[derive(Default)]
+struct SettingsState(Mutex<settings::SettingsStore>);
+
+#[derive(Default)]
 struct LibraryState(Mutex<storage::LibraryStore>);
 
 #[derive(Default)]
@@ -131,7 +135,7 @@ fn active_tab_is_internal(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-fn resolve_target_url(raw: &str, engine: storage::SearchEngine) -> Option<Url> {
+fn resolve_target_url(raw: &str, engine: settings::SearchEngine) -> Option<Url> {
     let input = raw.trim();
     if input.is_empty() {
         return None;
@@ -167,7 +171,7 @@ struct Layout {
 fn compute_layout(
     width: f64,
     height: f64,
-    position: storage::TabPosition,
+    position: settings::TabPosition,
     overlay: f64,
     full_ui: bool,
 ) -> Layout {
@@ -185,7 +189,7 @@ fn compute_layout(
     }
     let overlay = overlay.max(0.0);
     match position {
-        storage::TabPosition::Top => {
+        settings::TabPosition::Top => {
             let height = height.max(CHROME_TOP_HEIGHT);
             let ui_height = (CHROME_TOP_HEIGHT + overlay).min(height);
             Layout {
@@ -197,7 +201,7 @@ fn compute_layout(
                 content_height: (height - ui_height).max(0.0),
             }
         }
-        storage::TabPosition::Left => {
+        settings::TabPosition::Left => {
             let height = height.max(TOOLBAR_HEIGHT);
             let sidebar = SIDEBAR_WIDTH.min(width);
             let content_y = (TOOLBAR_HEIGHT + overlay).min(height);
@@ -213,19 +217,19 @@ fn compute_layout(
     }
 }
 
-fn tab_position(app: &AppHandle) -> storage::TabPosition {
-    app.state::<LibraryState>()
+fn tab_position(app: &AppHandle) -> settings::TabPosition {
+    app.state::<SettingsState>()
         .0
         .lock()
-        .map(|store| store.tab_position())
+        .map(|store| store.get().tab_position)
         .unwrap_or_default()
 }
 
-fn search_engine(app: &AppHandle) -> storage::SearchEngine {
-    app.state::<LibraryState>()
+fn search_engine(app: &AppHandle) -> settings::SearchEngine {
+    app.state::<SettingsState>()
         .0
         .lock()
-        .map(|store| store.search_engine())
+        .map(|store| store.get().search_engine)
         .unwrap_or_default()
 }
 
@@ -887,24 +891,48 @@ fn active_tab_id(app: &AppHandle) -> Option<u64> {
 }
 
 #[tauri::command]
-fn get_settings(app: AppHandle) -> Result<storage::AppSettings, String> {
-    app.state::<LibraryState>()
+fn get_settings(app: AppHandle) -> Result<settings::AppSettings, String> {
+    app.state::<SettingsState>()
         .0
         .lock()
-        .map(|store| store.settings())
+        .map(|store| store.get())
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_settings(
+    app: AppHandle,
+    patch: settings::SettingsPatch,
+) -> Result<settings::AppSettings, String> {
+    let pos_changed = patch.tab_position.is_some();
+    let next = app
+        .state::<SettingsState>()
+        .0
+        .lock()
+        .map(|mut store| store.update(patch))
+        .map_err(|e| e.to_string())?;
+    if pos_changed {
+        if let Some(window) = app.get_window(WINDOW_LABEL) {
+            sync_layout(&app, &window);
+        }
+        let _ = app.emit_to(UI_LABEL, "tab-position", next.tab_position);
+    }
+    let _ = app.emit_to(UI_LABEL, "settings-state", next.clone());
+    Ok(next)
 }
 
 #[tauri::command]
 fn set_search_engine(
     app: AppHandle,
-    engine: storage::SearchEngine,
-) -> Result<storage::AppSettings, String> {
-    app.state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| store.set_search_engine(engine))
-        .map_err(|e| e.to_string())
+    engine: settings::SearchEngine,
+) -> Result<settings::AppSettings, String> {
+    update_settings(
+        app,
+        settings::SettingsPatch {
+            search_engine: Some(engine),
+            ..Default::default()
+        },
+    )
 }
 
 #[tauri::command]
@@ -969,30 +997,23 @@ fn save_custom_filters(app: AppHandle, content: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_tab_position(app: AppHandle) -> Result<storage::TabPosition, String> {
-    app.state::<LibraryState>()
-        .0
-        .lock()
-        .map(|store| store.tab_position())
-        .map_err(|e| e.to_string())
+fn get_tab_position(app: AppHandle) -> Result<settings::TabPosition, String> {
+    Ok(tab_position(&app))
 }
 
 #[tauri::command]
 fn set_tab_position(
     app: AppHandle,
-    position: storage::TabPosition,
-) -> Result<storage::TabPosition, String> {
-    let next = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| store.set_tab_position(position))
-        .map_err(|e| e.to_string())?;
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        sync_layout(&app, &window);
-    }
-    let _ = app.emit_to(UI_LABEL, "tab-position", next);
-    Ok(next)
+    position: settings::TabPosition,
+) -> Result<settings::TabPosition, String> {
+    let updated = update_settings(
+        app,
+        settings::SettingsPatch {
+            tab_position: Some(position),
+            ..Default::default()
+        },
+    )?;
+    Ok(updated.tab_position)
 }
 
 #[tauri::command]
@@ -1559,11 +1580,15 @@ pub fn run() {
     tauri::Builder::default()
         .manage(FilterState::default())
         .manage(TabsState::default())
+        .manage(SettingsState::default())
         .manage(LibraryState::default())
         .manage(UiOverlay::default())
         .manage(FilterSyncBusy::default())
         .setup(|app| {
             if let Ok(data_dir) = app.path().app_data_dir() {
+                if let Ok(mut guard) = app.state::<SettingsState>().0.lock() {
+                    *guard = settings::SettingsStore::load(data_dir.clone());
+                }
                 if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
                     *guard = storage::LibraryStore::load(data_dir);
                 }
@@ -1604,6 +1629,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
+            update_settings,
             set_search_engine,
             refresh_filters,
             get_custom_filters,
@@ -1639,7 +1665,7 @@ mod tests {
         compute_layout, resolve_target_url, InitialNavGate, CHROME_TOP_HEIGHT, SIDEBAR_WIDTH,
         TOOLBAR_HEIGHT,
     };
-    use crate::storage::{SearchEngine, TabPosition};
+    use crate::settings::{SearchEngine, TabPosition};
     use tauri::Url;
 
     #[test]

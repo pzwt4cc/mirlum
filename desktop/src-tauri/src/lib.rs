@@ -22,14 +22,14 @@ use tauri::{
 
 const WINDOW_LABEL: &str = "main";
 const UI_LABEL: &str = "ui";
-const TAB_BAR_HEIGHT: f64 = 34.0;
-const TOOLBAR_HEIGHT: f64 = 48.0;
+const TAB_BAR_HEIGHT: f64 = 36.0;
+const TOOLBAR_HEIGHT: f64 = 44.0;
 const CHROME_TOP_HEIGHT: f64 = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT;
-const SIDEBAR_WIDTH: f64 = 220.0;
+const SIDEBAR_WIDTH: f64 = 228.0;
 const ZOOM_MIN: f64 = 0.3;
 const ZOOM_MAX: f64 = 3.0;
 const ZOOM_STEP: f64 = 0.1;
-const BG_COLOR: Color = Color(0x10, 0x15, 0x1B, 0xFF);
+const BG_COLOR: Color = Color(0x14, 0x14, 0x14, 0xFF);
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 const MANIFEST_FILE: &str = "manifest.tsv";
 
@@ -92,6 +92,7 @@ struct UiOverlay(Mutex<f64>);
 struct FilterSyncBusy(AtomicBool);
 
 const SESSION_FILE: &str = "session.json";
+const FOLDERS_FILE: &str = "folders.json";
 const SESSION_THROTTLE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
@@ -1087,7 +1088,7 @@ fn create_tab_webview(
                     if target_uri.starts_with("http://") || target_uri.starts_with("https://") {
                         let next_app = app_for_create.clone();
                         glib::idle_add_local_once(move || {
-                            let _ = tab_create(next_app, Some(target_uri));
+                            let _ = tab_create(next_app, Some(target_uri), None);
                         });
                     }
                 }
@@ -1528,7 +1529,7 @@ fn get_tabs_state(app: AppHandle) -> Result<tabs::TabsSnapshot, String> {
 }
 
 #[tauri::command]
-fn tab_create(app: AppHandle, url: Option<String>) -> Result<u64, String> {
+fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<u64>) -> Result<u64, String> {
     let window = app
         .get_window(WINDOW_LABEL)
         .ok_or_else(|| "window not found".to_string())?;
@@ -1538,7 +1539,7 @@ fn tab_create(app: AppHandle, url: Option<String>) -> Result<u64, String> {
         .state::<TabsState>()
         .0
         .lock()
-        .map(|mut store| store.create(String::new()).id)
+        .map(|mut store| store.create_in_folder(String::new(), folder_id).id)
         .map_err(|e| e.to_string())?;
     let has_url = url.as_deref().map(|raw| !raw.trim().is_empty()).unwrap_or(false);
     if !has_url {
@@ -1889,7 +1890,7 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
         let app_handle = app.clone();
         match action {
             ShortcutAction::NewTab => {
-                if tab_create(app_handle.clone(), None).is_ok() {
+                if tab_create(app_handle.clone(), None, None).is_ok() {
                     focus_address(&app_handle);
                 }
             }
@@ -1961,6 +1962,112 @@ fn tab_switch(app: AppHandle, id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn folder_create(app: AppHandle, name: String) -> Result<tabs::TabFolder, String> {
+    let folder = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.folder_create(name))
+        .map_err(|e| e.to_string())?;
+    emit_tabs_snapshot(&app);
+    Ok(folder)
+}
+
+#[tauri::command]
+fn folder_rename(app: AppHandle, id: u64, name: String) -> Result<(), String> {
+    let changed = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.folder_rename(id, name))
+        .map_err(|e| e.to_string())?;
+    if changed {
+        emit_tabs_snapshot(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn folder_toggle(app: AppHandle, id: u64) -> Result<(), String> {
+    let changed = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.folder_toggle(id).is_some())
+        .map_err(|e| e.to_string())?;
+    if changed {
+        emit_tabs_snapshot(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn folder_delete(app: AppHandle, id: u64) -> Result<(), String> {
+    let changed = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.folder_delete(id))
+        .map_err(|e| e.to_string())?;
+    if changed {
+        emit_tabs_snapshot(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn tab_move_to_folder(
+    app: AppHandle,
+    tab_id: u64,
+    folder_id: Option<u64>,
+) -> Result<(), String> {
+    let changed = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.tab_move_to_folder(tab_id, folder_id))
+        .map_err(|e| e.to_string())?;
+    if changed {
+        emit_tabs_snapshot(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn shortcut_add(
+    app: AppHandle,
+    title: String,
+    url: String,
+) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.add_shortcut(&title, &url)?;
+            Ok::<_, String>(store.snapshot())
+        })
+        .map_err(|e| e.to_string())??;
+    emit_library_snapshot(&app);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn shortcut_remove(app: AppHandle, id: u64) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.remove_shortcut(id);
+            store.snapshot()
+        })
+        .map_err(|e| e.to_string())?;
+    emit_library_snapshot(&app);
+    Ok(snapshot)
+}
+
+#[tauri::command]
 fn tab_toggle_pin(app: AppHandle, id: u64) -> Result<(), String> {
     app.state::<TabsState>()
         .0
@@ -1973,17 +2080,17 @@ fn tab_toggle_pin(app: AppHandle, id: u64) -> Result<(), String> {
 
 #[tauri::command]
 fn tab_duplicate(app: AppHandle, id: u64) -> Result<(), String> {
-    let dup_url = app
+    let dup_info = app
         .state::<TabsState>()
         .0
         .lock()
-        .map(|store| store.get(id).map(|t| t.url.clone()))
+        .map(|store| store.get(id).map(|t| (t.url.clone(), t.folder_id)))
         .map_err(|e| e.to_string())?;
-    let Some(url) = dup_url else {
+    let Some((url, folder_id)) = dup_info else {
         return Ok(());
     };
     let target = if url.is_empty() { None } else { Some(url) };
-    let _ = tab_create(app, target)?;
+    let _ = tab_create(app, target, folder_id)?;
     Ok(())
 }
 
@@ -2225,6 +2332,10 @@ pub fn run() {
                 if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
                     *guard = storage::LibraryStore::load(data_dir.clone());
                 }
+                let folders_path = data_dir.join(FOLDERS_FILE);
+                if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                    guard.load_folders(folders_path);
+                }
                 let session_path = data_dir.join(SESSION_FILE);
                 if loaded_settings.restore_session {
                     if let Some(session) = tabs::TabStore::load_session(&session_path) {
@@ -2342,6 +2453,13 @@ pub fn run() {
             find_previous,
             find_finish,
             stop_loading,
+            folder_create,
+            folder_rename,
+            folder_toggle,
+            folder_delete,
+            tab_move_to_folder,
+            shortcut_add,
+            shortcut_remove,
             tab_toggle_pin,
             tab_duplicate,
             tab_reopen_closed,

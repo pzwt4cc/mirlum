@@ -1,7 +1,15 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabFolder {
+    pub id: u64,
+    pub name: String,
+    #[serde(default)]
+    pub collapsed: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TabInfo {
@@ -14,11 +22,13 @@ pub struct TabInfo {
     pub has_webview: bool,
     pub pinned: bool,
     pub favicon: Option<String>,
+    pub folder_id: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TabsSnapshot {
     pub tabs: Vec<TabInfo>,
+    pub folders: Vec<TabFolder>,
     pub active_tab_id: u64,
 }
 
@@ -29,6 +39,8 @@ pub struct SavedTab {
     pub title: String,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub folder_id: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,10 +57,14 @@ pub struct CloseResult {
 }
 
 const MAX_CLOSED_STACK: usize = 20;
+const DEFAULT_FOLDER_NAME: &str = "New Folder";
 
 pub struct TabStore {
     next_id: u64,
+    next_folder_id: u64,
     tabs: Vec<TabInfo>,
+    folders: Vec<TabFolder>,
+    folders_path: Option<PathBuf>,
     active_tab_id: u64,
     closed_stack: Vec<String>,
 }
@@ -59,12 +75,37 @@ impl Default for TabStore {
     }
 }
 
+fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let body = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+fn normalize_folder_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        DEFAULT_FOLDER_NAME.to_string()
+    } else {
+        trimmed.chars().take(60).collect()
+    }
+}
+
 impl TabStore {
     pub fn new() -> Self {
-        let first = Self::empty_tab(1, String::new());
+        let first = Self::empty_tab(1, String::new(), None);
         Self {
             next_id: 2,
+            next_folder_id: 1,
             tabs: vec![first],
+            folders: Vec::new(),
+            folders_path: None,
             active_tab_id: 1,
             closed_stack: Vec::new(),
         }
@@ -74,7 +115,7 @@ impl TabStore {
         format!("content-{id}")
     }
 
-    fn empty_tab(id: u64, url: String) -> TabInfo {
+    fn empty_tab(id: u64, url: String, folder_id: Option<u64>) -> TabInfo {
         TabInfo {
             id,
             url,
@@ -85,7 +126,98 @@ impl TabStore {
             has_webview: false,
             pinned: false,
             favicon: None,
+            folder_id,
         }
+    }
+
+    pub fn load_folders(&mut self, path: PathBuf) {
+        let loaded: Vec<TabFolder> = fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let max_id = loaded.iter().map(|f| f.id).max().unwrap_or(0);
+        self.next_folder_id = max_id.saturating_add(1).max(1);
+        self.folders = loaded;
+        self.folders_path = Some(path);
+    }
+
+    fn save_folders(&self) {
+        if let Some(path) = &self.folders_path {
+            if let Err(err) = write_json_atomic(path, &self.folders) {
+                eprintln!("folders write error: {err}");
+            }
+        }
+    }
+
+    fn has_folder(&self, id: u64) -> bool {
+        self.folders.iter().any(|folder| folder.id == id)
+    }
+
+    pub fn folder_create(&mut self, name: String) -> TabFolder {
+        let id = self.next_folder_id;
+        self.next_folder_id = self.next_folder_id.saturating_add(1);
+        let folder = TabFolder {
+            id,
+            name: normalize_folder_name(&name),
+            collapsed: false,
+        };
+        self.folders.push(folder.clone());
+        self.save_folders();
+        folder
+    }
+
+    pub fn folder_rename(&mut self, id: u64, name: String) -> bool {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let Some(folder) = self.folders.iter_mut().find(|folder| folder.id == id) else {
+            return false;
+        };
+        folder.name = trimmed.chars().take(60).collect();
+        self.save_folders();
+        true
+    }
+
+    pub fn folder_toggle(&mut self, id: u64) -> Option<bool> {
+        let folder = self.folders.iter_mut().find(|folder| folder.id == id)?;
+        folder.collapsed = !folder.collapsed;
+        let collapsed = folder.collapsed;
+        self.save_folders();
+        Some(collapsed)
+    }
+
+    pub fn folder_delete(&mut self, id: u64) -> bool {
+        let Some(idx) = self.folders.iter().position(|folder| folder.id == id) else {
+            return false;
+        };
+        self.folders.remove(idx);
+        for tab in &mut self.tabs {
+            if tab.folder_id == Some(id) {
+                tab.folder_id = None;
+            }
+        }
+        self.save_folders();
+        true
+    }
+
+    pub fn tab_move_to_folder(&mut self, tab_id: u64, folder_id: Option<u64>) -> bool {
+        if let Some(fid) = folder_id {
+            if !self.has_folder(fid) {
+                return false;
+            }
+        }
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) else {
+            return false;
+        };
+        if tab.pinned && folder_id.is_some() {
+            return false;
+        }
+        if tab.folder_id == folder_id {
+            return false;
+        }
+        tab.folder_id = folder_id;
+        true
     }
 
     pub fn active_id(&self) -> u64 {
@@ -105,9 +237,14 @@ impl TabStore {
     }
 
     pub fn create(&mut self, url: String) -> TabInfo {
+        self.create_in_folder(url, None)
+    }
+
+    pub fn create_in_folder(&mut self, url: String, folder_id: Option<u64>) -> TabInfo {
+        let valid_folder = folder_id.filter(|fid| self.has_folder(*fid));
         let id = self.next_id;
         self.next_id += 1;
-        let tab = Self::empty_tab(id, url);
+        let tab = Self::empty_tab(id, url, valid_folder);
         self.tabs.push(tab.clone());
         self.active_tab_id = id;
         tab
@@ -156,20 +293,21 @@ impl TabStore {
         let idx = self.tabs.iter().position(|tab| tab.id == id)?;
         let next = !self.tabs[idx].pinned;
         self.tabs[idx].pinned = next;
-        let tab = self.tabs.remove(idx);
         if next {
-            let insert_at = self.tabs.iter().take_while(|t| t.pinned).count();
-            self.tabs.insert(insert_at, tab);
-        } else {
-            let insert_at = self.tabs.iter().take_while(|t| t.pinned).count();
-            self.tabs.insert(insert_at, tab);
+            self.tabs[idx].folder_id = None;
         }
+        let tab = self.tabs.remove(idx);
+        let insert_at = self.tabs.iter().take_while(|t| t.pinned).count();
+        self.tabs.insert(insert_at, tab);
         Some(next)
     }
 
     pub fn duplicate(&mut self, id: u64) -> Option<TabInfo> {
-        let url = self.get(id)?.url.clone();
-        Some(self.create(url))
+        let (url, folder_id) = {
+            let tab = self.get(id)?;
+            (tab.url.clone(), tab.folder_id)
+        };
+        Some(self.create_in_folder(url, folder_id))
     }
 
     pub fn reopen_closed(&mut self) -> Option<TabInfo> {
@@ -224,6 +362,7 @@ impl TabStore {
                 url: tab.url.clone(),
                 title: tab.title.clone(),
                 pinned: tab.pinned,
+                folder_id: tab.folder_id,
             })
             .collect();
         SessionData { tabs, active_index }
@@ -244,6 +383,11 @@ impl TabStore {
             if idx == session.active_index {
                 next_active = Some(id);
             }
+            let folder_id = if saved.pinned {
+                None
+            } else {
+                saved.folder_id.filter(|fid| self.has_folder(*fid))
+            };
             restored.push(TabInfo {
                 id,
                 url: trimmed.to_string(),
@@ -254,6 +398,7 @@ impl TabStore {
                 has_webview: false,
                 pinned: saved.pinned,
                 favicon: None,
+                folder_id,
             });
             id += 1;
         }
@@ -266,16 +411,7 @@ impl TabStore {
     }
 
     pub fn save_session(&self, path: &Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let body = serde_json::to_string_pretty(&self.to_session()).map_err(|e| e.to_string())?;
-        let tmp = path.with_extension("tmp");
-        fs::write(&tmp, body).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, path).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            e.to_string()
-        })
+        write_json_atomic(path, &self.to_session())
     }
 
     pub fn load_session(path: &Path) -> Option<SessionData> {
@@ -286,6 +422,7 @@ impl TabStore {
     pub fn snapshot(&self) -> TabsSnapshot {
         TabsSnapshot {
             tabs: self.tabs.clone(),
+            folders: self.folders.clone(),
             active_tab_id: self.active_tab_id,
         }
     }
@@ -386,6 +523,7 @@ mod tests {
             url: "javascript:alert(1)".to_string(),
             title: "Bad".to_string(),
             pinned: false,
+            folder_id: None,
         });
         let mut restored = TabStore::new();
         restored.restore(loaded, |u| u.starts_with("https://"));
@@ -394,6 +532,58 @@ mod tests {
         assert_eq!(snap.tabs[0].url, "https://example.com/");
         assert!(snap.tabs[0].pinned);
         assert!(!snap.tabs[0].has_webview);
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn manages_tab_folders_and_preserves_tabs_on_delete() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("mirlum-folders-test-{stamp}.json"));
+
+        let mut store = TabStore::new();
+        store.load_folders(path.clone());
+
+        let unnamed = store.folder_create("   ".to_string());
+        assert_eq!(unnamed.name, "New Folder");
+        assert!(!unnamed.collapsed);
+
+        assert!(!store.folder_rename(unnamed.id, "  ".to_string()));
+        assert!(store.folder_rename(unnamed.id, "Work".to_string()));
+        assert_eq!(store.snapshot().folders[0].name, "Work");
+
+        assert_eq!(store.folder_toggle(unnamed.id), Some(true));
+        assert!(store.snapshot().folders[0].collapsed);
+        assert_eq!(store.folder_toggle(unnamed.id), Some(false));
+        assert!(!store.snapshot().folders[0].collapsed);
+
+        let tab_in = store.create_in_folder("https://work.example/".to_string(), Some(unnamed.id));
+        assert_eq!(tab_in.folder_id, Some(unnamed.id));
+
+        assert!(!store.tab_move_to_folder(1, Some(999)));
+        assert!(store.tab_move_to_folder(1, Some(unnamed.id)));
+        assert_eq!(store.get(1).unwrap().folder_id, Some(unnamed.id));
+
+        assert!(store.tab_move_to_folder(1, None));
+        assert_eq!(store.get(1).unwrap().folder_id, None);
+
+        assert!(store.tab_move_to_folder(1, Some(unnamed.id)));
+        let mut reloaded = TabStore::new();
+        reloaded.load_folders(path.clone());
+        assert_eq!(reloaded.snapshot().folders.len(), 1);
+        assert_eq!(reloaded.snapshot().folders[0].name, "Work");
+
+        assert!(store.folder_delete(unnamed.id));
+        assert!(store.snapshot().folders.is_empty());
+        assert_eq!(store.snapshot().tabs.len(), 2);
+        assert_eq!(store.get(1).unwrap().folder_id, None);
+        assert_eq!(store.get(tab_in.id).unwrap().folder_id, None);
+        assert!(!store.folder_delete(unnamed.id));
 
         let _ = std::fs::remove_file(&path);
     }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 const MAX_HISTORY: usize = 2000;
 const HISTORY_FILE: &str = "history.json";
 const BOOKMARKS_FILE: &str = "bookmarks.json";
+const SHORTCUTS_FILE: &str = "shortcuts.json";
 
 fn default_one() -> u32 {
     1
@@ -33,6 +34,13 @@ pub struct BookmarkEntry {
     pub created_at: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShortcutEntry {
+    pub id: u64,
+    pub title: String,
+    pub url: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Suggestion {
     pub url: String,
@@ -44,12 +52,14 @@ pub struct Suggestion {
 pub struct LibrarySnapshot {
     pub history: Vec<HistoryEntry>,
     pub bookmarks: Vec<BookmarkEntry>,
+    pub shortcuts: Vec<ShortcutEntry>,
 }
 
 pub struct LibraryStore {
     dir: Option<PathBuf>,
     history: Vec<HistoryEntry>,
     bookmarks: Vec<BookmarkEntry>,
+    shortcuts: Vec<ShortcutEntry>,
 }
 
 impl Default for LibraryStore {
@@ -95,16 +105,19 @@ impl LibraryStore {
             dir: None,
             history: Vec::new(),
             bookmarks: Vec::new(),
+            shortcuts: Vec::new(),
         }
     }
 
     pub fn load(dir: PathBuf) -> Self {
         let history = read_json(&dir.join(HISTORY_FILE));
         let bookmarks = read_json(&dir.join(BOOKMARKS_FILE));
+        let shortcuts = read_json(&dir.join(SHORTCUTS_FILE));
         Self {
             dir: Some(dir),
             history,
             bookmarks,
+            shortcuts,
         }
     }
 
@@ -122,6 +135,73 @@ impl LibraryStore {
                 eprintln!("library bookmarks write error: {err}");
             }
         }
+    }
+
+    fn save_shortcuts(&self) {
+        if let Some(dir) = &self.dir {
+            if let Err(err) = write_json(&dir.join(SHORTCUTS_FILE), &self.shortcuts) {
+                eprintln!("library shortcuts write error: {err}");
+            }
+        }
+    }
+
+    pub fn add_shortcut(&mut self, title: &str, url: &str) -> Result<bool, String> {
+        let raw = url.trim();
+        if raw.is_empty() {
+            return Err("URL is required".to_string());
+        }
+        let normalized = if raw.contains("://") {
+            raw.to_string()
+        } else if let Some((prefix, rest)) = raw.split_once(':') {
+            let has_scheme = !prefix.is_empty()
+                && prefix
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
+                && !prefix.contains('/')
+                && !rest.chars().next().is_some_and(|c| c.is_ascii_digit());
+            if has_scheme {
+                return Err("Only http:// and https:// URLs are supported".to_string());
+            }
+            format!("https://{raw}")
+        } else {
+            format!("https://{raw}")
+        };
+        if !is_http_url(&normalized) {
+            return Err("Only http:// and https:// URLs are supported".to_string());
+        }
+        if self.shortcuts.iter().any(|s| s.url == normalized) {
+            return Ok(false);
+        }
+        let clean_title = title.trim();
+        let final_title = if clean_title.is_empty() {
+            normalized
+                .split("://")
+                .nth(1)
+                .unwrap_or(&normalized)
+                .split('/')
+                .next()
+                .unwrap_or(&normalized)
+                .to_string()
+        } else {
+            clean_title.chars().take(40).collect()
+        };
+        let next_id = self.shortcuts.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        self.shortcuts.push(ShortcutEntry {
+            id: next_id,
+            title: final_title,
+            url: normalized,
+        });
+        self.save_shortcuts();
+        Ok(true)
+    }
+
+    pub fn remove_shortcut(&mut self, id: u64) -> bool {
+        let Some(idx) = self.shortcuts.iter().position(|s| s.id == id) else {
+            return false;
+        };
+        self.shortcuts.remove(idx);
+        self.save_shortcuts();
+        true
     }
 
     pub fn record_visit(&mut self, url: &str, title: &str) -> bool {
@@ -283,6 +363,7 @@ impl LibraryStore {
         LibrarySnapshot {
             history: self.history.clone(),
             bookmarks: self.bookmarks.clone(),
+            shortcuts: self.shortcuts.clone(),
         }
     }
 }
@@ -332,6 +413,15 @@ mod tests {
         assert_eq!(reloaded.list_history("", 10).len(), 1);
         assert!(!reloaded.toggle_bookmark("https://example.com/", "Example Site"));
         assert!(reloaded.snapshot().bookmarks.is_empty());
+
+        assert!(reloaded.add_shortcut("Docs", "docs.rs").unwrap());
+        assert!(!reloaded.add_shortcut("Docs dup", "https://docs.rs").unwrap());
+        assert!(reloaded.add_shortcut("Bad", "javascript:alert(1)").is_err());
+        let saved_id = reloaded.snapshot().shortcuts[0].id;
+        assert_eq!(reloaded.snapshot().shortcuts[0].url, "https://docs.rs");
+        assert_eq!(LibraryStore::load(dir.clone()).snapshot().shortcuts.len(), 1);
+        assert!(reloaded.remove_shortcut(saved_id));
+        assert!(reloaded.snapshot().shortcuts.is_empty());
 
         reloaded.clear_history();
         assert!(reloaded.snapshot().history.is_empty());

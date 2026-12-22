@@ -162,6 +162,7 @@ const DICT = {
     openFullHistory: "Open full history",
     autoHiddenHint: "Auto-hidden while there are no downloads",
     dropToolbarEmpty: "Drop buttons here",
+    dropRightZone: "Right slot",
   },
   ru: {
     newTab: "Новая вкладка",
@@ -320,6 +321,7 @@ const DICT = {
     openFullHistory: "Открыть всю историю",
     autoHiddenHint: "Скрыта, пока нет загрузок",
     dropToolbarEmpty: "Перетащите кнопки сюда",
+    dropRightZone: "Правый слот",
   },
   uk: {
     newTab: "Нова вкладка",
@@ -478,6 +480,7 @@ const DICT = {
     openFullHistory: "Відкрити всю історію",
     autoHiddenHint: "Прихована, поки немає завантажень",
     dropToolbarEmpty: "Перетягніть кнопки сюди",
+    dropRightZone: "Правий слот",
   },
 };
 

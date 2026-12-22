@@ -51,6 +51,10 @@ pub fn default_tab_bar_layout() -> Vec<String> {
     DEFAULT_TAB_BAR_LAYOUT.iter().map(|s| (*s).to_string()).collect()
 }
 
+pub fn default_tab_bar_right_layout() -> Vec<String> {
+    Vec::new()
+}
+
 pub fn default_toolbar_layout() -> Vec<String> {
     DEFAULT_TOOLBAR_LAYOUT.iter().map(|s| (*s).to_string()).collect()
 }
@@ -58,6 +62,7 @@ pub fn default_toolbar_layout() -> Vec<String> {
 fn filter_zone(
     raw: &[String],
     allow_tabs: bool,
+    allow_urlbar: bool,
     seen: &mut HashSet<String>,
     spacers: &mut usize,
 ) -> Vec<String> {
@@ -68,6 +73,9 @@ fn filter_zone(
             continue;
         }
         if key == "tabs" && !allow_tabs {
+            continue;
+        }
+        if key == "urlbar" && !allow_urlbar {
             continue;
         }
         if key == "spacer" {
@@ -97,22 +105,41 @@ fn insert_urlbar(toolbar: &mut Vec<String>) {
     toolbar.insert(insert_at, "urlbar".to_string());
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutPriority {
+    TabBar,
+    TabBarRight,
+    Toolbar,
+}
+
 pub fn reconcile_chrome_layouts(
     raw_tab_bar: &[String],
+    raw_tab_bar_right: &[String],
     raw_toolbar: &[String],
-    toolbar_priority: bool,
-) -> (Vec<String>, Vec<String>) {
+    priority: LayoutPriority,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut seen: HashSet<String> = HashSet::new();
     let mut spacers = 0usize;
 
-    let (mut tab_bar, mut toolbar) = if toolbar_priority {
-        let tb = filter_zone(raw_toolbar, false, &mut seen, &mut spacers);
-        let bar = filter_zone(raw_tab_bar, true, &mut seen, &mut spacers);
-        (bar, tb)
-    } else {
-        let bar = filter_zone(raw_tab_bar, true, &mut seen, &mut spacers);
-        let tb = filter_zone(raw_toolbar, false, &mut seen, &mut spacers);
-        (bar, tb)
+    let (mut tab_bar, tab_bar_right, mut toolbar) = match priority {
+        LayoutPriority::TabBar => {
+            let bar = filter_zone(raw_tab_bar, true, true, &mut seen, &mut spacers);
+            let right = filter_zone(raw_tab_bar_right, false, false, &mut seen, &mut spacers);
+            let tb = filter_zone(raw_toolbar, false, true, &mut seen, &mut spacers);
+            (bar, right, tb)
+        }
+        LayoutPriority::TabBarRight => {
+            let right = filter_zone(raw_tab_bar_right, false, false, &mut seen, &mut spacers);
+            let bar = filter_zone(raw_tab_bar, true, true, &mut seen, &mut spacers);
+            let tb = filter_zone(raw_toolbar, false, true, &mut seen, &mut spacers);
+            (bar, right, tb)
+        }
+        LayoutPriority::Toolbar => {
+            let tb = filter_zone(raw_toolbar, false, true, &mut seen, &mut spacers);
+            let bar = filter_zone(raw_tab_bar, true, true, &mut seen, &mut spacers);
+            let right = filter_zone(raw_tab_bar_right, false, false, &mut seen, &mut spacers);
+            (bar, right, tb)
+        }
     };
 
     if tab_bar.is_empty() {
@@ -143,7 +170,7 @@ pub fn reconcile_chrome_layouts(
         insert_urlbar(&mut toolbar);
     }
 
-    (tab_bar, toolbar)
+    (tab_bar, tab_bar_right, toolbar)
 }
 
 fn deserialize_tab_bar_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -160,12 +187,29 @@ where
         .collect();
     let mut seen = HashSet::new();
     let mut spacers = 0usize;
-    let filtered = filter_zone(&strings, true, &mut seen, &mut spacers);
+    let filtered = filter_zone(&strings, true, true, &mut seen, &mut spacers);
     if filtered.is_empty() {
         Ok(default_tab_bar_layout())
     } else {
         Ok(filtered)
     }
+}
+
+fn deserialize_tab_bar_right_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(items) = value else {
+        return Ok(default_tab_bar_right_layout());
+    };
+    let strings: Vec<String> = items
+        .into_iter()
+        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut spacers = 0usize;
+    Ok(filter_zone(&strings, false, false, &mut seen, &mut spacers))
 }
 
 fn deserialize_toolbar_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -182,7 +226,7 @@ where
         .collect();
     let mut seen = HashSet::new();
     let mut spacers = 0usize;
-    Ok(filter_zone(&strings, false, &mut seen, &mut spacers))
+    Ok(filter_zone(&strings, false, true, &mut seen, &mut spacers))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +381,11 @@ pub struct AppSettings {
     )]
     pub tab_bar_layout: Vec<String>,
     #[serde(
+        default = "default_tab_bar_right_layout",
+        deserialize_with = "deserialize_tab_bar_right_layout"
+    )]
+    pub tab_bar_right_layout: Vec<String>,
+    #[serde(
         default = "default_toolbar_layout",
         deserialize_with = "deserialize_toolbar_layout"
     )]
@@ -360,6 +409,7 @@ impl Default for AppSettings {
             language: Language::En,
             theme: Theme::Dark,
             tab_bar_layout: default_tab_bar_layout(),
+            tab_bar_right_layout: default_tab_bar_right_layout(),
             toolbar_layout: default_toolbar_layout(),
             downloads_button_mode: DownloadsButtonMode::Always,
             history_open_mode: HistoryOpenMode::Tab,
@@ -381,6 +431,8 @@ pub struct SettingsPatch {
     pub theme: Option<Theme>,
     #[serde(default, deserialize_with = "deserialize_opt_layout")]
     pub tab_bar_layout: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_opt_layout")]
+    pub tab_bar_right_layout: Option<Vec<String>>,
     #[serde(default, deserialize_with = "deserialize_opt_layout")]
     pub toolbar_layout: Option<Vec<String>>,
     pub downloads_button_mode: Option<DownloadsButtonMode>,
@@ -433,14 +485,19 @@ impl SettingsStore {
             .and_then(|val| val.as_object().map(|obj| !obj.contains_key("tab_bar_layout")))
             .unwrap_or(false);
         let mut settings: AppSettings = persist::read_json_or_default(&path);
-        let toolbar_priority =
-            legacy_no_tab_bar && settings.toolbar_layout.iter().any(|k| k == "new-tab");
-        let (tab_bar, toolbar) = reconcile_chrome_layouts(
+        let priority = if legacy_no_tab_bar && settings.toolbar_layout.iter().any(|k| k == "new-tab") {
+            LayoutPriority::Toolbar
+        } else {
+            LayoutPriority::TabBar
+        };
+        let (tab_bar, tab_bar_right, toolbar) = reconcile_chrome_layouts(
             &settings.tab_bar_layout,
+            &settings.tab_bar_right_layout,
             &settings.toolbar_layout,
-            toolbar_priority,
+            priority,
         );
         settings.tab_bar_layout = tab_bar;
+        settings.tab_bar_right_layout = tab_bar_right;
         settings.toolbar_layout = toolbar;
         Self {
             path: Some(path),
@@ -489,21 +546,33 @@ impl SettingsStore {
             self.settings.theme = theme;
         }
         let tab_bar_updated = patch.tab_bar_layout.is_some();
+        let tab_bar_right_updated = patch.tab_bar_right_layout.is_some();
         let toolbar_updated = patch.toolbar_layout.is_some();
         if let Some(layout) = patch.tab_bar_layout {
             self.settings.tab_bar_layout = layout;
         }
+        if let Some(layout) = patch.tab_bar_right_layout {
+            self.settings.tab_bar_right_layout = layout;
+        }
         if let Some(layout) = patch.toolbar_layout {
             self.settings.toolbar_layout = layout;
         }
-        if tab_bar_updated || toolbar_updated {
-            let toolbar_priority = toolbar_updated && !tab_bar_updated;
-            let (tab_bar, toolbar) = reconcile_chrome_layouts(
+        if tab_bar_updated || tab_bar_right_updated || toolbar_updated {
+            let priority = if tab_bar_right_updated && !tab_bar_updated && !toolbar_updated {
+                LayoutPriority::TabBarRight
+            } else if toolbar_updated && !tab_bar_updated && !tab_bar_right_updated {
+                LayoutPriority::Toolbar
+            } else {
+                LayoutPriority::TabBar
+            };
+            let (tab_bar, tab_bar_right, toolbar) = reconcile_chrome_layouts(
                 &self.settings.tab_bar_layout,
+                &self.settings.tab_bar_right_layout,
                 &self.settings.toolbar_layout,
-                toolbar_priority,
+                priority,
             );
             self.settings.tab_bar_layout = tab_bar;
+            self.settings.tab_bar_right_layout = tab_bar_right;
             self.settings.toolbar_layout = toolbar;
         }
         if let Some(mode) = patch.downloads_button_mode {
@@ -520,9 +589,10 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::{
-        default_tab_bar_layout, default_toolbar_layout, reconcile_chrome_layouts,
-        AddressSuggestionsMode, AppSettings, DownloadsButtonMode, HistoryOpenMode, Language,
-        SearchEngine, SettingsPatch, SettingsStore, TabPosition, Theme,
+        default_tab_bar_layout, default_tab_bar_right_layout, default_toolbar_layout,
+        reconcile_chrome_layouts, AddressSuggestionsMode, AppSettings, DownloadsButtonMode,
+        HistoryOpenMode, Language, LayoutPriority, SearchEngine, SettingsPatch, SettingsStore,
+        TabPosition, Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -561,8 +631,8 @@ mod tests {
                 "back".to_string(),
                 "tabs".to_string(),
                 "spacer".to_string(),
-                "new-tab".to_string(),
             ]),
+            tab_bar_right_layout: Some(vec!["new-tab".to_string(), "downloads".to_string()]),
             toolbar_layout: Some(vec![
                 "urlbar".to_string(),
                 "spacer".to_string(),
@@ -583,7 +653,8 @@ mod tests {
         assert!(!got.newtab_suggestions_enabled);
         assert_eq!(got.language, Language::Uk);
         assert_eq!(got.theme, Theme::Light);
-        assert_eq!(got.tab_bar_layout, vec!["back", "tabs", "spacer", "new-tab"]);
+        assert_eq!(got.tab_bar_layout, vec!["back", "tabs", "spacer"]);
+        assert_eq!(got.tab_bar_right_layout, vec!["new-tab", "downloads"]);
         assert_eq!(got.toolbar_layout, vec!["urlbar", "spacer", "settings"]);
         assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Auto);
         assert_eq!(got.history_open_mode, HistoryOpenMode::Popup);
@@ -614,6 +685,7 @@ mod tests {
         assert_eq!(loaded.language, Language::En);
         assert_eq!(loaded.theme, Theme::Dark);
         assert_eq!(loaded.tab_bar_layout, default_tab_bar_layout());
+        assert_eq!(loaded.tab_bar_right_layout, default_tab_bar_right_layout());
         assert_eq!(loaded.toolbar_layout, default_toolbar_layout());
         assert_eq!(loaded.downloads_button_mode, DownloadsButtonMode::Always);
         assert_eq!(loaded.history_open_mode, HistoryOpenMode::Tab);
@@ -650,12 +722,13 @@ mod tests {
     }
 
     #[test]
-    fn reconciles_two_zones_dedupes_spacers_and_anchors() {
-        let (bar, tb) = reconcile_chrome_layouts(&[], &[], false);
+    fn reconciles_three_zones_dedupes_spacers_and_anchors() {
+        let (bar, right, tb) = reconcile_chrome_layouts(&[], &[], &[], LayoutPriority::TabBar);
         assert_eq!(bar, default_tab_bar_layout());
+        assert!(right.is_empty());
         assert_eq!(tb, default_toolbar_layout());
 
-        let (bar, tb) = reconcile_chrome_layouts(
+        let (bar, right, tb) = reconcile_chrome_layouts(
             &[
                 " Back ".to_string(),
                 "unknown".to_string(),
@@ -666,42 +739,60 @@ mod tests {
             ],
             &[
                 "tabs".to_string(),
-                "back".to_string(),
-                "forward".to_string(),
-                "new-tab".to_string(),
-                "spacer".to_string(),
-                "spacer".to_string(),
-                "downloads".to_string(),
-                "downloads".to_string(),
-            ],
-            false,
-        );
-        assert_eq!(bar, vec!["back", "tabs", "spacer", "new-tab"]);
-        assert_eq!(tb, vec!["forward", "urlbar", "spacer", "spacer", "downloads"]);
-
-        let (bar, tb) = reconcile_chrome_layouts(
-            &[
-                "tabs".to_string(),
                 "urlbar".to_string(),
                 "new-tab".to_string(),
+                "settings".to_string(),
+                "spacer".to_string(),
+                "bogus".to_string(),
             ],
+            &[
+                "tabs".to_string(),
+                "back".to_string(),
+                "forward".to_string(),
+                "settings".to_string(),
+                "spacer".to_string(),
+                "downloads".to_string(),
+                "downloads".to_string(),
+            ],
+            LayoutPriority::TabBar,
+        );
+        assert_eq!(bar, vec!["back", "tabs", "spacer", "new-tab"]);
+        assert_eq!(right, vec!["settings", "spacer"]);
+        assert_eq!(tb, vec!["forward", "urlbar", "spacer", "downloads"]);
+
+        let (bar, right, tb) = reconcile_chrome_layouts(
+            &["tabs".to_string(), "urlbar".to_string(), "new-tab".to_string()],
+            &["settings".to_string()],
             &[],
-            false,
+            LayoutPriority::TabBar,
         );
         assert_eq!(bar, vec!["tabs", "urlbar", "new-tab"]);
+        assert_eq!(right, vec!["settings"]);
         assert!(tb.is_empty());
 
-        let (bar, tb) = reconcile_chrome_layouts(
-            &["new-tab".to_string(), "settings".to_string()],
-            &["urlbar".to_string(), "tabs".to_string()],
-            false,
+        let (bar, right, tb) = reconcile_chrome_layouts(
+            &["tabs".to_string(), "settings".to_string()],
+            &["settings".to_string(), "new-tab".to_string()],
+            &["urlbar".to_string(), "new-tab".to_string()],
+            LayoutPriority::TabBarRight,
         );
-        assert_eq!(bar, vec!["tabs", "new-tab", "settings"]);
+        assert_eq!(bar, vec!["tabs"]);
+        assert_eq!(right, vec!["settings", "new-tab"]);
         assert_eq!(tb, vec!["urlbar"]);
 
-        let many_spacers: Vec<String> = (0..6).map(|_| "spacer".to_string()).collect();
-        let (bar, tb) = reconcile_chrome_layouts(&many_spacers, &many_spacers, false);
-        let total_spacers = bar.iter().chain(tb.iter()).filter(|k| k.as_str() == "spacer").count();
+        let many_spacers: Vec<String> = (0..5).map(|_| "spacer".to_string()).collect();
+        let (bar, right, tb) = reconcile_chrome_layouts(
+            &many_spacers,
+            &many_spacers,
+            &many_spacers,
+            LayoutPriority::TabBar,
+        );
+        let total_spacers = bar
+            .iter()
+            .chain(right.iter())
+            .chain(tb.iter())
+            .filter(|k| k.as_str() == "spacer")
+            .count();
         assert_eq!(total_spacers, 8);
         assert!(bar.iter().any(|k| k == "tabs"));
         assert!(tb.iter().any(|k| k == "urlbar"));
@@ -710,39 +801,46 @@ mod tests {
     #[test]
     fn recovers_from_corrupt_layouts_in_settings_json() {
         let dir = temp_dir("settings-layouts-corrupt");
-        let wrong_type = r#"{"tab_bar_layout": 42, "toolbar_layout": "not-an-array"}"#;
+        let wrong_type = r#"{"tab_bar_layout": 42, "tab_bar_right_layout": "bad", "toolbar_layout": "not-an-array"}"#;
         fs::write(dir.join("settings.json"), wrong_type).unwrap();
         let got = SettingsStore::load(dir.clone()).get();
         assert_eq!(got.tab_bar_layout, default_tab_bar_layout());
+        assert!(got.tab_bar_right_layout.is_empty());
         assert_eq!(got.toolbar_layout, default_toolbar_layout());
 
-        let mixed = r#"{"tab_bar_layout": ["bogus", "settings"], "toolbar_layout": [123, null, "reload", "bogus", "settings", "urlbar", "tabs"]}"#;
+        let mixed = r#"{"tab_bar_layout": ["bogus", "settings"], "tab_bar_right_layout": ["tabs", "urlbar", "downloads", "settings", "bogus"], "toolbar_layout": [123, null, "reload", "bogus", "downloads", "urlbar", "tabs"]}"#;
         fs::write(dir.join("settings.json"), mixed).unwrap();
         let got = SettingsStore::load(dir.clone()).get();
         assert_eq!(got.tab_bar_layout, vec!["tabs", "settings"]);
+        assert_eq!(got.tab_bar_right_layout, vec!["downloads"]);
         assert_eq!(got.toolbar_layout, vec!["reload", "urlbar"]);
 
-        let empty = r#"{"tab_bar_layout": [], "toolbar_layout": []}"#;
+        let empty = r#"{"tab_bar_layout": [], "tab_bar_right_layout": [], "toolbar_layout": []}"#;
         fs::write(dir.join("settings.json"), empty).unwrap();
         let got = SettingsStore::load(dir.clone()).get();
         assert_eq!(got.tab_bar_layout, default_tab_bar_layout());
+        assert!(got.tab_bar_right_layout.is_empty());
         assert_eq!(got.toolbar_layout, default_toolbar_layout());
 
         let mut store = SettingsStore::load(dir.clone());
         let moved = store.update(SettingsPatch {
             tab_bar_layout: Some(vec!["tabs".to_string(), "urlbar".to_string()]),
+            tab_bar_right_layout: Some(vec!["new-tab".to_string()]),
             toolbar_layout: Some(vec![]),
             ..Default::default()
         });
         assert_eq!(moved.tab_bar_layout, vec!["tabs", "urlbar"]);
+        assert_eq!(moved.tab_bar_right_layout, vec!["new-tab"]);
         assert!(moved.toolbar_layout.is_empty());
 
         let reset = store.update(SettingsPatch {
             tab_bar_layout: Some(default_tab_bar_layout()),
+            tab_bar_right_layout: Some(default_tab_bar_right_layout()),
             toolbar_layout: Some(default_toolbar_layout()),
             ..Default::default()
         });
         assert_eq!(reset.tab_bar_layout, default_tab_bar_layout());
+        assert!(reset.tab_bar_right_layout.is_empty());
         assert_eq!(reset.toolbar_layout, default_toolbar_layout());
 
         let _ = fs::remove_dir_all(&dir);

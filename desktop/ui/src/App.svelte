@@ -32,6 +32,7 @@
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
     DEFAULT_TAB_BAR_LAYOUT,
+    DEFAULT_TAB_BAR_RIGHT_LAYOUT,
     DEFAULT_TOOLBAR_LAYOUT,
     internalPageForUrl,
     sanitizeChromeLayouts,
@@ -80,8 +81,9 @@
   let pageZoom = $derived(nav.zoom ?? 1);
   let lang = $derived(normalizeLang(settings.language));
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
-  let chromeLayouts = $derived(sanitizeChromeLayouts(settings.tab_bar_layout, settings.toolbar_layout));
+  let chromeLayouts = $derived(sanitizeChromeLayouts(settings.tab_bar_layout, settings.tab_bar_right_layout, settings.toolbar_layout));
   let tabBarLayout = $derived(chromeLayouts.tab_bar_layout);
+  let tabBarRightLayout = $derived(chromeLayouts.tab_bar_right_layout);
   let toolbarLayout = $derived(chromeLayouts.toolbar_layout);
   let toolbarCollapsed = $derived(settings.tab_position === "top" && !customizingToolbar && toolbarLayout.length === 0);
   let urlbarRef = $derived(settings.tab_position === "top" && tabBarLayout.includes("urlbar") ? tabBarRef : toolbarRef);
@@ -169,14 +171,15 @@
       .catch(() => {});
   }
 
-  function updateLayouts(tab_bar_layout, toolbar_layout) {
-    const clean = sanitizeChromeLayouts(tab_bar_layout, toolbar_layout);
+  function updateLayouts(tab_bar_layout, tab_bar_right_layout, toolbar_layout) {
+    const clean = sanitizeChromeLayouts(tab_bar_layout, tab_bar_right_layout, toolbar_layout);
     updateSetting(clean);
   }
 
   function resetLayouts() {
     updateSetting({
       tab_bar_layout: [...DEFAULT_TAB_BAR_LAYOUT],
+      tab_bar_right_layout: [...DEFAULT_TAB_BAR_RIGHT_LAYOUT],
       toolbar_layout: [...DEFAULT_TOOLBAR_LAYOUT],
     });
   }
@@ -646,6 +649,7 @@
     {settings}
     {activeInternalPage}
     {tabBarLayout}
+    {tabBarRightLayout}
     {toolbarLayout}
     customizing={customizingToolbar}
     {historyPopupOpen}
@@ -699,6 +703,7 @@
     {windowControlsMode}
     {lang}
     {tabBarLayout}
+    {tabBarRightLayout}
     {toolbarLayout}
     customizing={customizingToolbar}
     bind:this={toolbarRef}

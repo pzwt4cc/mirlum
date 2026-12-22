@@ -13,6 +13,7 @@ export const HISTORY_POPUP_OVERLAY_HEIGHT = 348;
 export const MAX_LAYOUT_SPACERS = 8;
 
 export const DEFAULT_TAB_BAR_LAYOUT = ["tabs", "new-tab"];
+export const DEFAULT_TAB_BAR_RIGHT_LAYOUT = [];
 
 export const DEFAULT_TOOLBAR_LAYOUT = [
   "back",
@@ -56,7 +57,7 @@ export function clearTbDrag() {
   tbDrag.key = null;
 }
 
-function filterZone(raw, allowTabs, seen, state) {
+function filterZone(raw, allowTabs, allowUrlbar, seen, state) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   for (const item of raw) {
@@ -64,6 +65,7 @@ function filterZone(raw, allowTabs, seen, state) {
     const key = item.trim().toLowerCase();
     if (!VALID_CHROME_KEYS.has(key)) continue;
     if (key === "tabs" && !allowTabs) continue;
+    if (key === "urlbar" && !allowUrlbar) continue;
     if (key === "spacer") {
       if (state.spacers >= MAX_LAYOUT_SPACERS) continue;
       state.spacers += 1;
@@ -86,20 +88,28 @@ function insertUrlbar(toolbar) {
   toolbar.splice(insertAt, 0, "urlbar");
 }
 
-export function sanitizeChromeLayouts(rawTabBar, rawToolbar, toolbarPriority = false) {
+export function sanitizeChromeLayouts(rawTabBar, rawTabBarRight, rawToolbar, priority = "tab-bar") {
   const safeBar = Array.isArray(rawTabBar) ? rawTabBar : DEFAULT_TAB_BAR_LAYOUT;
+  const safeRight = Array.isArray(rawTabBarRight) ? rawTabBarRight : DEFAULT_TAB_BAR_RIGHT_LAYOUT;
   const safeTb = Array.isArray(rawToolbar) ? rawToolbar : DEFAULT_TOOLBAR_LAYOUT;
   const seen = new Set();
   const state = { spacers: 0 };
   let tabBar;
+  let tabBarRight;
   let toolbar;
 
-  if (toolbarPriority) {
-    toolbar = filterZone(safeTb, false, seen, state);
-    tabBar = filterZone(safeBar, true, seen, state);
+  if (priority === "tab-bar-right") {
+    tabBarRight = filterZone(safeRight, false, false, seen, state);
+    tabBar = filterZone(safeBar, true, true, seen, state);
+    toolbar = filterZone(safeTb, false, true, seen, state);
+  } else if (priority === "toolbar") {
+    toolbar = filterZone(safeTb, false, true, seen, state);
+    tabBar = filterZone(safeBar, true, true, seen, state);
+    tabBarRight = filterZone(safeRight, false, false, seen, state);
   } else {
-    tabBar = filterZone(safeBar, true, seen, state);
-    toolbar = filterZone(safeTb, false, seen, state);
+    tabBar = filterZone(safeBar, true, true, seen, state);
+    tabBarRight = filterZone(safeRight, false, false, seen, state);
+    toolbar = filterZone(safeTb, false, true, seen, state);
   }
 
   if (tabBar.length === 0) {
@@ -130,7 +140,7 @@ export function sanitizeChromeLayouts(rawTabBar, rawToolbar, toolbarPriority = f
     insertUrlbar(toolbar);
   }
 
-  return { tab_bar_layout: tabBar, toolbar_layout: toolbar };
+  return { tab_bar_layout: tabBar, tab_bar_right_layout: tabBarRight, toolbar_layout: toolbar };
 }
 
 export function buildLayoutEntries(layout) {
@@ -142,72 +152,82 @@ export function buildLayoutEntries(layout) {
   }));
 }
 
-export function countLayoutSpacers(tabBar, toolbar) {
+export function countLayoutSpacers(tabBar, tabBarRight, toolbar) {
   let total = 0;
   for (const k of tabBar) if (k === "spacer") total += 1;
+  for (const k of tabBarRight) if (k === "spacer") total += 1;
   for (const k of toolbar) if (k === "spacer") total += 1;
   return total;
 }
 
-export function hiddenChromeKeys(tabBar, toolbar) {
-  const present = new Set([...tabBar, ...toolbar]);
+export function hiddenChromeKeys(tabBar, tabBarRight, toolbar) {
+  const present = new Set([...tabBar, ...tabBarRight, ...toolbar]);
   const items = CHROME_SINGLETON_KEYS.filter((k) => k !== "urlbar" && !present.has(k));
-  if (countLayoutSpacers(tabBar, toolbar) < MAX_LAYOUT_SPACERS) items.push("spacer");
+  if (countLayoutSpacers(tabBar, tabBarRight, toolbar) < MAX_LAYOUT_SPACERS) items.push("spacer");
   return items;
 }
 
-export function moveChromeItem(tabBar, toolbar, drag, toZone, toIndex) {
+function zoneArray(zone, bar, right, tb) {
+  if (zone === "tab-bar") return bar;
+  if (zone === "tab-bar-right") return right;
+  if (zone === "toolbar") return tb;
+  return null;
+}
+
+export function moveChromeItem(tabBar, tabBarRight, toolbar, drag, toZone, toIndex) {
   const nextBar = [...tabBar];
+  const nextRight = [...tabBarRight];
   const nextTb = [...toolbar];
-  if (!drag?.key) return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
-  if (drag.key === "tabs") return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+  const unchanged = () => ({ tab_bar_layout: [...tabBar], tab_bar_right_layout: [...tabBarRight], toolbar_layout: [...toolbar] });
+  if (!drag?.key || drag.key === "tabs") return unchanged();
+  if (toZone === "tab-bar-right" && drag.key === "urlbar") return unchanged();
+  const toArr = zoneArray(toZone, nextBar, nextRight, nextTb);
+  if (!toArr) return unchanged();
 
   if (drag.kind === "palette") {
-    if (drag.key === "spacer" && countLayoutSpacers(nextBar, nextTb) >= MAX_LAYOUT_SPACERS) {
-      return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+    if (drag.key === "spacer" && countLayoutSpacers(nextBar, nextRight, nextTb) >= MAX_LAYOUT_SPACERS) {
+      return unchanged();
     }
-    if (drag.key !== "spacer" && (nextBar.includes(drag.key) || nextTb.includes(drag.key))) {
-      return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+    if (
+      drag.key !== "spacer" &&
+      (nextBar.includes(drag.key) || nextRight.includes(drag.key) || nextTb.includes(drag.key))
+    ) {
+      return unchanged();
     }
-    const target = toZone === "tab-bar" ? nextBar : nextTb;
-    const insertAt = Math.max(0, Math.min(target.length, toIndex));
-    target.splice(insertAt, 0, drag.key);
-    return sanitizeChromeLayouts(nextBar, nextTb);
+    const insertAt = Math.max(0, Math.min(toArr.length, toIndex));
+    toArr.splice(insertAt, 0, drag.key);
+    return sanitizeChromeLayouts(nextBar, nextRight, nextTb, toZone);
   }
 
-  if (drag.kind !== "item" || (drag.zone !== "tab-bar" && drag.zone !== "toolbar")) {
-    return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
-  }
-
-  const fromArr = drag.zone === "tab-bar" ? nextBar : nextTb;
-  const toArr = toZone === "tab-bar" ? nextBar : nextTb;
+  if (drag.kind !== "item") return unchanged();
+  const fromArr = zoneArray(drag.zone, nextBar, nextRight, nextTb);
+  if (!fromArr) return unchanged();
   const fromIdx = drag.index;
-  if (fromIdx === null || fromIdx < 0 || fromIdx >= fromArr.length) {
-    return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
-  }
+  if (fromIdx === null || fromIdx < 0 || fromIdx >= fromArr.length) return unchanged();
   const [moved] = fromArr.splice(fromIdx, 1);
-  if (!moved || moved === "tabs") return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+  if (!moved || moved === "tabs") return unchanged();
+  if (toZone === "tab-bar-right" && moved === "urlbar") return unchanged();
 
   let insertAt = toIndex;
   if (drag.zone === toZone && fromIdx < insertAt) insertAt -= 1;
   insertAt = Math.max(0, Math.min(toArr.length, insertAt));
-  if (drag.zone === toZone && insertAt === fromIdx) {
-    return { tab_bar_layout: [...tabBar], toolbar_layout: [...toolbar] };
-  }
+  if (drag.zone === toZone && insertAt === fromIdx) return unchanged();
   toArr.splice(insertAt, 0, moved);
-  return sanitizeChromeLayouts(nextBar, nextTb, toZone === "toolbar" && drag.zone !== toZone);
+  return sanitizeChromeLayouts(nextBar, nextRight, nextTb, toZone);
 }
 
-export function removeChromeItem(tabBar, toolbar, zone, index) {
+export function removeChromeItem(tabBar, tabBarRight, toolbar, zone, index) {
   const nextBar = [...tabBar];
+  const nextRight = [...tabBarRight];
   const nextTb = [...toolbar];
-  const arr = zone === "tab-bar" ? nextBar : nextTb;
+  const arr = zoneArray(zone, nextBar, nextRight, nextTb);
+  if (!arr) return { tab_bar_layout: nextBar, tab_bar_right_layout: nextRight, toolbar_layout: nextTb };
   const key = arr[index];
   if (!key || key === "tabs" || key === "urlbar") {
-    return { tab_bar_layout: nextBar, toolbar_layout: nextTb };
+    return { tab_bar_layout: nextBar, tab_bar_right_layout: nextRight, toolbar_layout: nextTb };
   }
   arr.splice(index, 1);
-  return sanitizeChromeLayouts(nextBar, nextTb);
+  return sanitizeChromeLayouts(nextBar, nextRight, nextTb);
 }
 
 const BTN_TO_KEY = {

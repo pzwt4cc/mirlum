@@ -38,6 +38,7 @@
     windowControlsMode = "full",
     lang = "en",
     tabBarLayout = ["tabs", "new-tab"],
+    tabBarRightLayout = [],
     toolbarLayout = [],
     customizing = false,
     onOpenUrl = () => {},
@@ -84,7 +85,7 @@
       : toolbarLayout
   );
   let layoutEntries = $derived(buildLayoutEntries(displayLayout));
-  let hiddenKeys = $derived(hiddenChromeKeys(tabBarLayout, toolbarLayout));
+  let hiddenKeys = $derived(hiddenChromeKeys(tabBarLayout, tabBarRightLayout, toolbarLayout));
   let historyPopupItems = $derived.by(() => {
     const q = historyQuery.trim().toLowerCase();
     const list = q
@@ -136,19 +137,20 @@
   }
 
   function removeItemAt(index) {
-    const next = removeChromeItem(tabBarLayout, toolbarLayout, "toolbar", index);
-    onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
+    const next = removeChromeItem(tabBarLayout, tabBarRightLayout, toolbarLayout, "toolbar", index);
+    onUpdateLayouts(next.tab_bar_layout, next.tab_bar_right_layout, next.toolbar_layout);
   }
 
   function appendPaletteKey(key) {
     const next = moveChromeItem(
       tabBarLayout,
+      tabBarRightLayout,
       toolbarLayout,
       { kind: "palette", zone: null, index: null, key },
       "toolbar",
       toolbarLayout.length
     );
-    onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
+    onUpdateLayouts(next.tab_bar_layout, next.tab_bar_right_layout, next.toolbar_layout);
   }
 
   function startItemDrag(index, key, event) {
@@ -219,8 +221,8 @@
     const drag = { ...tbDrag };
     clearDragState();
     clearTbDrag();
-    const next = moveChromeItem(tabBarLayout, toolbarLayout, drag, "toolbar", toIndex);
-    onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
+    const next = moveChromeItem(tabBarLayout, tabBarRightLayout, toolbarLayout, drag, "toolbar", toIndex);
+    onUpdateLayouts(next.tab_bar_layout, next.tab_bar_right_layout, next.toolbar_layout);
   }
 
   function onToolbarDragOver(event) {
@@ -241,8 +243,8 @@
     const drag = { ...tbDrag };
     clearDragState();
     clearTbDrag();
-    const next = moveChromeItem(tabBarLayout, toolbarLayout, drag, "toolbar", toolbarLayout.length);
-    onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
+    const next = moveChromeItem(tabBarLayout, tabBarRightLayout, toolbarLayout, drag, "toolbar", toolbarLayout.length);
+    onUpdateLayouts(next.tab_bar_layout, next.tab_bar_right_layout, next.toolbar_layout);
   }
 
   function onPaletteDragOver(event) {
@@ -261,8 +263,8 @@
     clearDragState();
     clearTbDrag();
     if (zone && index !== null) {
-      const next = removeChromeItem(tabBarLayout, toolbarLayout, zone, index);
-      onUpdateLayouts(next.tab_bar_layout, next.toolbar_layout);
+      const next = removeChromeItem(tabBarLayout, tabBarRightLayout, toolbarLayout, zone, index);
+      onUpdateLayouts(next.tab_bar_layout, next.tab_bar_right_layout, next.toolbar_layout);
     }
   }
 

@@ -2122,6 +2122,39 @@ svg * {
     box-shadow: inset 2px 0 0 var(--accent);
 }
 
+.tab-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 0 0 auto;
+    flex-shrink: 0;
+}
+
+.tab-bar-right.is-empty:not(.customizing) {
+    display: none;
+}
+
+.tab-bar-right.customizing.drop-end:not(.is-empty) {
+    box-shadow: inset -2px 0 0 var(--accent);
+}
+
+.tab-bar-right-empty {
+    width: 34px;
+    height: 24px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--accent-soft);
+    opacity: 0.72;
+    flex: 0 0 34px;
+    flex-shrink: 0;
+}
+
+.tab-bar-right-empty.drag-over {
+    opacity: 1;
+    border-color: var(--border-focus);
+    background: var(--bg-surface-hover);
+}
+
 .chrome[data-tab-position="top"] .tab-bar.has-urlbar .tab-list {
     max-width: 55%;
 }

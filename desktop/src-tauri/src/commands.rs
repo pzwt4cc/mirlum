@@ -84,7 +84,7 @@ pub(crate) fn update_settings(
     patch: settings::SettingsPatch,
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
-    let layout_changed = patch.toolbar_layout.is_some() || patch.tab_bar_layout.is_some();
+    let layout_changed = patch.toolbar_layout.is_some() || patch.tab_bar_layout.is_some() || patch.tab_bar_right_layout.is_some();
     let adblock_changed = patch.adblock_enabled.is_some();
     let theme_changed = patch.theme.is_some();
     let next = app

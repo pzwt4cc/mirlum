@@ -146,6 +146,11 @@ const DICT = {
     tbTabPosition: "Tab position",
     tbAdblock: "Ad blocker",
     tbSpacer: "Flexible space",
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    pasteAndGo: "Paste and Go",
+    selectAll: "Select All",
   },
   ru: {
     newTab: "Новая вкладка",
@@ -288,6 +293,11 @@ const DICT = {
     tbTabPosition: "Положение вкладок",
     tbAdblock: "Блокировщик",
     tbSpacer: "Гибкий отступ",
+    cut: "Вырезать",
+    copy: "Копировать",
+    paste: "Вставить",
+    pasteAndGo: "Вставить и перейти",
+    selectAll: "Выделить всё",
   },
   uk: {
     newTab: "Нова вкладка",
@@ -430,6 +440,11 @@ const DICT = {
     tbTabPosition: "Розташування вкладок",
     tbAdblock: "Блокувальник",
     tbSpacer: "Гнучкий відступ",
+    cut: "Вирізати",
+    copy: "Копіювати",
+    paste: "Вставити",
+    pasteAndGo: "Вставити та перейти",
+    selectAll: "Виділити все",
   },
 };
 

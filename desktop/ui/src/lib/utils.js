@@ -8,7 +8,8 @@ export const SUGGESTION_MAX_HEIGHT = 300;
 export const FIND_BAR_HEIGHT = 44;
 export const MENU_OVERLAY_HEIGHT = 220;
 export const ZOOM_POPUP_OVERLAY_HEIGHT = 56;
-export const TOOLBAR_MENU_OVERLAY_HEIGHT = 96;
+export const TOOLBAR_MENU_OVERLAY_HEIGHT = 56;
+export const INPUT_MENU_OVERLAY_HEIGHT = 200;
 export const CUSTOMIZE_OVERLAY_HEIGHT = 132;
 export const MAX_TOOLBAR_SPACERS = 8;
 

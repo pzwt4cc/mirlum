@@ -1709,6 +1709,8 @@ pub fn run() {
             commands::get_tab_position,
             commands::set_tab_position,
             commands::set_ui_overlay,
+            commands::clipboard_read_text,
+            commands::clipboard_write_text,
             commands::get_downloads,
             commands::download_cancel,
             commands::download_open,

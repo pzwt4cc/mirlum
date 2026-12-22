@@ -26,6 +26,7 @@
     INTERNAL_SETTINGS,
     MENU_OVERLAY_HEIGHT,
     CUSTOMIZE_OVERLAY_HEIGHT,
+    INPUT_MENU_OVERLAY_HEIGHT,
     TOOLBAR_MENU_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
@@ -39,6 +40,7 @@
   let newTabRef = $state(null);
   let settingsRef = $state(null);
   let findInputEl = $state(null);
+  let inputCtxMenuEl = $state(null);
 
   let findOpen = $state(false);
   let findQuery = $state("");
@@ -52,6 +54,7 @@
   let zoomPopupOpen = $state(false);
   let toolbarMenuOpen = $state(false);
   let customizingToolbar = $state(false);
+  let inputCtxMenu = $state(null);
   let windowControlsMode = $state("full");
   let wheelAccum = 0;
   let wheelLastAt = 0;
@@ -114,6 +117,8 @@
     let height = 0;
     if (suggestOverlayHeight > 0) {
       height = suggestOverlayHeight;
+    } else if (inputCtxMenu && (inputCtxMenu.isAddressBar || inputCtxMenu.isFindInput)) {
+      height = INPUT_MENU_OVERLAY_HEIGHT;
     } else if (customizingToolbar) {
       height = CUSTOMIZE_OVERLAY_HEIGHT;
     } else if (toolbarMenuOpen) {
@@ -252,6 +257,10 @@
     if (settingsRef?.handleEscape()) return true;
     if (newTabRef?.handleEscape()) return true;
     if (tabBarRef?.handleEscape()) return true;
+    if (inputCtxMenu) {
+      closeInputContextMenu();
+      return true;
+    }
     if (toolbarRef?.closeContextMenu()) {
       return true;
     }
@@ -370,14 +379,136 @@
     }
   }
 
+  function closeInputContextMenu() {
+    if (!inputCtxMenu) return;
+    inputCtxMenu = null;
+    syncOverlayHeight();
+  }
+
+  async function readClipboardText() {
+    try {
+      const text = await invoke("clipboard_read_text");
+      return typeof text === "string" ? text : "";
+    } catch {
+      try {
+        return await navigator.clipboard.readText();
+      } catch {
+        return "";
+      }
+    }
+  }
+
+  async function writeClipboardText(text) {
+    try {
+      await invoke("clipboard_write_text", { text });
+    } catch {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {}
+    }
+  }
+
+  function replaceSelectionText(menu, text) {
+    const el = menu.el;
+    if (!el || !el.isConnected) return;
+    el.focus();
+    if (menu.isEditable) {
+      if (text) document.execCommand("insertText", false, text);
+      else document.execCommand("delete", false);
+      return;
+    }
+    if (typeof el.setRangeText === "function") {
+      el.setRangeText(text, menu.start, menu.end, text ? "end" : "start");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+
+  async function runInputCtxAction(action) {
+    const menu = inputCtxMenu;
+    closeInputContextMenu();
+    if (!menu || !menu.el?.isConnected) return;
+    if (action === "cut") {
+      if (!menu.hasSelection || menu.readOnly) return;
+      await writeClipboardText(menu.selectedText);
+      replaceSelectionText(menu, "");
+    } else if (action === "copy") {
+      if (!menu.hasSelection) return;
+      await writeClipboardText(menu.selectedText);
+    } else if (action === "paste") {
+      if (menu.readOnly) return;
+      const text = await readClipboardText();
+      if (text) replaceSelectionText(menu, text);
+    } else if (action === "paste-go") {
+      const text = (await readClipboardText()).trim();
+      if (!text) return;
+      menu.el.blur();
+      openUrl(text, false);
+    } else if (action === "select-all") {
+      menu.el.focus();
+      if (menu.isEditable) {
+        const range = document.createRange();
+        range.selectNodeContents(menu.el);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      } else if (typeof menu.el.select === "function") {
+        menu.el.select();
+      }
+    }
+  }
+
   function onGlobalContextmenu(event) {
     if (event.defaultPrevented) return;
-    const el = event.target instanceof Element ? event.target : null;
-    if (el?.closest('input, textarea, [contenteditable="true"]')) return;
+    const rawTarget = event.target instanceof Element ? event.target : null;
+    const el = rawTarget?.closest('input, textarea, [contenteditable="true"]');
     event.preventDefault();
+    if (!el || el.disabled) {
+      closeInputContextMenu();
+      return;
+    }
+    if (el.id === "address-input" && customizingToolbar) return;
+    toolbarRef?.closeContextMenu();
+    toolbarRef?.closeZoomPopup();
+    toolbarRef?.hideSuggestions();
+    tabBarRef?.hideMenus();
+
+    const isEditable = el.getAttribute("contenteditable") === "true";
+    const isAddressBar = el.id === "address-input";
+    const isFindInput = el.id === "find-input";
+    const readOnly = Boolean(el.readOnly);
+    let start = 0;
+    let end = 0;
+    let selectedText = "";
+    if (isEditable) {
+      selectedText = window.getSelection()?.toString() || "";
+    } else if (typeof el.selectionStart === "number" && typeof el.selectionEnd === "number") {
+      start = el.selectionStart;
+      end = el.selectionEnd;
+      selectedText = (el.value || "").slice(start, end);
+    }
+    const menuH = isAddressBar ? 182 : 150;
+    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 196));
+    const y = Math.max(8, Math.min(event.clientY, window.innerHeight - menuH - 8));
+    inputCtxMenu = {
+      x,
+      y,
+      el,
+      isAddressBar,
+      isFindInput,
+      isEditable,
+      readOnly,
+      start,
+      end,
+      selectedText,
+      hasSelection: selectedText.length > 0,
+    };
+    syncOverlayHeight();
   }
 
   function onGlobalClick(event) {
+    if (inputCtxMenu && inputCtxMenuEl && !inputCtxMenuEl.contains(event.target)) {
+      closeInputContextMenu();
+    }
     tabBarRef?.handleOutsideClick(event.target);
     settingsRef?.handleOutsideClick(event.target);
     toolbarRef?.handleOutsideClick(event.target);
@@ -417,6 +548,8 @@
     document.addEventListener("click", onGlobalClick);
     document.addEventListener("contextmenu", onGlobalContextmenu);
     window.addEventListener("wheel", onGlobalWheel, { passive: false });
+    window.addEventListener("blur", closeInputContextMenu);
+    window.addEventListener("resize", closeInputContextMenu);
 
     invoke("get_window_controls_mode")
       .then((value) => {
@@ -435,6 +568,8 @@
       document.removeEventListener("click", onGlobalClick);
       document.removeEventListener("contextmenu", onGlobalContextmenu);
       window.removeEventListener("wheel", onGlobalWheel);
+      window.removeEventListener("blur", closeInputContextMenu);
+      window.removeEventListener("resize", closeInputContextMenu);
       for (const un of unlisteners) un();
     };
   });
@@ -727,4 +862,59 @@
       syncOverlayHeight();
     }}
   />
+
+  {#if inputCtxMenu}
+    <div
+      id="input-ctx-menu"
+      class="popover-menu"
+      role="menu"
+      tabindex="-1"
+      style:left={`${inputCtxMenu.x}px`}
+      style:top={`${inputCtxMenu.y}px`}
+      bind:this={inputCtxMenuEl}
+      onmousedown={(event) => event.preventDefault()}
+    >
+      <button
+        id="input-ctx-cut"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        disabled={!inputCtxMenu.hasSelection || inputCtxMenu.readOnly}
+        onclick={() => runInputCtxAction("cut")}
+      >{t("cut", lang)}</button>
+      <button
+        id="input-ctx-copy"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        disabled={!inputCtxMenu.hasSelection}
+        onclick={() => runInputCtxAction("copy")}
+      >{t("copy", lang)}</button>
+      <button
+        id="input-ctx-paste"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        disabled={inputCtxMenu.readOnly}
+        onclick={() => runInputCtxAction("paste")}
+      >{t("paste", lang)}</button>
+      {#if inputCtxMenu.isAddressBar}
+        <button
+          id="input-ctx-paste-go"
+          class="ctx-item"
+          type="button"
+          role="menuitem"
+          onclick={() => runInputCtxAction("paste-go")}
+        >{t("pasteAndGo", lang)}</button>
+      {/if}
+      <div class="ctx-divider" role="separator"></div>
+      <button
+        id="input-ctx-select-all"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        onclick={() => runInputCtxAction("select-all")}
+      >{t("selectAll", lang)}</button>
+    </div>
+  {/if}
 </div>

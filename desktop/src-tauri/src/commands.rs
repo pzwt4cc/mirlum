@@ -1232,6 +1232,52 @@ pub(crate) fn reload(app: AppHandle) -> Result<(), String> {
     content.reload().map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub(crate) async fn clipboard_read_text(app: AppHandle) -> Result<String, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let cb = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+        cb.request_text(move |_, text| {
+            let _ = tx.send(text.map(|s| s.to_string()).unwrap_or_default());
+        });
+    })
+    .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(2)))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+pub(crate) async fn clipboard_read_text(_app: AppHandle) -> Result<String, String> {
+    Err("unsupported".to_string())
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub(crate) async fn clipboard_write_text(app: AppHandle, text: String) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let cb = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+        cb.set_text(&text);
+        cb.store();
+        let _ = tx.send(());
+    })
+    .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(2)))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+pub(crate) async fn clipboard_write_text(_app: AppHandle, _text: String) -> Result<(), String> {
+    Err("unsupported".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::detect_window_controls_mode;

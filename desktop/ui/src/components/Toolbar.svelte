@@ -282,7 +282,7 @@
     event.preventDefault();
     hideSuggestions();
     closeZoomPopup();
-    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 204));
+    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 196));
     const y = isLeft ? 42 : 78;
     setCtxMenu({ x, y });
   }
@@ -598,11 +598,7 @@
       <Icon name="settings" />
     </button>
   {:else if key === "spacer"}
-    <div class={["tb-spacer", customizing && "tb-spacer-edit"]} aria-hidden="true">
-      {#if customizing}
-        <span class="tb-spacer-label">{t("tbSpacer", lang)}</span>
-      {/if}
-    </div>
+    <div class={["tb-spacer", customizing && "tb-spacer-edit"]} title={customizing ? t("tbSpacer", lang) : undefined} aria-hidden="true"></div>
   {/if}
 {/snippet}
 
@@ -687,19 +683,6 @@
     >
       <Icon name="pencil" />
       <span>{t("customizeToolbar", lang)}</span>
-    </button>
-    <button
-      id="toolbar-ctx-settings"
-      class="ctx-item"
-      type="button"
-      role="menuitem"
-      onclick={() => {
-        setCtxMenu(null);
-        onOpenInternal(INTERNAL_SETTINGS);
-      }}
-    >
-      <Icon name="settings" />
-      <span>{t("settings", lang)}</span>
     </button>
   </div>
 {/if}

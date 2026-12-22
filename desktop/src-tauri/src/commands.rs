@@ -248,15 +248,11 @@ pub(crate) fn set_ui_overlay(
     app: AppHandle,
     height: f64,
     bottom_height: Option<f64>,
-    popup_open: Option<bool>,
 ) -> Result<(), String> {
     if let Ok(mut guard) = app.state::<UiOverlay>().0.lock() {
         guard.0 = height.max(0.0);
         if let Some(bottom) = bottom_height {
             guard.1 = bottom.max(0.0);
-        }
-        if let Some(popup) = popup_open {
-            guard.2 = popup;
         }
     }
     if let Some(window) = app.get_window(WINDOW_LABEL) {

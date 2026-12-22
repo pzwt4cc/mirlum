@@ -30,9 +30,11 @@
     INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
+    MENU_OVERLAY_HEIGHT,
     CUSTOMIZE_OVERLAY_HEIGHT,
     HISTORY_POPUP_OVERLAY_HEIGHT,
     DOWNLOADS_POPUP_OVERLAY_HEIGHT,
+    ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
     DEFAULT_TAB_BAR_LAYOUT,
     DEFAULT_TAB_BAR_RIGHT_LAYOUT,
@@ -59,7 +61,6 @@
   let activeLibraryTab = $derived(activeInternalPage === INTERNAL_BOOKMARKS ? "bookmarks" : "history");
   let lastOverlayHeight = 0;
   let lastBottomOverlayHeight = 0;
-  let lastPopupOpen = false;
   let escapeHandledAt = 0;
   let suggestOverlayHeight = 0;
   let inputCtxGen = 0;
@@ -129,7 +130,6 @@
   let isLibrary = $derived(activeInternalPage === INTERNAL_HISTORY || activeInternalPage === INTERNAL_BOOKMARKS);
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
-  let isFullUi = $derived(isNewTab || isLibrary || isSettings || isDownloads);
   let pageZoom = $derived(nav.zoom ?? 1);
   let lang = $derived(normalizeLang(settings.language));
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
@@ -173,7 +173,6 @@
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = lang;
     document.documentElement.dataset.smoothScroll = settings.smooth_scrolling !== false ? "on" : "off";
-    document.documentElement.dataset.fullUi = isFullUi ? "true" : "false";
   });
 
   $effect(() => {
@@ -183,31 +182,26 @@
   });
 
   function syncOverlayHeight() {
-    const height =
-      (findOpen && findBarPosition === "top") || findOverlayPos === "top"
-        ? FIND_BAR_HEIGHT
-        : 0;
+    let height = 0;
     const bottomHeight =
       (findOpen && findBarPosition === "bottom") || findOverlayPos === "bottom"
         ? FIND_BAR_HEIGHT
         : 0;
-    const popupOpen =
-      suggestOverlayHeight > 0 ||
-      historyOverlayActive ||
-      downloadsOverlayActive ||
-      customizeOverlayActive ||
-      contextMenuState.overlayHeight > 0 ||
-      (menuOpen && settings.tab_position === "top") ||
-      zoomOverlayActive;
-    if (
-      height !== lastOverlayHeight ||
-      bottomHeight !== lastBottomOverlayHeight ||
-      popupOpen !== lastPopupOpen
-    ) {
+    const ctxH = contextMenuState.overlayHeight;
+    if (suggestOverlayHeight > 0) height = Math.max(height, suggestOverlayHeight);
+    if (historyOverlayActive) height = Math.max(height, historyOverlayHeight);
+    if (downloadsOverlayActive) height = Math.max(height, downloadsOverlayHeight);
+    if (customizeOverlayActive) height = Math.max(height, customizeOverlayHeight);
+    if (ctxH > 0) height = Math.max(height, ctxH);
+    if (menuOpen && settings.tab_position === "top") height = Math.max(height, MENU_OVERLAY_HEIGHT);
+    if (zoomOverlayActive) height = Math.max(height, ZOOM_POPUP_OVERLAY_HEIGHT);
+    if ((findOpen && findBarPosition === "top") || findOverlayPos === "top") {
+      height = Math.max(height, FIND_BAR_HEIGHT);
+    }
+    if (height !== lastOverlayHeight || bottomHeight !== lastBottomOverlayHeight) {
       lastOverlayHeight = height;
       lastBottomOverlayHeight = bottomHeight;
-      lastPopupOpen = popupOpen;
-      invoke("set_ui_overlay", { height, bottomHeight, popupOpen }).catch(() => {});
+      invoke("set_ui_overlay", { height, bottomHeight }).catch(() => {});
     }
   }
 
@@ -749,7 +743,7 @@
         if (value === "close-only" || value === "full") windowControlsMode = value;
       })
       .catch(() => {});
-    invoke("set_ui_overlay", { height: 0, bottomHeight: 0, popupOpen: false }).catch(() => {});
+    invoke("set_ui_overlay", { height: 0, bottomHeight: 0 }).catch(() => {});
     invoke("get_tabs_state").then(applyTabsSnapshot).catch(() => {});
     invoke("get_settings").then(applySettings).catch(() => {});
     invoke("get_library_state").then(applyLibraryState).catch(() => {});

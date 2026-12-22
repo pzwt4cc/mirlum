@@ -61,12 +61,6 @@ svg * {
     background: var(--bg-chrome);
 }
 
-html[data-full-ui="false"],
-html[data-full-ui="false"] body,
-html[data-full-ui="false"] .chrome {
-    background: transparent;
-}
-
 .chrome[data-tab-position="top"] .sidebar-header {
     display: none;
 }

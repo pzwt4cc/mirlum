@@ -257,19 +257,45 @@
       openFolderId = null;
       updateMenuState();
     }
-    const items = [
-      {
-        id: "ctx-pin",
-        label: tab.pinned ? t("unpinTab", lang) : t("pinTab", lang),
-        action: () => invoke("tab_toggle_pin", { id: tab.id }).catch(() => {}),
-      },
-      {
+    const inFolder = tab.folder_id !== null;
+    const canUnload = !tab.unloaded && (tab.has_webview || isHttpUrl(tab.url));
+    const items = [];
+    if (inFolder) {
+      if (tab.unloaded) {
+        items.push({
+          id: "ctx-load",
+          label: t("loadTab", lang),
+          icon: "reload",
+          action: () => invoke("tab_switch", { id: tab.id }).catch(() => {}),
+        });
+      } else if (canUnload) {
+        items.push({
+          id: "ctx-unload",
+          label: t("unloadTab", lang),
+          icon: "winMinimize",
+          action: () => invoke("tab_unload", { id: tab.id }).catch(() => {}),
+        });
+      }
+      items.push({
         id: "ctx-dup",
         label: t("duplicateTab", lang),
         action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
-      },
-    ];
-    if (!tab.pinned && (folders.length > 0 || tab.folder_id !== null)) {
+      });
+    } else {
+      items.push(
+        {
+          id: "ctx-pin",
+          label: tab.pinned ? t("unpinTab", lang) : t("pinTab", lang),
+          action: () => invoke("tab_toggle_pin", { id: tab.id }).catch(() => {}),
+        },
+        {
+          id: "ctx-dup",
+          label: t("duplicateTab", lang),
+          action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
+        }
+      );
+    }
+    if (!tab.pinned && (folders.length > 0 || inFolder)) {
       items.push({ type: "label", label: t("folder", lang) });
       for (const folder of folders) {
         if (folder.id !== tab.folder_id) {
@@ -281,7 +307,7 @@
           });
         }
       }
-      if (tab.folder_id !== null) {
+      if (inFolder) {
         items.push({
           label: t("removeFromFolder", lang),
           icon: "arrowRight",
@@ -290,16 +316,24 @@
         });
       }
     }
-    items.push(
-      { type: "separator" },
-      {
+    items.push({ type: "separator" });
+    if (inFolder) {
+      items.push({
+        id: "ctx-remove-folder-tab",
+        label: t("deleteFromFolder", lang),
+        icon: "trash",
+        danger: true,
+        action: () => invoke("tab_remove", { id: tab.id }).catch(() => {}),
+      });
+    } else {
+      items.push({
         id: "ctx-close",
         label: t("closeTab", lang),
         disabled: Boolean(tab.pinned),
         danger: !tab.pinned,
         action: () => invoke("tab_close", { id: tab.id }).catch(() => {}),
-      }
-    );
+      });
+    }
     openContextMenu(event, items, { needsOverlay: tabPosition === "top" });
   }
 
@@ -522,7 +556,7 @@
 
 {#snippet tabRow(tab)}
   <div
-    class={["tab", tab.id === activeTabId && "active", tab.pinned && "pinned", dragTabId === tab.id && "dragging"]}
+    class={["tab", tab.id === activeTabId && "active", tab.pinned && "pinned", tab.unloaded && "unloaded", dragTabId === tab.id && "dragging"]}
     role="tab"
     tabindex="0"
     aria-selected={tab.id === activeTabId}
@@ -577,7 +611,8 @@
       <button
         class="tab-close"
         type="button"
-        aria-label={t("closeTab", lang)}
+        title={tab.folder_id !== null && tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
+        aria-label={tab.folder_id !== null && tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
         onclick={(event) => {
           event.stopPropagation();
           invoke("tab_close", { id: tab.id }).catch(() => {});
@@ -1059,18 +1094,57 @@
   >
     <div class="ctx-label">{openFolder.name}</div>
     {#each openFolderTabs as tab (tab.id)}
-      <button
-        class="ctx-item"
-        type="button"
-        role="menuitem"
-        onclick={() => {
-          hideMenus();
-          invoke("tab_switch", { id: tab.id }).catch(() => {});
+      <div
+        role="none"
+        class={["folder-dropdown-row", tab.id === activeTabId && "active", tab.unloaded && "unloaded"]}
+        oncontextmenu={(event) => {
+          event.preventDefault();
+          openTabContextMenu(tab, event);
         }}
       >
-        <Icon name="tab" />
-        <span class="ctx-item-label">{tabLabel(tab, tabLabels)}</span>
-      </button>
+        <button
+          class="ctx-item folder-dropdown-open"
+          type="button"
+          role="menuitem"
+          onclick={() => {
+            hideMenus();
+            invoke("tab_switch", { id: tab.id }).catch(() => {});
+          }}
+        >
+          <span class="tab-icon">
+            {#if iconForInternal(tab.url)}
+              <Icon name={iconForInternal(tab.url)} />
+            {:else if tab.favicon && isHttpUrl(tab.favicon) && !failedFavicons[`${tab.id}|${tab.favicon}`]}
+              <img
+                class="tab-favicon"
+                alt=""
+                src={tab.favicon}
+                onerror={() => {
+                  const key = `${tab.id}|${tab.favicon}`;
+                  failedFavicons = { ...failedFavicons, [key]: true };
+                }}
+              />
+            {:else if isHttpUrl(tab.url) && monogramChar(tab.url)}
+              <span class="tab-monogram">{monogramChar(tab.url)}</span>
+            {:else}
+              <Icon name="tab" />
+            {/if}
+          </span>
+          <span class="ctx-item-label">{tabLabel(tab, tabLabels)}</span>
+        </button>
+        <button
+          class="folder-dropdown-close"
+          type="button"
+          title={tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
+          aria-label={tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
+          onclick={(event) => {
+            event.stopPropagation();
+            invoke("tab_close", { id: tab.id }).catch(() => {});
+          }}
+        >
+          <Icon name="close" />
+        </button>
+      </div>
     {/each}
     <div class="ctx-divider"></div>
     <button

@@ -1046,8 +1046,59 @@ pub(crate) fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn destroy_tab_webview(app: &AppHandle, id: u64, had_webview: bool) {
+    if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
+        guard.gate.clear_if_tab(id);
+    }
+    let label = tabs::TabStore::webview_label(id);
+    if had_webview || app.get_webview(&label).is_some() {
+        content_blocker::remove_webview(&label);
+        remove_native_webview(&label);
+        if let Some(webview) = app.get_webview(&label) {
+            let _ = webview.close();
+        }
+    }
+}
+
+fn force_close_tab(app: AppHandle, id: u64) -> Result<(), String> {
+    let closed = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.close(id))
+        .map_err(|e| e.to_string())?;
+    let Some(result) = closed else {
+        return Ok(());
+    };
+    destroy_tab_webview(&app, id, result.closed_had_webview);
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        show_only_active_tab(&app, &window, result.active_tab_id);
+    }
+    emit_tabs_snapshot(&app);
+    Ok(())
+}
+
 #[tauri::command]
-pub(crate) fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
+pub(crate) fn tab_unload(app: AppHandle, id: u64) -> Result<(), String> {
+    let unloaded = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .map(|mut store| store.unload(id))
+        .map_err(|e| e.to_string())?;
+    let Some(result) = unloaded else {
+        return Ok(());
+    };
+    destroy_tab_webview(&app, id, result.closed_had_webview);
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        show_only_active_tab(&app, &window, result.active_tab_id);
+    }
+    emit_tabs_snapshot(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn tab_remove(app: AppHandle, id: u64) -> Result<(), String> {
     let is_pinned = app
         .state::<TabsState>()
         .0
@@ -1058,34 +1109,31 @@ pub(crate) fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
     if is_pinned {
         return Ok(());
     }
-    let closed = app
+    force_close_tab(app, id)
+}
+
+#[tauri::command]
+pub(crate) fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
+    let meta = app
         .state::<TabsState>()
         .0
         .lock()
-        .map(|mut store| store.close(id))
-        .map_err(|e| e.to_string())?;
-    let Some(result) = closed else {
+        .ok()
+        .and_then(|store| {
+            store
+                .get(id)
+                .map(|t| (t.pinned, t.folder_id.is_some(), !t.url.trim().is_empty()))
+        });
+    let Some((is_pinned, in_folder, has_url)) = meta else {
         return Ok(());
     };
-
-    if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-        guard.gate.clear_if_tab(id);
+    if is_pinned {
+        return Ok(());
     }
-
-    let label = tabs::TabStore::webview_label(id);
-    if result.closed_had_webview || app.get_webview(&label).is_some() {
-        content_blocker::remove_webview(&label);
-        remove_native_webview(&label);
-        if let Some(webview) = app.get_webview(&label) {
-            let _ = webview.close();
-        }
+    if in_folder && has_url {
+        return tab_unload(app, id);
     }
-
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        show_only_active_tab(&app, &window, result.active_tab_id);
-    }
-    emit_tabs_snapshot(&app);
-    Ok(())
+    force_close_tab(app, id)
 }
 
 #[tauri::command]
@@ -1100,6 +1148,7 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
                 tab.loading = false;
                 tab.can_go_back = false;
                 tab.can_go_forward = false;
+                tab.unloaded = false;
                 tab.favicon = None;
                 tab.zoom = next_zoom;
             }
@@ -1120,6 +1169,7 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
                 tab.loading = false;
                 tab.can_go_back = false;
                 tab.can_go_forward = false;
+                tab.unloaded = false;
                 tab.zoom = next_zoom;
             }
         }

@@ -300,6 +300,14 @@ pub enum NewTabShortcutsMode {
     Mixed,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartupMode {
+    #[default]
+    Clean,
+    Restore,
+}
+
 fn deserialize_language<'de, D>(deserializer: D) -> Result<Language, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -406,6 +414,21 @@ impl SearchEngine {
     }
 }
 
+fn deserialize_startup_mode<'de, D>(deserializer: D) -> Result<StartupMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("restore") => StartupMode::Restore,
+        _ => StartupMode::Clean,
+    })
+}
+
 fn default_true() -> bool {
     true
 }
@@ -415,7 +438,9 @@ fn default_true() -> bool {
 pub struct AppSettings {
     pub tab_position: TabPosition,
     pub search_engine: SearchEngine,
-    #[serde(default = "default_true")]
+    #[serde(default, deserialize_with = "deserialize_startup_mode")]
+    pub startup_mode: StartupMode,
+    #[serde(default)]
     pub restore_session: bool,
     pub home_page: String,
     #[serde(default = "default_true")]
@@ -460,7 +485,8 @@ impl Default for AppSettings {
         Self {
             tab_position: TabPosition::Top,
             search_engine: SearchEngine::DuckDuckGo,
-            restore_session: true,
+            startup_mode: StartupMode::Clean,
+            restore_session: false,
             home_page: String::new(),
             adblock_enabled: true,
             address_suggestions_mode: AddressSuggestionsMode::Full,
@@ -483,6 +509,7 @@ impl Default for AppSettings {
 pub struct SettingsPatch {
     pub tab_position: Option<TabPosition>,
     pub search_engine: Option<SearchEngine>,
+    pub startup_mode: Option<StartupMode>,
     pub restore_session: Option<bool>,
     pub home_page: Option<String>,
     pub adblock_enabled: Option<bool>,
@@ -587,8 +614,16 @@ impl SettingsStore {
         if let Some(search_engine) = patch.search_engine {
             self.settings.search_engine = search_engine;
         }
-        if let Some(restore_session) = patch.restore_session {
+        if let Some(mode) = patch.startup_mode {
+            self.settings.startup_mode = mode;
+            self.settings.restore_session = matches!(mode, StartupMode::Restore);
+        } else if let Some(restore_session) = patch.restore_session {
             self.settings.restore_session = restore_session;
+            self.settings.startup_mode = if restore_session {
+                StartupMode::Restore
+            } else {
+                StartupMode::Clean
+            };
         }
         if let Some(home_page) = patch.home_page {
             self.settings.home_page = home_page.trim().to_string();
@@ -661,7 +696,7 @@ mod tests {
         default_tab_bar_layout, default_tab_bar_right_layout, default_toolbar_layout,
         reconcile_chrome_layouts, AddressSuggestionsMode, AppSettings, DownloadsButtonMode,
         HistoryOpenMode, Language, LayoutPriority, NewTabShortcutsMode, SearchEngine,
-        SettingsPatch, SettingsStore, TabPosition, Theme,
+        SettingsPatch, SettingsStore, StartupMode, TabPosition, Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -689,7 +724,8 @@ mod tests {
         store.update(SettingsPatch {
             tab_position: Some(TabPosition::Left),
             search_engine: Some(SearchEngine::Brave),
-            restore_session: Some(false),
+            startup_mode: Some(StartupMode::Restore),
+            restore_session: None,
             home_page: Some("https://example.com/".to_string()),
             adblock_enabled: Some(false),
             address_suggestions_mode: Some(AddressSuggestionsMode::Compact),
@@ -717,7 +753,8 @@ mod tests {
         let got = reloaded.get();
         assert_eq!(got.tab_position, TabPosition::Left);
         assert_eq!(got.search_engine, SearchEngine::Brave);
-        assert!(!got.restore_session);
+        assert_eq!(got.startup_mode, StartupMode::Restore);
+        assert!(got.restore_session);
         assert_eq!(got.home_page, "https://example.com/");
         assert!(!got.adblock_enabled);
         assert_eq!(got.address_suggestions_mode, AddressSuggestionsMode::Compact);
@@ -750,6 +787,7 @@ mod tests {
         let loaded = SettingsStore::load(dir.clone()).get();
         assert_eq!(loaded.tab_position, TabPosition::Left);
         assert_eq!(loaded.search_engine, SearchEngine::Google);
+        assert_eq!(loaded.startup_mode, StartupMode::Clean);
         assert!(!loaded.restore_session);
         assert_eq!(loaded.home_page, "https://example.org");
         assert!(!loaded.adblock_enabled);
@@ -984,6 +1022,45 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(clamped_high.new_tab_shortcuts_limit, 12);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_startup_mode_with_safe_fallback() {
+        let dir = temp_dir("settings-startup");
+
+        fs::write(dir.join("settings.json"), r#"{"startup_mode": " Restore "}"#).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.startup_mode, StartupMode::Restore);
+
+        fs::write(dir.join("settings.json"), r#"{"startup_mode": "clean"}"#).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.startup_mode, StartupMode::Clean);
+
+        fs::write(dir.join("settings.json"), r#"{"startup_mode": "invalid"}"#).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.startup_mode, StartupMode::Clean);
+
+        fs::write(dir.join("settings.json"), r#"{"startup_mode": 123}"#).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.startup_mode, StartupMode::Clean);
+
+        let mut store = SettingsStore::load(dir.clone());
+        let restored = store.update(SettingsPatch {
+            startup_mode: Some(StartupMode::Restore),
+            ..Default::default()
+        });
+        assert_eq!(restored.startup_mode, StartupMode::Restore);
+        assert!(restored.restore_session);
+        assert_eq!(SettingsStore::load(dir.clone()).get().startup_mode, StartupMode::Restore);
+
+        let cleaned = store.update(SettingsPatch {
+            startup_mode: Some(StartupMode::Clean),
+            ..Default::default()
+        });
+        assert_eq!(cleaned.startup_mode, StartupMode::Clean);
+        assert!(!cleaned.restore_session);
 
         let _ = fs::remove_dir_all(&dir);
     }

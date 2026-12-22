@@ -1264,6 +1264,7 @@ pub(crate) fn create_tab_webview(
     if let Ok(mut store) = app.state::<TabsState>().0.lock() {
         if let Some(tab) = store.get_mut(tab_id) {
             tab.has_webview = true;
+            tab.unloaded = false;
             tab.url = target.to_string();
             tab.loading = true;
         }
@@ -1562,29 +1563,39 @@ pub fn run() {
                     guard.load_folders(folders_path);
                 }
                 let session_path = data_dir.join(SESSION_FILE);
-                if loaded_settings.restore_session {
-                    if let Some(session) = tabs::TabStore::load_session(&session_path) {
-                        if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                            guard.restore(session, is_restorable_url);
-                        }
+                if let Some(session) = tabs::TabStore::load_session(&session_path) {
+                    if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                        guard.restore_with_mode(session, loaded_settings.startup_mode, is_restorable_url);
                     }
-                } else if !loaded_settings.home_page.trim().is_empty() {
+                }
+                if loaded_settings.startup_mode == settings::StartupMode::Clean
+                    && !loaded_settings.home_page.trim().is_empty()
+                {
+                    let active_id = app
+                        .state::<TabsState>()
+                        .0
+                        .lock()
+                        .ok()
+                        .map(|guard| guard.active_id());
                     let home = loaded_settings.home_page.clone();
-                    if let Some(internal) = normalize_internal_url(&home) {
-                        if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                            if let Some(tab) = guard.get_mut(1) {
-                                tab.url = internal.to_string();
-                                tab.title = internal_tab_title(internal).to_string();
+                    if let Some(aid) = active_id {
+                        if let Some(internal) = normalize_internal_url(&home) {
+                            if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                                if let Some(tab) = guard.get_mut(aid) {
+                                    tab.url = internal.to_string();
+                                    tab.title = internal_tab_title(internal).to_string();
+                                }
                             }
-                        }
-                    } else if let Some(target) = resolve_target_url(&home, loaded_settings.search_engine) {
-                        if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
-                            if let Some(tab) = guard.get_mut(1) {
-                                tab.url = target.to_string();
+                        } else if let Some(target) = resolve_target_url(&home, loaded_settings.search_engine) {
+                            if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                                if let Some(tab) = guard.get_mut(aid) {
+                                    tab.url = target.to_string();
+                                }
                             }
                         }
                     }
                 }
+
                 apply_saved_zooms(app.handle());
                 if let Ok(mut guard) = app.state::<SessionState>().0.lock() {
                     guard.path = Some(session_path);
@@ -1770,6 +1781,8 @@ pub fn run() {
             commands::tab_toggle_pin,
             commands::tab_duplicate,
             commands::tab_reopen_closed,
+            commands::tab_unload,
+            commands::tab_remove,
             commands::tab_close,
             commands::navigate,
             commands::go_back,

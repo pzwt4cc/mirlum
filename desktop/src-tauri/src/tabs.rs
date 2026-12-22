@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::persist;
+use crate::settings::StartupMode;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TabFolder {
@@ -21,6 +22,7 @@ pub struct TabInfo {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub has_webview: bool,
+    pub unloaded: bool,
     pub pinned: bool,
     pub favicon: Option<String>,
     pub folder_id: Option<u64>,
@@ -43,6 +45,8 @@ pub struct SavedTab {
     pub pinned: bool,
     #[serde(default)]
     pub folder_id: Option<u64>,
+    #[serde(default)]
+    pub favicon: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +132,7 @@ impl TabStore {
             can_go_back: false,
             can_go_forward: false,
             has_webview: false,
+            unloaded: false,
             pinned: false,
             favicon: None,
             folder_id,
@@ -325,6 +330,52 @@ impl TabStore {
         Some(tab)
     }
 
+    fn pick_loaded_fallback(&self, exclude_id: u64, near_idx: usize) -> Option<u64> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                t.id != exclude_id
+                    && (t.has_webview
+                        || t.url.trim().is_empty()
+                        || t.url.starts_with("mirlum://"))
+            })
+            .min_by_key(|(i, _)| i.abs_diff(near_idx))
+            .map(|(_, t)| t.id)
+    }
+
+    pub fn unload(&mut self, id: u64) -> Option<CloseResult> {
+        let idx = self.tabs.iter().position(|tab| tab.id == id)?;
+        let (had_webview, is_http) = {
+            let tab = &mut self.tabs[idx];
+            let had = tab.has_webview;
+            let http = tab.url.starts_with("http://") || tab.url.starts_with("https://");
+            tab.has_webview = false;
+            tab.loading = false;
+            tab.can_go_back = false;
+            tab.can_go_forward = false;
+            tab.unloaded = http;
+            (had, http)
+        };
+        if self.active_tab_id == id {
+            if let Some(next_id) = self.pick_loaded_fallback(id, idx) {
+                self.active_tab_id = next_id;
+            } else {
+                let replacement = self.create(String::new());
+                self.active_tab_id = replacement.id;
+            }
+        } else if !is_http {
+            return Some(CloseResult {
+                closed_had_webview: had_webview,
+                active_tab_id: self.active_tab_id,
+            });
+        }
+        Some(CloseResult {
+            closed_had_webview: had_webview,
+            active_tab_id: self.active_tab_id,
+        })
+    }
+
     pub fn close(&mut self, id: u64) -> Option<CloseResult> {
         let idx = self.tabs.iter().position(|tab| tab.id == id)?;
         let removed = self.tabs.remove(idx);
@@ -378,6 +429,7 @@ impl TabStore {
                 title: tab.title.clone(),
                 pinned: tab.pinned,
                 folder_id: tab.folder_id,
+                favicon: tab.favicon.clone(),
             })
             .collect();
         SessionData {
@@ -389,6 +441,15 @@ impl TabStore {
     }
 
     pub fn restore(&mut self, session: SessionData, allowed_url: impl Fn(&str) -> bool) {
+        self.restore_with_mode(session, StartupMode::Restore, allowed_url);
+    }
+
+    pub fn restore_with_mode(
+        &mut self,
+        session: SessionData,
+        mode: StartupMode,
+        allowed_url: impl Fn(&str) -> bool,
+    ) {
         if !session.folders.is_empty() {
             let max_id = session.folders.iter().map(|f| f.id).max().unwrap_or(0);
             self.next_folder_id = max_id.saturating_add(1).max(1);
@@ -402,14 +463,18 @@ impl TabStore {
             if !trimmed.is_empty() && !allowed_url(trimmed) {
                 continue;
             }
-            if idx == session.active_index {
-                next_active = Some(id);
-            }
             let folder_id = if saved.pinned {
                 None
             } else {
                 saved.folder_id.filter(|fid| self.has_folder(*fid))
             };
+            if mode == StartupMode::Clean && folder_id.is_none() {
+                continue;
+            }
+            if mode == StartupMode::Restore && idx == session.active_index {
+                next_active = Some(id);
+            }
+            let is_http = trimmed.starts_with("http://") || trimmed.starts_with("https://");
             restored.push(TabInfo {
                 id,
                 url: trimmed.to_string(),
@@ -418,12 +483,22 @@ impl TabStore {
                 can_go_back: false,
                 can_go_forward: false,
                 has_webview: false,
+                unloaded: is_http,
                 pinned: saved.pinned,
-                favicon: None,
+                favicon: saved.favicon,
                 folder_id,
                 zoom: 1.0,
             });
             id += 1;
+        }
+        if mode == StartupMode::Clean {
+            let fresh = Self::empty_tab(id, String::new(), None);
+            self.active_tab_id = fresh.id;
+            self.next_id = id + 1;
+            restored.push(fresh);
+            self.tabs = restored;
+            self.closed_stack.clear();
+            return;
         }
         self.closed_stack = session
             .closed_tabs
@@ -560,6 +635,7 @@ mod tests {
             title: "Bad".to_string(),
             pinned: false,
             folder_id: None,
+            favicon: None,
         });
         let mut restored = TabStore::new();
         restored.restore(loaded, |u| u.starts_with("https://"));
@@ -732,5 +808,87 @@ mod tests {
         }
         assert_eq!(reopened_count, super::MAX_CLOSED_STACK);
         assert_eq!(newest, format!("https://cap-{}.example/", super::MAX_CLOSED_STACK + 2));
+    }
+
+    #[test]
+    fn restores_clean_and_restore_modes_with_lazy_tabs() {
+        use crate::settings::StartupMode;
+
+        let mut store = TabStore::new();
+        let folder = store.folder_create("Work".to_string());
+        if let Some(t) = store.get_mut(1) {
+            t.url = "https://root-one.example/".to_string();
+            t.title = "Root One".to_string();
+        }
+        let in_folder = store.create_in_folder("https://docs.rs/".to_string(), Some(folder.id));
+        if let Some(t) = store.get_mut(in_folder.id) {
+            t.title = "Docs".to_string();
+            t.favicon = Some("https://docs.rs/favicon.ico".to_string());
+        }
+        let root_two = store.create("https://root-two.example/".to_string());
+        let closed = store.create("https://closed.example/".to_string());
+        store.close(closed.id);
+        assert!(store.switch(root_two.id));
+        let session = store.to_session();
+
+        let mut clean = TabStore::new();
+        clean.restore_with_mode(session.clone(), StartupMode::Clean, |u| u.starts_with("https://"));
+        let clean_snap = clean.snapshot();
+        assert_eq!(clean_snap.folders.len(), 1);
+        assert_eq!(clean_snap.tabs.len(), 2);
+        let folder_tab = clean_snap.tabs.iter().find(|t| t.folder_id == Some(folder.id)).unwrap();
+        assert_eq!(folder_tab.url, "https://docs.rs/");
+        assert_eq!(folder_tab.title, "Docs");
+        assert_eq!(folder_tab.favicon.as_deref(), Some("https://docs.rs/favicon.ico"));
+        assert!(folder_tab.unloaded);
+        assert!(!folder_tab.has_webview);
+        let active_clean = clean.active().unwrap();
+        assert_eq!(active_clean.url, "");
+        assert!(!active_clean.unloaded);
+        assert!(clean.reopen_closed().is_none());
+
+        let mut full = TabStore::new();
+        full.restore_with_mode(session, StartupMode::Restore, |u| u.starts_with("https://"));
+        let full_snap = full.snapshot();
+        assert_eq!(full_snap.folders.len(), 1);
+        assert_eq!(full_snap.tabs.len(), 3);
+        assert!(full_snap.tabs.iter().all(|t| t.unloaded && !t.has_webview));
+        assert_eq!(full.active().unwrap().url, "https://root-two.example/");
+        assert_eq!(full.reopen_closed().unwrap().url, "https://closed.example/");
+    }
+
+    #[test]
+    fn unloads_folder_tab_without_removing_and_picks_safe_focus() {
+        let mut store = TabStore::new();
+        let folder = store.folder_create("Read".to_string());
+        let first = store.create_in_folder("https://a.example/".to_string(), Some(folder.id));
+        if let Some(t) = store.get_mut(first.id) {
+            t.title = "A".to_string();
+            t.favicon = Some("https://a.example/fav.ico".to_string());
+            t.has_webview = true;
+        }
+        let res = store.unload(first.id).unwrap();
+        assert!(res.closed_had_webview);
+        assert_eq!(res.active_tab_id, 1);
+        let unloaded = store.get(first.id).unwrap();
+        assert_eq!(unloaded.folder_id, Some(folder.id));
+        assert_eq!(unloaded.url, "https://a.example/");
+        assert_eq!(unloaded.title, "A");
+        assert_eq!(unloaded.favicon.as_deref(), Some("https://a.example/fav.ico"));
+        assert!(unloaded.unloaded);
+        assert!(!unloaded.has_webview);
+
+        let only_folder = store.create_in_folder("https://only.example/".to_string(), Some(folder.id));
+        if let Some(t) = store.get_mut(only_folder.id) {
+            t.has_webview = true;
+        }
+        store.close(1);
+        assert!(store.switch(only_folder.id));
+        let res2 = store.unload(only_folder.id).unwrap();
+        assert!(res2.closed_had_webview);
+        assert_ne!(res2.active_tab_id, only_folder.id);
+        assert_ne!(res2.active_tab_id, first.id);
+        assert_eq!(store.active().unwrap().url, "");
+        assert!(store.get(only_folder.id).unwrap().unloaded);
     }
 }

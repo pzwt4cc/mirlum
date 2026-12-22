@@ -15,7 +15,8 @@ export const navStore = writable({
 export const settingsStore = writable({
   tab_position: "top",
   search_engine: "duckduckgo",
-  restore_session: true,
+  startup_mode: "clean",
+  restore_session: false,
   home_page: "",
   adblock_enabled: true,
   address_suggestions_mode: "full",

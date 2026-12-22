@@ -3,7 +3,12 @@
   import Dropdown from "./Dropdown.svelte";
   import { invoke } from "../lib/api.js";
   import { LANGUAGES, t } from "../lib/i18n.js";
-  import { SEARCH_ENGINES } from "../lib/utils.js";
+  import {
+    NEWTAB_SHORTCUTS_PRESETS,
+    SEARCH_ENGINES,
+    clampNewTabShortcutsLimit,
+    normalizeNewTabShortcutsMode,
+  } from "../lib/utils.js";
 
   let {
     visible = false,
@@ -11,13 +16,18 @@
     settings = {
       tab_position: "top",
       search_engine: "duckduckgo",
-      restore_session: true,
+      startup_mode: "clean",
+      restore_session: false,
       home_page: "",
       adblock_enabled: true,
       address_suggestions_mode: "full",
       newtab_suggestions_enabled: true,
       language: "en",
       theme: "dark",
+      downloads_button_mode: "always",
+      history_open_mode: "tab",
+      new_tab_shortcuts_mode: "mixed",
+      new_tab_shortcuts_limit: 8,
     },
     filterStatus = { busy: false, message: "" },
     dataStatus = "",
@@ -29,14 +39,18 @@
   } = $props();
 
   let lang = $derived(settings.language || "en");
+  let startupMode = $derived(settings.startup_mode === "restore" ? "restore" : "clean");
+  let shortcutsMode = $derived(normalizeNewTabShortcutsMode(settings.new_tab_shortcuts_mode));
+  let shortcutsLimit = $derived(clampNewTabShortcutsLimit(settings.new_tab_shortcuts_limit));
   let categories = $derived([
+    { id: "startup", label: t("catStartup", lang), icon: "clock" },
+    { id: "tabs", label: t("catTabs", lang), icon: "folder" },
     { id: "appearance", label: t("catAppearance", lang), icon: "sidebar" },
-    { id: "search", label: t("catSearch", lang), icon: "search" },
     { id: "adblock", label: t("catAdblock", lang), icon: "shield" },
-    { id: "data", label: t("catData", lang), icon: "database" },
+    { id: "data", label: t("catLanguageData", lang), icon: "database" },
   ]);
 
-  let activeCategory = $state("appearance");
+  let activeCategory = $state("startup");
   let engineDropdown = $state(null);
   let langDropdown = $state(null);
   let homePageValue = $state("");
@@ -144,381 +158,490 @@
     </div>
 
     <div class="settings-content">
-      <div class="settings-section" role="tabpanel" data-settings-pane="appearance" hidden={activeCategory !== "appearance"}>
-        <h2 class="settings-section-title">{t("catAppearance", lang)}</h2>
-        <div class="settings-card">
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("theme", lang)}</span>
-              <span class="settings-item-desc">{t("themeDesc", lang)}</span>
+      <div class="settings-section" role="tabpanel" data-settings-pane="startup" hidden={activeCategory !== "startup"}>
+        <h2 class="settings-section-title">{t("catStartup", lang)}</h2>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupStartup", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("startupMode", lang)}</span>
+                <span class="settings-item-desc">{t("startupModeDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("startupMode", lang)}>
+                <button
+                  id="settings-startup-clean"
+                  class={["segmented-btn", startupMode === "clean" && "active"]}
+                  type="button"
+                  aria-pressed={startupMode === "clean"}
+                  onclick={() => onUpdateSetting({ startup_mode: "clean" })}
+                >{t("startupClean", lang)}</button>
+                <button
+                  id="settings-startup-restore"
+                  class={["segmented-btn", startupMode === "restore" && "active"]}
+                  type="button"
+                  aria-pressed={startupMode === "restore"}
+                  onclick={() => onUpdateSetting({ startup_mode: "restore" })}
+                >{t("startupRestore", lang)}</button>
+              </div>
             </div>
-            <div class="segmented" role="group" aria-label={t("theme", lang)}>
-              <button
-                id="settings-theme-dark"
-                class={["segmented-btn", settings.theme !== "light" && "active"]}
-                type="button"
-                aria-pressed={settings.theme !== "light"}
-                onclick={() => onUpdateSetting({ theme: "dark" })}
-              >{t("themeDark", lang)}</button>
-              <button
-                id="settings-theme-light"
-                class={["segmented-btn", settings.theme === "light" && "active"]}
-                type="button"
-                aria-pressed={settings.theme === "light"}
-                onclick={() => onUpdateSetting({ theme: "light" })}
-              >{t("themeLight", lang)}</button>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <label class="settings-item-label" for="home-page-input">{t("homePage", lang)}</label>
+                <span class="settings-item-desc">{t("homePageDesc", lang)}</span>
+              </div>
+              <input
+                id="home-page-input"
+                class="settings-input"
+                type="text"
+                placeholder={t("homePagePlaceholder", lang)}
+                spellcheck="false"
+                bind:value={homePageValue}
+                onfocus={() => (homePageFocused = true)}
+                onblur={() => (homePageFocused = false)}
+                onchange={() => onUpdateSetting({ home_page: homePageValue.trim() })}
+              />
             </div>
           </div>
+        </div>
 
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span id="language-label" class="settings-item-label">{t("language", lang)}</span>
-              <span class="settings-item-desc">{t("languageDesc", lang)}</span>
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupSearch", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span id="search-engine-label" class="settings-item-label">{t("searchEngine", lang)}</span>
+                <span class="settings-item-desc">{t("searchEngineDesc", lang)}</span>
+              </div>
+              <Dropdown
+                id="search-engine-select"
+                triggerId="search-engine-trigger"
+                valueId="search-engine-value"
+                menuId="search-engine-menu"
+                labelId="search-engine-label"
+                options={SEARCH_ENGINES}
+                value={settings.search_engine}
+                bind:this={engineDropdown}
+                onChange={(next) => onUpdateSetting({ search_engine: next })}
+              />
             </div>
-            <Dropdown
-              id="language-select"
-              triggerId="language-trigger"
-              valueId="language-value"
-              menuId="language-menu"
-              labelId="language-label"
-              options={LANGUAGES}
-              value={settings.language || "en"}
-              bind:this={langDropdown}
-              onChange={(next) => onUpdateSetting({ language: next })}
-            />
-          </div>
 
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("tabPosition", lang)}</span>
-              <span class="settings-item-desc">{t("tabPositionDesc", lang)}</span>
-            </div>
-            <div class="segmented" role="group" aria-label={t("tabPosition", lang)}>
-              <button
-                id="settings-tab-top"
-                class={["segmented-btn", settings.tab_position !== "left" && "active"]}
-                type="button"
-                aria-pressed={settings.tab_position !== "left"}
-                onclick={() => onUpdateSetting({ tab_position: "top" })}
-              >{t("tabPositionTop", lang)}</button>
-              <button
-                id="settings-tab-left"
-                class={["segmented-btn", settings.tab_position === "left" && "active"]}
-                type="button"
-                aria-pressed={settings.tab_position === "left"}
-                onclick={() => onUpdateSetting({ tab_position: "left" })}
-              >{t("tabPositionLeft", lang)}</button>
-            </div>
-          </div>
-
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("addressSuggestions", lang)}</span>
-              <span class="settings-item-desc">{t("addressSuggestionsDesc", lang)}</span>
-            </div>
-            <div class="segmented" role="group" aria-label={t("addressSuggestions", lang)}>
-              <button
-                id="settings-suggest-full"
-                class={["segmented-btn", settings.address_suggestions_mode !== "compact" && "active"]}
-                type="button"
-                aria-pressed={settings.address_suggestions_mode !== "compact"}
-                onclick={() => onUpdateSetting({ address_suggestions_mode: "full" })}
-              >{t("suggestionsFull", lang)}</button>
-              <button
-                id="settings-suggest-compact"
-                class={["segmented-btn", settings.address_suggestions_mode === "compact" && "active"]}
-                type="button"
-                aria-pressed={settings.address_suggestions_mode === "compact"}
-                onclick={() => onUpdateSetting({ address_suggestions_mode: "compact" })}
-              >{t("suggestionsCompact", lang)}</button>
-            </div>
-          </div>
-
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("toolbarLayout", lang)}</span>
-              <span class="settings-item-desc">{t("customizeToolbarDesc", lang)}</span>
-            </div>
-            <button
-              id="settings-customize-toolbar-btn"
-              class="text-btn"
-              type="button"
-              onclick={onCustomizeToolbar}
-            >{t("customizeToolbar", lang)}</button>
-          </div>
-
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("downloadsButton", lang)}</span>
-              <span class="settings-item-desc">{t("downloadsButtonDesc", lang)}</span>
-            </div>
-            <div class="segmented" role="group" aria-label={t("downloadsButton", lang)}>
-              <button
-                id="settings-downloads-always"
-                class={["segmented-btn", settings.downloads_button_mode !== "auto" && "active"]}
-                type="button"
-                aria-pressed={settings.downloads_button_mode !== "auto"}
-                onclick={() => onUpdateSetting({ downloads_button_mode: "always" })}
-              >{t("downloadsAlways", lang)}</button>
-              <button
-                id="settings-downloads-auto"
-                class={["segmented-btn", settings.downloads_button_mode === "auto" && "active"]}
-                type="button"
-                aria-pressed={settings.downloads_button_mode === "auto"}
-                onclick={() => onUpdateSetting({ downloads_button_mode: "auto" })}
-              >{t("downloadsAuto", lang)}</button>
-            </div>
-          </div>
-
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("historyButton", lang)}</span>
-              <span class="settings-item-desc">{t("historyButtonDesc", lang)}</span>
-            </div>
-            <div class="segmented" role="group" aria-label={t("historyButton", lang)}>
-              <button
-                id="settings-history-tab"
-                class={["segmented-btn", settings.history_open_mode !== "popup" && "active"]}
-                type="button"
-                aria-pressed={settings.history_open_mode !== "popup"}
-                onclick={() => onUpdateSetting({ history_open_mode: "tab" })}
-              >{t("historyModeTab", lang)}</button>
-              <button
-                id="settings-history-popup"
-                class={["segmented-btn", settings.history_open_mode === "popup" && "active"]}
-                type="button"
-                aria-pressed={settings.history_open_mode === "popup"}
-                onclick={() => onUpdateSetting({ history_open_mode: "popup" })}
-              >{t("historyModePopup", lang)}</button>
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <label class="settings-item-label" for="newtab-suggestions-toggle">{t("newtabSuggestions", lang)}</label>
+                <span class="settings-item-desc">{t("newtabSuggestionsDesc", lang)}</span>
+              </div>
+              <input
+                id="newtab-suggestions-toggle"
+                class="toggle-switch"
+                type="checkbox"
+                checked={settings.newtab_suggestions_enabled}
+                onchange={(event) => onUpdateSetting({ newtab_suggestions_enabled: event.currentTarget.checked })}
+              />
             </div>
           </div>
         </div>
       </div>
 
-      <div class="settings-section" role="tabpanel" data-settings-pane="search" hidden={activeCategory !== "search"}>
-        <h2 class="settings-section-title">{t("catSearch", lang)}</h2>
-        <div class="settings-card">
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span id="search-engine-label" class="settings-item-label">{t("searchEngine", lang)}</span>
-              <span class="settings-item-desc">{t("searchEngineDesc", lang)}</span>
-            </div>
-            <Dropdown
-              id="search-engine-select"
-              triggerId="search-engine-trigger"
-              valueId="search-engine-value"
-              menuId="search-engine-menu"
-              labelId="search-engine-label"
-              options={SEARCH_ENGINES}
-              value={settings.search_engine}
-              bind:this={engineDropdown}
-              onChange={(next) => onUpdateSetting({ search_engine: next })}
-            />
-          </div>
+      <div class="settings-section" role="tabpanel" data-settings-pane="tabs" hidden={activeCategory !== "tabs"}>
+        <h2 class="settings-section-title">{t("catTabs", lang)}</h2>
 
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <label class="settings-item-label" for="newtab-suggestions-toggle">{t("newtabSuggestions", lang)}</label>
-              <span class="settings-item-desc">{t("newtabSuggestionsDesc", lang)}</span>
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupTabLayout", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("tabPosition", lang)}</span>
+                <span class="settings-item-desc">{t("tabPositionDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("tabPosition", lang)}>
+                <button
+                  id="settings-tab-top"
+                  class={["segmented-btn", settings.tab_position !== "left" && "active"]}
+                  type="button"
+                  aria-pressed={settings.tab_position !== "left"}
+                  onclick={() => onUpdateSetting({ tab_position: "top" })}
+                >{t("tabPositionTop", lang)}</button>
+                <button
+                  id="settings-tab-left"
+                  class={["segmented-btn", settings.tab_position === "left" && "active"]}
+                  type="button"
+                  aria-pressed={settings.tab_position === "left"}
+                  onclick={() => onUpdateSetting({ tab_position: "left" })}
+                >{t("tabPositionLeft", lang)}</button>
+              </div>
             </div>
-            <input
-              id="newtab-suggestions-toggle"
-              class="toggle-switch"
-              type="checkbox"
-              checked={settings.newtab_suggestions_enabled}
-              onchange={(event) => onUpdateSetting({ newtab_suggestions_enabled: event.currentTarget.checked })}
-            />
           </div>
+        </div>
 
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <label class="settings-item-label" for="home-page-input">{t("homePage", lang)}</label>
-              <span class="settings-item-desc">{t("homePageDesc", lang)}</span>
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupFolders", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("folderTabsNote", lang)}</span>
+                <span class="settings-item-desc">{t("folderTabsNoteDesc", lang)}</span>
+              </div>
             </div>
-            <input
-              id="home-page-input"
-              class="settings-input"
-              type="text"
-              placeholder={t("homePagePlaceholder", lang)}
-              spellcheck="false"
-              bind:value={homePageValue}
-              onfocus={() => (homePageFocused = true)}
-              onblur={() => (homePageFocused = false)}
-              onchange={() => onUpdateSetting({ home_page: homePageValue.trim() })}
-            />
           </div>
+        </div>
+      </div>
 
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <label class="settings-item-label" for="restore-session-toggle">{t("restoreSession", lang)}</label>
-              <span class="settings-item-desc">{t("restoreSessionDesc", lang)}</span>
+      <div class="settings-section" role="tabpanel" data-settings-pane="appearance" hidden={activeCategory !== "appearance"}>
+        <h2 class="settings-section-title">{t("catAppearance", lang)}</h2>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupTheme", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("theme", lang)}</span>
+                <span class="settings-item-desc">{t("themeDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("theme", lang)}>
+                <button
+                  id="settings-theme-dark"
+                  class={["segmented-btn", settings.theme !== "light" && "active"]}
+                  type="button"
+                  aria-pressed={settings.theme !== "light"}
+                  onclick={() => onUpdateSetting({ theme: "dark" })}
+                >{t("themeDark", lang)}</button>
+                <button
+                  id="settings-theme-light"
+                  class={["segmented-btn", settings.theme === "light" && "active"]}
+                  type="button"
+                  aria-pressed={settings.theme === "light"}
+                  onclick={() => onUpdateSetting({ theme: "light" })}
+                >{t("themeLight", lang)}</button>
+              </div>
             </div>
-            <input
-              id="restore-session-toggle"
-              class="toggle-switch"
-              type="checkbox"
-              checked={settings.restore_session}
-              onchange={(event) => onUpdateSetting({ restore_session: event.currentTarget.checked })}
-            />
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupToolbar", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("toolbarLayout", lang)}</span>
+                <span class="settings-item-desc">{t("customizeToolbarDesc", lang)}</span>
+              </div>
+              <button
+                id="settings-customize-toolbar-btn"
+                class="text-btn"
+                type="button"
+                onclick={onCustomizeToolbar}
+              >{t("customizeToolbar", lang)}</button>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("addressSuggestions", lang)}</span>
+                <span class="settings-item-desc">{t("addressSuggestionsDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("addressSuggestions", lang)}>
+                <button
+                  id="settings-suggest-full"
+                  class={["segmented-btn", settings.address_suggestions_mode !== "compact" && "active"]}
+                  type="button"
+                  aria-pressed={settings.address_suggestions_mode !== "compact"}
+                  onclick={() => onUpdateSetting({ address_suggestions_mode: "full" })}
+                >{t("suggestionsFull", lang)}</button>
+                <button
+                  id="settings-suggest-compact"
+                  class={["segmented-btn", settings.address_suggestions_mode === "compact" && "active"]}
+                  type="button"
+                  aria-pressed={settings.address_suggestions_mode === "compact"}
+                  onclick={() => onUpdateSetting({ address_suggestions_mode: "compact" })}
+                >{t("suggestionsCompact", lang)}</button>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("downloadsButton", lang)}</span>
+                <span class="settings-item-desc">{t("downloadsButtonDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("downloadsButton", lang)}>
+                <button
+                  id="settings-downloads-always"
+                  class={["segmented-btn", settings.downloads_button_mode !== "auto" && "active"]}
+                  type="button"
+                  aria-pressed={settings.downloads_button_mode !== "auto"}
+                  onclick={() => onUpdateSetting({ downloads_button_mode: "always" })}
+                >{t("downloadsAlways", lang)}</button>
+                <button
+                  id="settings-downloads-auto"
+                  class={["segmented-btn", settings.downloads_button_mode === "auto" && "active"]}
+                  type="button"
+                  aria-pressed={settings.downloads_button_mode === "auto"}
+                  onclick={() => onUpdateSetting({ downloads_button_mode: "auto" })}
+                >{t("downloadsAuto", lang)}</button>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("historyButton", lang)}</span>
+                <span class="settings-item-desc">{t("historyButtonDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("historyButton", lang)}>
+                <button
+                  id="settings-history-tab"
+                  class={["segmented-btn", settings.history_open_mode !== "popup" && "active"]}
+                  type="button"
+                  aria-pressed={settings.history_open_mode !== "popup"}
+                  onclick={() => onUpdateSetting({ history_open_mode: "tab" })}
+                >{t("historyModeTab", lang)}</button>
+                <button
+                  id="settings-history-popup"
+                  class={["segmented-btn", settings.history_open_mode === "popup" && "active"]}
+                  type="button"
+                  aria-pressed={settings.history_open_mode === "popup"}
+                  onclick={() => onUpdateSetting({ history_open_mode: "popup" })}
+                >{t("historyModePopup", lang)}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupNewTab", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("shortcutsSource", lang)}</span>
+                <span class="settings-item-desc">{t("newTabShortcutsDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("shortcutsSource", lang)}>
+                <button
+                  class={["segmented-btn", shortcutsMode === "custom" && "active"]}
+                  type="button"
+                  aria-pressed={shortcutsMode === "custom"}
+                  onclick={() => onUpdateSetting({ new_tab_shortcuts_mode: "custom" })}
+                >{t("modeCustom", lang)}</button>
+                <button
+                  class={["segmented-btn", shortcutsMode === "recent" && "active"]}
+                  type="button"
+                  aria-pressed={shortcutsMode === "recent"}
+                  onclick={() => onUpdateSetting({ new_tab_shortcuts_mode: "recent" })}
+                >{t("modeRecent", lang)}</button>
+                <button
+                  class={["segmented-btn", shortcutsMode === "mixed" && "active"]}
+                  type="button"
+                  aria-pressed={shortcutsMode === "mixed"}
+                  onclick={() => onUpdateSetting({ new_tab_shortcuts_mode: "mixed" })}
+                >{t("modeMixed", lang)}</button>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("shortcutsCount", lang)}</span>
+                <span class="settings-item-desc">{t("newTabLimitDesc", lang)}</span>
+              </div>
+              <div class="segmented" role="group" aria-label={t("shortcutsCount", lang)}>
+                {#each NEWTAB_SHORTCUTS_PRESETS as count (count)}
+                  <button
+                    class={["segmented-btn", shortcutsLimit === count && "active"]}
+                    type="button"
+                    aria-pressed={shortcutsLimit === count}
+                    onclick={() => onUpdateSetting({ new_tab_shortcuts_limit: count })}
+                  >{count}</button>
+                {/each}
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       <div class="settings-section" role="tabpanel" data-settings-pane="adblock" hidden={activeCategory !== "adblock"}>
         <h2 class="settings-section-title">{t("catAdblock", lang)}</h2>
-        <div class="settings-card">
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <label class="settings-item-label" for="adblock-enabled-toggle">{t("enableAdblock", lang)}</label>
-              <span class="settings-item-desc">{t("enableAdblockDesc", lang)}</span>
-            </div>
-            <input
-              id="adblock-enabled-toggle"
-              class="toggle-switch"
-              type="checkbox"
-              checked={settings.adblock_enabled}
-              onchange={(event) => onUpdateSetting({ adblock_enabled: event.currentTarget.checked })}
-            />
-          </div>
 
-          <div class="settings-item settings-item-stack">
-            <div class="settings-item-head">
+        <div class="settings-group">
+          <div class="settings-card">
+            <div class="settings-item">
               <div class="settings-item-meta">
-                <span class="settings-item-label">{t("filterLists", lang)}</span>
-                <span id="filters-status" class="settings-item-desc">{filterStatus.message}</span>
+                <label class="settings-item-label" for="adblock-enabled-toggle">{t("enableAdblock", lang)}</label>
+                <span class="settings-item-desc">{t("enableAdblockDesc", lang)}</span>
               </div>
-              <button
-                id="refresh-filters-btn"
-                class="text-btn"
-                type="button"
-                disabled={filterStatus.busy}
-                onclick={() => {
-                  invoke("refresh_filters").catch((err) => {
-                    onFilterStatus({ busy: false, message: String(err) });
-                  });
-                }}
-              >{t("refreshLists", lang)}</button>
+              <input
+                id="adblock-enabled-toggle"
+                class="toggle-switch"
+                type="checkbox"
+                checked={settings.adblock_enabled}
+                onchange={(event) => onUpdateSetting({ adblock_enabled: event.currentTarget.checked })}
+              />
             </div>
-            <div id="filter-lists-info" class="filter-lists-info">
-              {#if filterLists.length === 0}
-                <span class="settings-status">{t("builtInDefaultsOnly", lang)}</span>
-              {:else}
-                {#each filterLists as item (item.name)}
-                  <span class="filter-pill">{item.name} ({Math.max(1, Math.round((item.bytes || 0) / 1024))} {t("kb", lang)})</span>
-                {/each}
-              {/if}
-            </div>
-          </div>
 
-          <div class="settings-item settings-item-stack">
-            <div class="settings-item-head">
-              <div class="settings-item-meta">
-                <label class="settings-item-label" for="custom-filters-input">{t("customFilters", lang)}</label>
-                <span class="settings-item-desc">{t("customFiltersDesc", lang)}</span>
+            <div class="settings-item settings-item-stack">
+              <div class="settings-item-head">
+                <div class="settings-item-meta">
+                  <span class="settings-item-label">{t("filterLists", lang)}</span>
+                  <span id="filters-status" class="settings-item-desc">{filterStatus.message}</span>
+                </div>
+                <button
+                  id="refresh-filters-btn"
+                  class="text-btn"
+                  type="button"
+                  disabled={filterStatus.busy}
+                  onclick={() => {
+                    invoke("refresh_filters").catch((err) => {
+                      onFilterStatus({ busy: false, message: String(err) });
+                    });
+                  }}
+                >{t("refreshLists", lang)}</button>
               </div>
-              <button
-                id="save-custom-btn"
-                class="text-btn primary-btn"
-                type="button"
-                disabled={filterStatus.busy}
-                onclick={() => {
-                  invoke("save_custom_filters", { content: customFilters }).catch((err) => {
-                    onFilterStatus({ busy: false, message: String(err) });
-                  });
-                }}
-              >{t("saveAndApply", lang)}</button>
+              <div id="filter-lists-info" class="filter-lists-info">
+                {#if filterLists.length === 0}
+                  <span class="settings-status">{t("builtInDefaultsOnly", lang)}</span>
+                {:else}
+                  {#each filterLists as item (item.name)}
+                    <span class="filter-pill">{item.name} ({Math.max(1, Math.round((item.bytes || 0) / 1024))} {t("kb", lang)})</span>
+                  {/each}
+                {/if}
+              </div>
             </div>
-            <textarea
-              id="custom-filters-input"
-              class="settings-textarea"
-              rows="6"
-              spellcheck="false"
-              placeholder="||example.com^"
-              bind:value={customFilters}
-            ></textarea>
+
+            <div class="settings-item settings-item-stack">
+              <div class="settings-item-head">
+                <div class="settings-item-meta">
+                  <label class="settings-item-label" for="custom-filters-input">{t("customFilters", lang)}</label>
+                  <span class="settings-item-desc">{t("customFiltersDesc", lang)}</span>
+                </div>
+                <button
+                  id="save-custom-btn"
+                  class="text-btn primary-btn"
+                  type="button"
+                  disabled={filterStatus.busy}
+                  onclick={() => {
+                    invoke("save_custom_filters", { content: customFilters }).catch((err) => {
+                      onFilterStatus({ busy: false, message: String(err) });
+                    });
+                  }}
+                >{t("saveAndApply", lang)}</button>
+              </div>
+              <textarea
+                id="custom-filters-input"
+                class="settings-textarea"
+                rows="6"
+                spellcheck="false"
+                placeholder="||example.com^"
+                bind:value={customFilters}
+              ></textarea>
+            </div>
           </div>
         </div>
       </div>
 
       <div class="settings-section" role="tabpanel" data-settings-pane="data" hidden={activeCategory !== "data"}>
-        <h2 class="settings-section-title">{t("catData", lang)}</h2>
-        <div class="settings-card">
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("browsingHistory", lang)}</span>
-              <span class="settings-item-desc">{t("browsingHistoryDesc", lang)}</span>
-            </div>
-            <div class="inline-confirm" data-confirm-group="history">
-              {#if !confirmHistory}
-                <button
-                  id="settings-clear-history-btn"
-                  class="text-btn"
-                  type="button"
-                  onclick={() => {
-                    confirmFilters = false;
-                    confirmHistory = true;
-                  }}
-                >{t("clearHistory", lang)}</button>
-              {:else}
-                <div id="confirm-history-actions" class="inline-confirm-actions">
-                  <button id="confirm-history-cancel" class="text-btn" type="button" onclick={() => (confirmHistory = false)}>{t("cancel", lang)}</button>
-                  <button
-                    id="confirm-history-yes"
-                    class="text-btn primary-btn"
-                    type="button"
-                    onclick={() => {
-                      confirmHistory = false;
-                      invoke("history_clear")
-                        .then((snap) => {
-                          onHistoryCleared(snap);
-                          onDataStatus(t("historyCleared", lang));
-                        })
-                        .catch(() => {});
-                    }}
-                  >{t("confirm", lang)}</button>
-                </div>
-              {/if}
-            </div>
-          </div>
+        <h2 class="settings-section-title">{t("catLanguageData", lang)}</h2>
 
-          <div class="settings-item">
-            <div class="settings-item-meta">
-              <span class="settings-item-label">{t("filterCache", lang)}</span>
-              <span class="settings-item-desc">{t("filterCacheDesc", lang)}</span>
-            </div>
-            <div class="inline-confirm" data-confirm-group="filters">
-              {#if !confirmFilters}
-                <button
-                  id="clear-filter-cache-btn"
-                  class="text-btn"
-                  type="button"
-                  onclick={() => {
-                    confirmHistory = false;
-                    confirmFilters = true;
-                  }}
-                >{t("clearCache", lang)}</button>
-              {:else}
-                <div id="confirm-filters-actions" class="inline-confirm-actions">
-                  <button id="confirm-filters-cancel" class="text-btn" type="button" onclick={() => (confirmFilters = false)}>{t("cancel", lang)}</button>
-                  <button
-                    id="confirm-filters-yes"
-                    class="text-btn primary-btn"
-                    type="button"
-                    onclick={() => {
-                      confirmFilters = false;
-                      invoke("clear_filter_cache").catch((err) => {
-                        const msg = String(err);
-                        onDataStatus(msg);
-                        onFilterStatus({ busy: false, message: msg });
-                      });
-                    }}
-                  >{t("confirm", lang)}</button>
-                </div>
-              {/if}
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupLanguage", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span id="language-label" class="settings-item-label">{t("language", lang)}</span>
+                <span class="settings-item-desc">{t("languageDesc", lang)}</span>
+              </div>
+              <Dropdown
+                id="language-select"
+                triggerId="language-trigger"
+                valueId="language-value"
+                menuId="language-menu"
+                labelId="language-label"
+                options={LANGUAGES}
+                value={settings.language || "en"}
+                bind:this={langDropdown}
+                onChange={(next) => onUpdateSetting({ language: next })}
+              />
             </div>
           </div>
         </div>
-        <p id="data-status" class="settings-data-status" aria-live="polite">{dataStatus}</p>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupData", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("browsingHistory", lang)}</span>
+                <span class="settings-item-desc">{t("browsingHistoryDesc", lang)}</span>
+              </div>
+              <div class="inline-confirm" data-confirm-group="history">
+                {#if !confirmHistory}
+                  <button
+                    id="settings-clear-history-btn"
+                    class="text-btn"
+                    type="button"
+                    onclick={() => {
+                      confirmFilters = false;
+                      confirmHistory = true;
+                    }}
+                  >{t("clearHistory", lang)}</button>
+                {:else}
+                  <div id="confirm-history-actions" class="inline-confirm-actions">
+                    <button id="confirm-history-cancel" class="text-btn" type="button" onclick={() => (confirmHistory = false)}>{t("cancel", lang)}</button>
+                    <button
+                      id="confirm-history-yes"
+                      class="text-btn primary-btn"
+                      type="button"
+                      onclick={() => {
+                        confirmHistory = false;
+                        invoke("history_clear")
+                          .then((snap) => {
+                            onHistoryCleared(snap);
+                            onDataStatus(t("historyCleared", lang));
+                          })
+                          .catch(() => {});
+                      }}
+                    >{t("confirm", lang)}</button>
+                  </div>
+                {/if}
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("filterCache", lang)}</span>
+                <span class="settings-item-desc">{t("filterCacheDesc", lang)}</span>
+              </div>
+              <div class="inline-confirm" data-confirm-group="filters">
+                {#if !confirmFilters}
+                  <button
+                    id="clear-filter-cache-btn"
+                    class="text-btn"
+                    type="button"
+                    onclick={() => {
+                      confirmHistory = false;
+                      confirmFilters = true;
+                    }}
+                  >{t("clearCache", lang)}</button>
+                {:else}
+                  <div id="confirm-filters-actions" class="inline-confirm-actions">
+                    <button id="confirm-filters-cancel" class="text-btn" type="button" onclick={() => (confirmFilters = false)}>{t("cancel", lang)}</button>
+                    <button
+                      id="confirm-filters-yes"
+                      class="text-btn primary-btn"
+                      type="button"
+                      onclick={() => {
+                        confirmFilters = false;
+                        invoke("clear_filter_cache").catch((err) => {
+                          const msg = String(err);
+                          onDataStatus(msg);
+                          onFilterStatus({ busy: false, message: msg });
+                        });
+                      }}
+                    >{t("confirm", lang)}</button>
+                  </div>
+                {/if}
+              </div>
+            </div>
+          </div>
+          <p id="data-status" class="settings-data-status" aria-live="polite">{dataStatus}</p>
+        </div>
       </div>
     </div>
   </div>

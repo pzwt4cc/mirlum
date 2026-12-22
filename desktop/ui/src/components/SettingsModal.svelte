@@ -246,6 +246,52 @@
               onclick={onCustomizeToolbar}
             >{t("customizeToolbar", lang)}</button>
           </div>
+
+          <div class="settings-item">
+            <div class="settings-item-meta">
+              <span class="settings-item-label">{t("downloadsButton", lang)}</span>
+              <span class="settings-item-desc">{t("downloadsButtonDesc", lang)}</span>
+            </div>
+            <div class="segmented" role="group" aria-label={t("downloadsButton", lang)}>
+              <button
+                id="settings-downloads-always"
+                class={["segmented-btn", settings.downloads_button_mode !== "auto" && "active"]}
+                type="button"
+                aria-pressed={settings.downloads_button_mode !== "auto"}
+                onclick={() => onUpdateSetting({ downloads_button_mode: "always" })}
+              >{t("downloadsAlways", lang)}</button>
+              <button
+                id="settings-downloads-auto"
+                class={["segmented-btn", settings.downloads_button_mode === "auto" && "active"]}
+                type="button"
+                aria-pressed={settings.downloads_button_mode === "auto"}
+                onclick={() => onUpdateSetting({ downloads_button_mode: "auto" })}
+              >{t("downloadsAuto", lang)}</button>
+            </div>
+          </div>
+
+          <div class="settings-item">
+            <div class="settings-item-meta">
+              <span class="settings-item-label">{t("historyButton", lang)}</span>
+              <span class="settings-item-desc">{t("historyButtonDesc", lang)}</span>
+            </div>
+            <div class="segmented" role="group" aria-label={t("historyButton", lang)}>
+              <button
+                id="settings-history-tab"
+                class={["segmented-btn", settings.history_open_mode !== "popup" && "active"]}
+                type="button"
+                aria-pressed={settings.history_open_mode !== "popup"}
+                onclick={() => onUpdateSetting({ history_open_mode: "tab" })}
+              >{t("historyModeTab", lang)}</button>
+              <button
+                id="settings-history-popup"
+                class={["segmented-btn", settings.history_open_mode === "popup" && "active"]}
+                type="button"
+                aria-pressed={settings.history_open_mode === "popup"}
+                onclick={() => onUpdateSetting({ history_open_mode: "popup" })}
+              >{t("historyModePopup", lang)}</button>
+            </div>
+          </div>
         </div>
       </div>
 

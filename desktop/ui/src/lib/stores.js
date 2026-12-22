@@ -23,6 +23,8 @@ export const settingsStore = writable({
   language: "en",
   theme: "dark",
   toolbar_layout: [...DEFAULT_TOOLBAR_LAYOUT],
+  downloads_button_mode: "always",
+  history_open_mode: "tab",
 });
 export const libraryStore = writable({
   history: [],

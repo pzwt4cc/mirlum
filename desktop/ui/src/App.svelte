@@ -26,7 +26,9 @@
     INTERNAL_SETTINGS,
     MENU_OVERLAY_HEIGHT,
     CUSTOMIZE_OVERLAY_HEIGHT,
+    HISTORY_POPUP_OVERLAY_HEIGHT,
     INPUT_MENU_OVERLAY_HEIGHT,
+    TOOLBAR_EDIT_MENU_OVERLAY_HEIGHT,
     TOOLBAR_MENU_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
@@ -53,6 +55,7 @@
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
   let toolbarMenuOpen = $state(false);
+  let historyPopupOpen = $state(false);
   let customizingToolbar = $state(false);
   let inputCtxMenu = $state(null);
   let windowControlsMode = $state("full");
@@ -119,8 +122,12 @@
       height = suggestOverlayHeight;
     } else if (inputCtxMenu && (inputCtxMenu.isAddressBar || inputCtxMenu.isFindInput)) {
       height = INPUT_MENU_OVERLAY_HEIGHT;
+    } else if (historyPopupOpen) {
+      height = HISTORY_POPUP_OVERLAY_HEIGHT;
     } else if (customizingToolbar) {
-      height = CUSTOMIZE_OVERLAY_HEIGHT;
+      height = toolbarMenuOpen
+        ? Math.max(CUSTOMIZE_OVERLAY_HEIGHT, TOOLBAR_EDIT_MENU_OVERLAY_HEIGHT)
+        : CUSTOMIZE_OVERLAY_HEIGHT;
     } else if (toolbarMenuOpen) {
       height = TOOLBAR_MENU_OVERLAY_HEIGHT;
     } else if (menuOpen && settings.tab_position === "top") {
@@ -262,6 +269,9 @@
       return true;
     }
     if (toolbarRef?.closeContextMenu()) {
+      return true;
+    }
+    if (toolbarRef?.closeHistoryPopup()) {
       return true;
     }
     if (customizingToolbar) {
@@ -649,6 +659,11 @@
       syncOverlayHeight();
     }}
     onUpdateLayout={(layout) => updateSetting({ toolbar_layout: layout })}
+    onUpdateSetting={updateSetting}
+    onHistoryPopupChange={(open) => {
+      historyPopupOpen = open;
+      syncOverlayHeight();
+    }}
   />
 
   <div id="find-bar" class="find-bar" role="search" aria-label={t("findInPage", lang)} hidden={!findOpen}>

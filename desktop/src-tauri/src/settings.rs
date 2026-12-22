@@ -150,6 +150,22 @@ pub enum Theme {
     Light,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadsButtonMode {
+    #[default]
+    Always,
+    Auto,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryOpenMode {
+    #[default]
+    Tab,
+    Popup,
+}
+
 fn deserialize_language<'de, D>(deserializer: D) -> Result<Language, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -170,6 +186,38 @@ where
     Ok(match raw.as_deref().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         Some("light") => Theme::Light,
         _ => Theme::Dark,
+    })
+}
+
+fn deserialize_downloads_button_mode<'de, D>(
+    deserializer: D,
+) -> Result<DownloadsButtonMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("auto") => DownloadsButtonMode::Auto,
+        _ => DownloadsButtonMode::Always,
+    })
+}
+
+fn deserialize_history_open_mode<'de, D>(deserializer: D) -> Result<HistoryOpenMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("popup") => HistoryOpenMode::Popup,
+        _ => HistoryOpenMode::Tab,
     })
 }
 
@@ -210,6 +258,10 @@ pub struct AppSettings {
         deserialize_with = "deserialize_toolbar_layout"
     )]
     pub toolbar_layout: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_downloads_button_mode")]
+    pub downloads_button_mode: DownloadsButtonMode,
+    #[serde(default, deserialize_with = "deserialize_history_open_mode")]
+    pub history_open_mode: HistoryOpenMode,
 }
 
 impl Default for AppSettings {
@@ -225,6 +277,8 @@ impl Default for AppSettings {
             language: Language::En,
             theme: Theme::Dark,
             toolbar_layout: default_toolbar_layout(),
+            downloads_button_mode: DownloadsButtonMode::Always,
+            history_open_mode: HistoryOpenMode::Tab,
         }
     }
 }
@@ -242,6 +296,8 @@ pub struct SettingsPatch {
     pub language: Option<Language>,
     pub theme: Option<Theme>,
     pub toolbar_layout: Option<Vec<String>>,
+    pub downloads_button_mode: Option<DownloadsButtonMode>,
+    pub history_open_mode: Option<HistoryOpenMode>,
 }
 
 pub struct SettingsStore {
@@ -315,6 +371,12 @@ impl SettingsStore {
         if let Some(layout) = patch.toolbar_layout {
             self.settings.toolbar_layout = sanitize_toolbar_layout(&layout);
         }
+        if let Some(mode) = patch.downloads_button_mode {
+            self.settings.downloads_button_mode = mode;
+        }
+        if let Some(mode) = patch.history_open_mode {
+            self.settings.history_open_mode = mode;
+        }
         self.save();
         self.settings.clone()
     }
@@ -324,7 +386,8 @@ impl SettingsStore {
 mod tests {
     use super::{
         default_toolbar_layout, sanitize_toolbar_layout, AddressSuggestionsMode, AppSettings,
-        Language, SearchEngine, SettingsPatch, SettingsStore, TabPosition, Theme,
+        DownloadsButtonMode, HistoryOpenMode, Language, SearchEngine, SettingsPatch,
+        SettingsStore, TabPosition, Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -367,6 +430,8 @@ mod tests {
                 "spacer".to_string(),
                 "settings".to_string(),
             ]),
+            downloads_button_mode: Some(DownloadsButtonMode::Auto),
+            history_open_mode: Some(HistoryOpenMode::Popup),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -384,6 +449,8 @@ mod tests {
             got.toolbar_layout,
             vec!["back", "spacer", "urlbar", "spacer", "settings"]
         );
+        assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Auto);
+        assert_eq!(got.history_open_mode, HistoryOpenMode::Popup);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -411,6 +478,8 @@ mod tests {
         assert_eq!(loaded.language, Language::En);
         assert_eq!(loaded.theme, Theme::Dark);
         assert_eq!(loaded.toolbar_layout, default_toolbar_layout());
+        assert_eq!(loaded.downloads_button_mode, DownloadsButtonMode::Always);
+        assert_eq!(loaded.history_open_mode, HistoryOpenMode::Tab);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -487,6 +556,31 @@ mod tests {
             SettingsStore::load(dir.clone()).get().toolbar_layout,
             default_toolbar_layout()
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_downloads_button_and_history_open_modes() {
+        let dir = temp_dir("settings-button-modes");
+
+        let valid = r#"{"downloads_button_mode": " AUTO ", "history_open_mode": "Popup"}"#;
+        fs::write(dir.join("settings.json"), valid).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Auto);
+        assert_eq!(got.history_open_mode, HistoryOpenMode::Popup);
+
+        let unknown = r#"{"downloads_button_mode": "sometimes", "history_open_mode": "drawer"}"#;
+        fs::write(dir.join("settings.json"), unknown).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Always);
+        assert_eq!(got.history_open_mode, HistoryOpenMode::Tab);
+
+        let wrong_type = r#"{"downloads_button_mode": 42, "history_open_mode": true}"#;
+        fs::write(dir.join("settings.json"), wrong_type).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Always);
+        assert_eq!(got.history_open_mode, HistoryOpenMode::Tab);
 
         let _ = fs::remove_dir_all(&dir);
     }

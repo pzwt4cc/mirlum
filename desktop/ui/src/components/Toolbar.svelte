@@ -1,5 +1,5 @@
 <script>
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import WindowControls from "./WindowControls.svelte";
   import Suggestions from "./Suggestions.svelte";
@@ -12,6 +12,7 @@
     INTERNAL_SETTINGS,
     MAX_TOOLBAR_SPACERS,
     TOOLBAR_SINGLETON_KEYS,
+    entryTitle,
     internalPageForUrl,
     isBlankUrl,
     isHttpUrl,
@@ -31,6 +32,8 @@
       adblock_enabled: true,
       address_suggestions_mode: "full",
       toolbar_layout: DEFAULT_TOOLBAR_LAYOUT,
+      downloads_button_mode: "always",
+      history_open_mode: "tab",
     },
     activeInternalPage = "",
     activeTabId = null,
@@ -51,6 +54,8 @@
     onCustomizeStart = () => {},
     onCustomizeDone = () => {},
     onUpdateLayout = () => {},
+    onUpdateSetting = () => {},
+    onHistoryPopupChange = () => {},
   } = $props();
 
   let addressInputEl = $state(null);
@@ -58,6 +63,12 @@
   let zoomControlEl = $state(null);
   let suggestRef = $state(null);
   let ctxMenuEl = $state(null);
+  let historyPopupEl = $state(null);
+  let historySearchEl = $state(null);
+  let historyBtnEl = $state(null);
+  let historyPopupOpen = $state(false);
+  let historyPopupLeft = $state(8);
+  let historyQuery = $state("");
   let inputValue = $state("");
   let focused = $state(false);
   let suggestOpen = $state(false);
@@ -90,6 +101,18 @@
   let isSettings = $derived(activeInternalPage === INTERNAL_SETTINGS);
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let isLeft = $derived(settings.tab_position === "left");
+  let downloadsAutoHidden = $derived(settings.downloads_button_mode === "auto" && downloads.length === 0);
+  let historyPopupItems = $derived.by(() => {
+    const q = historyQuery.trim().toLowerCase();
+    const list = q
+      ? history.filter(
+          (entry) =>
+            (entry.title || "").toLowerCase().includes(q) ||
+            (entry.url || "").toLowerCase().includes(q)
+        )
+      : history;
+    return list.slice(0, 25);
+  });
 
   let layout = $derived(sanitizeToolbarLayout(settings.toolbar_layout));
   let layoutEntries = $derived.by(() => {
@@ -126,6 +149,30 @@
       onToolbarMenuChange(Boolean(next));
     }
     ctxMenu = next;
+  }
+
+  function setHistoryPopupOpen(open) {
+    if (historyPopupOpen === open) return;
+    historyPopupOpen = open;
+    onHistoryPopupChange(open);
+  }
+
+  async function toggleHistoryPopup() {
+    if (historyPopupOpen) {
+      setHistoryPopupOpen(false);
+      return;
+    }
+    hideSuggestions();
+    setZoomPopupOpen(false);
+    setCtxMenu(null);
+    const rect = historyBtnEl?.getBoundingClientRect();
+    const minLeft = isLeft ? 236 : 8;
+    const rawLeft = rect ? rect.right - 300 : window.innerWidth - 308;
+    historyPopupLeft = Math.max(minLeft, Math.min(rawLeft, window.innerWidth - 308));
+    historyQuery = "";
+    setHistoryPopupOpen(true);
+    await tick();
+    historySearchEl?.focus();
   }
 
   function clearDragState() {
@@ -276,15 +323,28 @@
 
   function handleToolbarContextMenu(event) {
     const el = event.target instanceof Element ? event.target : null;
-    if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .zoom-popup, .suggestions")) {
+    if (el?.closest("input, textarea, [contenteditable='true'], .window-controls, .zoom-popup, .suggestions, .history-popup")) {
       return;
     }
     event.preventDefault();
     hideSuggestions();
     closeZoomPopup();
-    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 196));
+    setHistoryPopupOpen(false);
+    const maxW = customizing ? 224 : 196;
+    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - maxW));
     const y = isLeft ? 42 : 78;
-    setCtxMenu({ x, y });
+    if (!customizing) {
+      setCtxMenu({ x, y, kind: "normal", key: null, index: null });
+      return;
+    }
+    const itemEl = el?.closest(".tb-edit-item");
+    if (itemEl) {
+      const key = itemEl.getAttribute("data-tb-key");
+      const index = Number(itemEl.getAttribute("data-tb-index"));
+      setCtxMenu({ x, y, kind: "item", key, index: Number.isFinite(index) ? index : null });
+    } else {
+      setCtxMenu({ x, y, kind: "empty", key: null, index: null });
+    }
   }
 
   $effect(() => {
@@ -298,6 +358,7 @@
       untrack(() => {
         suggestRef?.hide();
         setZoomPopupOpen(false);
+        setHistoryPopupOpen(false);
         setCtxMenu(null);
       });
     } else {
@@ -359,6 +420,12 @@
     return true;
   }
 
+  export function closeHistoryPopup() {
+    if (!historyPopupOpen) return false;
+    setHistoryPopupOpen(false);
+    return true;
+  }
+
   export function handleOutsideClick(target) {
     if (suggestRef?.isOpen() && addressWrapEl && !addressWrapEl.contains(target)) {
       suggestRef.hide();
@@ -368,6 +435,14 @@
     }
     if (ctxMenu && ctxMenuEl && !ctxMenuEl.contains(target)) {
       setCtxMenu(null);
+    }
+    if (
+      historyPopupOpen &&
+      historyPopupEl &&
+      !historyPopupEl.contains(target) &&
+      (!historyBtnEl || !historyBtnEl.contains(target))
+    ) {
+      setHistoryPopupOpen(false);
     }
   }
 
@@ -574,13 +649,17 @@
   {:else if key === "history"}
     <button
       id="library-btn"
-      class={["icon-btn", isLibrary && "active"]}
+      class={["icon-btn", (isLibrary || historyPopupOpen) && "active"]}
       type="button"
       aria-label={t("historyAndBookmarks", lang)}
       title={t("historyAndBookmarks", lang)}
-      aria-expanded={isLibrary}
-      aria-controls="library-panel"
-      onclick={() => onOpenInternal(INTERNAL_HISTORY)}
+      aria-expanded={settings.history_open_mode === "popup" ? historyPopupOpen : isLibrary}
+      aria-controls={settings.history_open_mode === "popup" ? "history-popup" : "library-panel"}
+      bind:this={historyBtnEl}
+      onclick={() => {
+        if (settings.history_open_mode === "popup") toggleHistoryPopup();
+        else onOpenInternal(INTERNAL_HISTORY);
+      }}
     >
       <Icon name="clock" />
     </button>
@@ -617,11 +696,14 @@
           "tb-edit-item",
           entry.key === "urlbar" && "is-urlbar",
           entry.key === "spacer" && "is-spacer",
+          entry.key === "downloads" && downloadsAutoHidden && "tb-auto-hidden",
           dragFromIndex === entry.index && "dragging",
           dropIndex === entry.index && dropSide === "before" && "drop-before",
           dropIndex === entry.index && dropSide === "after" && "drop-after",
         ]}
         data-tb-key={entry.key}
+        data-tb-index={entry.index}
+        title={entry.key === "downloads" && downloadsAutoHidden ? t("autoHiddenHint", lang) : undefined}
         role="listitem"
         draggable="true"
         ondragstart={(event) => startItemDrag(entry.index, event)}
@@ -649,7 +731,9 @@
     {/each}
   {:else}
     {#each layoutEntries as entry (entry.uid)}
-      {@render renderItem(entry.key)}
+      {#if !(entry.key === "downloads" && downloadsAutoHidden)}
+        {@render renderItem(entry.key)}
+      {/if}
     {/each}
   {/if}
 
@@ -671,19 +755,216 @@
     style:top={`${ctxMenu.y}px`}
     bind:this={ctxMenuEl}
   >
-    <button
-      id="toolbar-ctx-customize"
-      class="ctx-item"
-      type="button"
-      role="menuitem"
-      onclick={() => {
-        setCtxMenu(null);
-        onCustomizeStart();
-      }}
-    >
-      <Icon name="pencil" />
-      <span>{t("customizeToolbar", lang)}</span>
-    </button>
+    {#if ctxMenu.kind === "normal"}
+      <button
+        id="toolbar-ctx-customize"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          setCtxMenu(null);
+          onCustomizeStart();
+        }}
+      >
+        <Icon name="pencil" />
+        <span>{t("customizeToolbar", lang)}</span>
+      </button>
+    {:else if ctxMenu.kind === "item" && ctxMenu.key === "downloads"}
+      <button
+        id="toolbar-ctx-dl-always"
+        class="ctx-item"
+        type="button"
+        role="menuitemradio"
+        aria-checked={settings.downloads_button_mode !== "auto"}
+        onclick={() => {
+          setCtxMenu(null);
+          onUpdateSetting({ downloads_button_mode: "always" });
+        }}
+      >
+        <span class="ctx-check">{#if settings.downloads_button_mode !== "auto"}<Icon name="check" />{/if}</span>
+        <span>{t("downloadsAlways", lang)}</span>
+      </button>
+      <button
+        id="toolbar-ctx-dl-auto"
+        class="ctx-item"
+        type="button"
+        role="menuitemradio"
+        aria-checked={settings.downloads_button_mode === "auto"}
+        onclick={() => {
+          setCtxMenu(null);
+          onUpdateSetting({ downloads_button_mode: "auto" });
+        }}
+      >
+        <span class="ctx-check">{#if settings.downloads_button_mode === "auto"}<Icon name="check" />{/if}</span>
+        <span>{t("downloadsAuto", lang)}</span>
+      </button>
+      <div class="ctx-divider" role="separator"></div>
+      <button
+        id="toolbar-ctx-remove"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          const idx = ctxMenu.index;
+          setCtxMenu(null);
+          if (idx !== null) removeItemAt(idx);
+        }}
+      >
+        <Icon name="close" />
+        <span>{t("removeFromToolbar", lang)}</span>
+      </button>
+    {:else if ctxMenu.kind === "item" && ctxMenu.key === "history"}
+      <button
+        id="toolbar-ctx-history-tab"
+        class="ctx-item"
+        type="button"
+        role="menuitemradio"
+        aria-checked={settings.history_open_mode !== "popup"}
+        onclick={() => {
+          setCtxMenu(null);
+          onUpdateSetting({ history_open_mode: "tab" });
+        }}
+      >
+        <span class="ctx-check">{#if settings.history_open_mode !== "popup"}<Icon name="check" />{/if}</span>
+        <span>{t("historyModeTab", lang)}</span>
+      </button>
+      <button
+        id="toolbar-ctx-history-popup"
+        class="ctx-item"
+        type="button"
+        role="menuitemradio"
+        aria-checked={settings.history_open_mode === "popup"}
+        onclick={() => {
+          setCtxMenu(null);
+          onUpdateSetting({ history_open_mode: "popup" });
+        }}
+      >
+        <span class="ctx-check">{#if settings.history_open_mode === "popup"}<Icon name="check" />{/if}</span>
+        <span>{t("historyModePopup", lang)}</span>
+      </button>
+      <div class="ctx-divider" role="separator"></div>
+      <button
+        id="toolbar-ctx-remove"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          const idx = ctxMenu.index;
+          setCtxMenu(null);
+          if (idx !== null) removeItemAt(idx);
+        }}
+      >
+        <Icon name="close" />
+        <span>{t("removeFromToolbar", lang)}</span>
+      </button>
+    {:else if ctxMenu.kind === "item" && ctxMenu.key !== "urlbar"}
+      <button
+        id="toolbar-ctx-remove"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          const idx = ctxMenu.index;
+          setCtxMenu(null);
+          if (idx !== null) removeItemAt(idx);
+        }}
+      >
+        <Icon name="close" />
+        <span>{t("removeFromToolbar", lang)}</span>
+      </button>
+    {:else}
+      <button
+        id="toolbar-ctx-reset"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          setCtxMenu(null);
+          commitLayout([...DEFAULT_TOOLBAR_LAYOUT]);
+        }}
+      >
+        <Icon name="reload" />
+        <span>{t("resetDefaults", lang)}</span>
+      </button>
+      <button
+        id="toolbar-ctx-done"
+        class="ctx-item"
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          setCtxMenu(null);
+          onCustomizeDone();
+        }}
+      >
+        <Icon name="check" />
+        <span>{t("done", lang)}</span>
+      </button>
+    {/if}
+  </div>
+{/if}
+
+{#if historyPopupOpen && !customizing}
+  <div
+    id="history-popup"
+    class="history-popup"
+    role="dialog"
+    aria-label={t("history", lang)}
+    style:left={`${historyPopupLeft}px`}
+    style:top={`${isLeft ? 46 : 82}px`}
+    bind:this={historyPopupEl}
+  >
+    <div class="history-popup-head">
+      <input
+        id="history-popup-search"
+        class="history-popup-search"
+        type="search"
+        placeholder={t("searchPlaceholder", lang)}
+        spellcheck="false"
+        aria-label={t("filterLibrary", lang)}
+        bind:this={historySearchEl}
+        bind:value={historyQuery}
+        onkeydown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setHistoryPopupOpen(false);
+          }
+        }}
+      />
+    </div>
+    <div class="history-popup-list">
+      {#if historyPopupItems.length === 0}
+        <p class="history-popup-empty">
+          {historyQuery.trim() ? t("noMatchingEntries", lang) : t("noHistory", lang)}
+        </p>
+      {:else}
+        {#each historyPopupItems as entry (entry.url)}
+          <button
+            class="history-popup-row"
+            type="button"
+            title={entry.url}
+            onclick={(event) => {
+              setHistoryPopupOpen(false);
+              onOpenUrl(entry.url, event.ctrlKey || event.metaKey);
+            }}
+          >
+            <span class="history-popup-title">{entryTitle(entry)}</span>
+            <span class="history-popup-url">{entry.url}</span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+    <div class="history-popup-foot">
+      <button
+        id="history-popup-open-all"
+        class="text-btn history-popup-all-btn"
+        type="button"
+        onclick={() => {
+          setHistoryPopupOpen(false);
+          onOpenInternal(INTERNAL_HISTORY);
+        }}
+      >{t("openFullHistory", lang)}</button>
+    </div>
   </div>
 {/if}
 

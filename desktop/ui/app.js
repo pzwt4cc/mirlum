@@ -493,6 +493,10 @@ listen("tab-position", ({ payload }) => {
   applyTabPosition(payload);
 });
 
+listen("settings-state", ({ payload }) => {
+  applySettings(payload);
+});
+
 listen("filters-status", ({ payload }) => {
   applyFilterStatus(payload);
 });
@@ -601,8 +605,8 @@ newTabBtn.addEventListener("click", () => {
 
 tabPositionBtn.addEventListener("click", () => {
   const next = tabPosition === "left" ? "top" : "left";
-  invoke("set_tab_position", { position: next })
-    .then(applyTabPosition)
+  invoke("update_settings", { patch: { tab_position: next } })
+    .then(applySettings)
     .catch(() => {});
 });
 
@@ -624,19 +628,19 @@ settingsBtn.addEventListener("click", () => {
 });
 
 settingsTabTop.addEventListener("click", () => {
-  invoke("set_tab_position", { position: "top" })
-    .then(applyTabPosition)
+  invoke("update_settings", { patch: { tab_position: "top" } })
+    .then(applySettings)
     .catch(() => {});
 });
 
 settingsTabLeft.addEventListener("click", () => {
-  invoke("set_tab_position", { position: "left" })
-    .then(applyTabPosition)
+  invoke("update_settings", { patch: { tab_position: "left" } })
+    .then(applySettings)
     .catch(() => {});
 });
 
 searchEngineSelect.addEventListener("change", () => {
-  invoke("set_search_engine", { engine: searchEngineSelect.value })
+  invoke("update_settings", { patch: { search_engine: searchEngineSelect.value } })
     .then(applySettings)
     .catch(() => {});
 });

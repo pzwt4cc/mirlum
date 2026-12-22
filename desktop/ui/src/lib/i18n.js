@@ -161,6 +161,11 @@ const DICT = {
     historyModePopup: "Popup",
     openFullHistory: "Open full history",
     autoHiddenHint: "Auto-hidden while there are no downloads",
+    moveAfterTabs: "Move after tabs",
+    moveRightEdge: "Pin to right edge",
+    moveToToolbar: "Move to toolbar",
+    dropAfterTabs: "After tabs",
+    dropRightEdge: "Right edge",
   },
   ru: {
     newTab: "Новая вкладка",
@@ -318,6 +323,11 @@ const DICT = {
     historyModePopup: "Попап",
     openFullHistory: "Открыть всю историю",
     autoHiddenHint: "Скрыта, пока нет загрузок",
+    moveAfterTabs: "Поставить после вкладок",
+    moveRightEdge: "Прижать к правому краю",
+    moveToToolbar: "Перенести в тулбар",
+    dropAfterTabs: "После вкладок",
+    dropRightEdge: "У правого края",
   },
   uk: {
     newTab: "Нова вкладка",
@@ -475,6 +485,11 @@ const DICT = {
     historyModePopup: "Попап",
     openFullHistory: "Відкрити всю історію",
     autoHiddenHint: "Прихована, поки немає завантажень",
+    moveAfterTabs: "Поставити після вкладок",
+    moveRightEdge: "Притиснути до правого краю",
+    moveToToolbar: "Перенести на тулбар",
+    dropAfterTabs: "Після вкладок",
+    dropRightEdge: "Біля правого краю",
   },
 };
 

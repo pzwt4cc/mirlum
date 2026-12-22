@@ -10,7 +10,10 @@
     INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
+    TOOLBAR_DRAG_MIME,
+    clearTbDrag,
     internalPageForUrl,
+    tbDrag,
     isHttpUrl,
     monogramChar,
     tabLabel,
@@ -23,14 +26,20 @@
     tabPosition = "top",
     windowControlsMode = "full",
     lang = "en",
+    newTabPosition = "tabs-end",
+    customizing = false,
     onFocusAddress = () => {},
     onMenuChange = () => {},
+    onCustomizeStart = () => {},
+    onCustomizeDone = () => {},
+    onMoveNewTab = () => {},
   } = $props();
 
   let failedFavicons = $state({});
   let dragTabId = $state(null);
   let dragOverFolderId = $state(null);
   let dragOverRoot = $state(false);
+  let newTabDropZone = $state(null);
   let renamingFolderId = $state(null);
   let renameValue = $state("");
   let pendingRenameFolderId = $state(null);
@@ -288,6 +297,91 @@
       invoke("tab_move_to_folder", { tabId: id, folderId: null }).catch(() => {});
     }
   }
+
+  function startNewTabDrag(event) {
+    if (!customizing || tabPosition !== "top") {
+      event.preventDefault();
+      return;
+    }
+    tbDrag.kind = "tabbar-newtab";
+    tbDrag.key = "new-tab";
+    tbDrag.index = null;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(TOOLBAR_DRAG_MIME, "nt:bar");
+    }
+  }
+
+  function endNewTabDrag() {
+    newTabDropZone = null;
+    clearTbDrag();
+  }
+
+  function onNewTabSlotDragOver(zone, event) {
+    if (!customizing || tbDrag.key !== "new-tab") return;
+    event.preventDefault();
+    newTabDropZone = zone;
+  }
+
+  function onNewTabSlotDrop(zone, event) {
+    if (!customizing || tbDrag.key !== "new-tab") return;
+    event.preventDefault();
+    newTabDropZone = null;
+    clearTbDrag();
+    onMoveNewTab(zone);
+  }
+
+  function openNewTabContextMenu(event) {
+    if (!customizing) {
+      openContextMenu(
+        event,
+        [
+          {
+            id: "newtab-ctx-customize",
+            label: t("customizeToolbar", lang),
+            icon: "pencil",
+            action: () => onCustomizeStart(),
+          },
+        ],
+        { needsOverlay: true }
+      );
+      return;
+    }
+    const moveItem =
+      newTabPosition === "right"
+        ? {
+            id: "newtab-ctx-tabs-end",
+            label: t("moveAfterTabs", lang),
+            icon: "chevronLeft",
+            action: () => onMoveNewTab("tabs-end"),
+          }
+        : {
+            id: "newtab-ctx-right",
+            label: t("moveRightEdge", lang),
+            icon: "chevronRight",
+            action: () => onMoveNewTab("right"),
+          };
+    openContextMenu(
+      event,
+      [
+        moveItem,
+        {
+          id: "newtab-ctx-toolbar",
+          label: t("moveToToolbar", lang),
+          icon: "chevronDown",
+          action: () => onMoveNewTab("toolbar"),
+        },
+        { type: "separator" },
+        {
+          id: "newtab-ctx-done",
+          label: t("done", lang),
+          icon: "check",
+          action: () => onCustomizeDone(),
+        },
+      ],
+      { needsOverlay: true }
+    );
+  }
 </script>
 
 {#snippet tabRow(tab)}
@@ -534,12 +628,69 @@
     {/if}
   </div>
 
-  <button id="new-tab-btn" class="icon-btn new-tab-btn" type="button" aria-label={t("newTab", lang)} title={t("newTab", lang)} onclick={() => createNewTab()}>
-    <Icon name="plus" />
-  </button>
-
   {#if tabPosition === "top"}
-    <div class="titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
+    {#if newTabPosition === "tabs-end"}
+      <button
+        id="new-tab-btn"
+        class={["icon-btn new-tab-btn", customizing && "tb-tabbar-edit"]}
+        type="button"
+        aria-label={t("newTab", lang)}
+        title={t("newTab", lang)}
+        draggable={customizing}
+        ondragstart={startNewTabDrag}
+        ondragend={endNewTabDrag}
+        oncontextmenu={openNewTabContextMenu}
+        onclick={() => {
+          if (!customizing) createNewTab();
+        }}
+      >
+        <Icon name="plus" />
+      </button>
+    {:else if customizing}
+      <div
+        class={["new-tab-drop-slot", newTabDropZone === "tabs-end" && "drag-over"]}
+        role="presentation"
+        title={t("dropAfterTabs", lang)}
+        ondragover={(event) => onNewTabSlotDragOver("tabs-end", event)}
+        ondragleave={() => {
+          if (newTabDropZone === "tabs-end") newTabDropZone = null;
+        }}
+        ondrop={(event) => onNewTabSlotDrop("tabs-end", event)}
+      ></div>
+    {/if}
+
+    <div class="titlebar-drag" data-tauri-drag-region={customizing ? undefined : ""} aria-hidden="true"></div>
+
+    {#if newTabPosition === "right"}
+      <button
+        id="new-tab-btn"
+        class={["icon-btn new-tab-btn", customizing && "tb-tabbar-edit"]}
+        type="button"
+        aria-label={t("newTab", lang)}
+        title={t("newTab", lang)}
+        draggable={customizing}
+        ondragstart={startNewTabDrag}
+        ondragend={endNewTabDrag}
+        oncontextmenu={openNewTabContextMenu}
+        onclick={() => {
+          if (!customizing) createNewTab();
+        }}
+      >
+        <Icon name="plus" />
+      </button>
+    {:else if customizing}
+      <div
+        class={["new-tab-drop-slot", newTabDropZone === "right" && "drag-over"]}
+        role="presentation"
+        title={t("dropRightEdge", lang)}
+        ondragover={(event) => onNewTabSlotDragOver("right", event)}
+        ondragleave={() => {
+          if (newTabDropZone === "right") newTabDropZone = null;
+        }}
+        ondrop={(event) => onNewTabSlotDrop("right", event)}
+      ></div>
+    {/if}
+
     <WindowControls mode={windowControlsMode} {lang} />
   {/if}
 </nav>

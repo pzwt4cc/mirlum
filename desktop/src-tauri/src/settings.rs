@@ -38,6 +38,7 @@ fn is_valid_toolbar_key(key: &str) -> bool {
             | "downloads"
             | "history"
             | "settings"
+            | "new-tab"
             | "spacer"
     )
 }
@@ -166,6 +167,47 @@ pub enum HistoryOpenMode {
     Popup,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NewTabPosition {
+    #[default]
+    #[serde(rename = "tabs-end")]
+    TabsEnd,
+    #[serde(rename = "right")]
+    Right,
+    #[serde(rename = "toolbar")]
+    Toolbar,
+}
+
+fn deserialize_new_tab_position<'de, D>(deserializer: D) -> Result<NewTabPosition, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("right") => NewTabPosition::Right,
+        Some("toolbar") => NewTabPosition::Toolbar,
+        _ => NewTabPosition::TabsEnd,
+    })
+}
+
+pub fn reconcile_new_tab_placement(
+    position: NewTabPosition,
+    layout: &mut Vec<String>,
+) -> NewTabPosition {
+    let has_in_layout = layout.iter().any(|k| k == "new-tab");
+    if has_in_layout {
+        NewTabPosition::Toolbar
+    } else if position == NewTabPosition::Toolbar {
+        NewTabPosition::TabsEnd
+    } else {
+        position
+    }
+}
+
 fn deserialize_language<'de, D>(deserializer: D) -> Result<Language, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -262,6 +304,8 @@ pub struct AppSettings {
     pub downloads_button_mode: DownloadsButtonMode,
     #[serde(default, deserialize_with = "deserialize_history_open_mode")]
     pub history_open_mode: HistoryOpenMode,
+    #[serde(default, deserialize_with = "deserialize_new_tab_position")]
+    pub new_tab_position: NewTabPosition,
 }
 
 impl Default for AppSettings {
@@ -279,6 +323,7 @@ impl Default for AppSettings {
             toolbar_layout: default_toolbar_layout(),
             downloads_button_mode: DownloadsButtonMode::Always,
             history_open_mode: HistoryOpenMode::Tab,
+            new_tab_position: NewTabPosition::TabsEnd,
         }
     }
 }
@@ -298,6 +343,7 @@ pub struct SettingsPatch {
     pub toolbar_layout: Option<Vec<String>>,
     pub downloads_button_mode: Option<DownloadsButtonMode>,
     pub history_open_mode: Option<HistoryOpenMode>,
+    pub new_tab_position: Option<NewTabPosition>,
 }
 
 pub struct SettingsStore {
@@ -321,7 +367,9 @@ impl SettingsStore {
 
     pub fn load(dir: PathBuf) -> Self {
         let path = dir.join(SETTINGS_FILE);
-        let settings = persist::read_json_or_default(&path);
+        let mut settings: AppSettings = persist::read_json_or_default(&path);
+        settings.new_tab_position =
+            reconcile_new_tab_placement(settings.new_tab_position, &mut settings.toolbar_layout);
         Self {
             path: Some(path),
             settings,
@@ -368,6 +416,7 @@ impl SettingsStore {
         if let Some(theme) = patch.theme {
             self.settings.theme = theme;
         }
+        let layout_updated = patch.toolbar_layout.is_some();
         if let Some(layout) = patch.toolbar_layout {
             self.settings.toolbar_layout = sanitize_toolbar_layout(&layout);
         }
@@ -376,6 +425,18 @@ impl SettingsStore {
         }
         if let Some(mode) = patch.history_open_mode {
             self.settings.history_open_mode = mode;
+        }
+        if let Some(pos) = patch.new_tab_position {
+            if pos != NewTabPosition::Toolbar {
+                self.settings.toolbar_layout.retain(|k| k != "new-tab");
+            }
+            self.settings.new_tab_position = pos;
+        }
+        if layout_updated || patch.new_tab_position.is_some() {
+            self.settings.new_tab_position = reconcile_new_tab_placement(
+                self.settings.new_tab_position,
+                &mut self.settings.toolbar_layout,
+            );
         }
         self.save();
         self.settings.clone()
@@ -386,7 +447,7 @@ impl SettingsStore {
 mod tests {
     use super::{
         default_toolbar_layout, sanitize_toolbar_layout, AddressSuggestionsMode, AppSettings,
-        DownloadsButtonMode, HistoryOpenMode, Language, SearchEngine, SettingsPatch,
+        DownloadsButtonMode, HistoryOpenMode, Language, NewTabPosition, SearchEngine, SettingsPatch,
         SettingsStore, TabPosition, Theme,
     };
     use std::fs;
@@ -432,6 +493,7 @@ mod tests {
             ]),
             downloads_button_mode: Some(DownloadsButtonMode::Auto),
             history_open_mode: Some(HistoryOpenMode::Popup),
+            new_tab_position: Some(NewTabPosition::Right),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -451,6 +513,7 @@ mod tests {
         );
         assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Auto);
         assert_eq!(got.history_open_mode, HistoryOpenMode::Popup);
+        assert_eq!(got.new_tab_position, NewTabPosition::Right);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -480,6 +543,7 @@ mod tests {
         assert_eq!(loaded.toolbar_layout, default_toolbar_layout());
         assert_eq!(loaded.downloads_button_mode, DownloadsButtonMode::Always);
         assert_eq!(loaded.history_open_mode, HistoryOpenMode::Tab);
+        assert_eq!(loaded.new_tab_position, NewTabPosition::TabsEnd);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -581,6 +645,48 @@ mod tests {
         let got = SettingsStore::load(dir.clone()).get();
         assert_eq!(got.downloads_button_mode, DownloadsButtonMode::Always);
         assert_eq!(got.history_open_mode, HistoryOpenMode::Tab);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_and_reconciles_new_tab_position() {
+        let dir = temp_dir("settings-newtab-pos");
+
+        let unknown = r#"{"new_tab_position": "middle"}"#;
+        fs::write(dir.join("settings.json"), unknown).unwrap();
+        assert_eq!(
+            SettingsStore::load(dir.clone()).get().new_tab_position,
+            NewTabPosition::TabsEnd
+        );
+
+        let orphan_toolbar = r#"{"new_tab_position": "toolbar", "toolbar_layout": ["back", "urlbar"]}"#;
+        fs::write(dir.join("settings.json"), orphan_toolbar).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.new_tab_position, NewTabPosition::TabsEnd);
+        assert!(!got.toolbar_layout.iter().any(|k| k == "new-tab"));
+
+        let in_layout = r#"{"new_tab_position": "right", "toolbar_layout": ["back", "urlbar", "new-tab", "new-tab"]}"#;
+        fs::write(dir.join("settings.json"), in_layout).unwrap();
+        let got = SettingsStore::load(dir.clone()).get();
+        assert_eq!(got.new_tab_position, NewTabPosition::Toolbar);
+        assert_eq!(got.toolbar_layout.iter().filter(|k| k.as_str() == "new-tab").count(), 1);
+
+        let mut store = SettingsStore::load(dir.clone());
+        let moved_right = store.update(SettingsPatch {
+            new_tab_position: Some(NewTabPosition::Right),
+            ..Default::default()
+        });
+        assert_eq!(moved_right.new_tab_position, NewTabPosition::Right);
+        assert!(!moved_right.toolbar_layout.iter().any(|k| k == "new-tab"));
+
+        let reset = store.update(SettingsPatch {
+            toolbar_layout: Some(default_toolbar_layout()),
+            new_tab_position: Some(NewTabPosition::TabsEnd),
+            ..Default::default()
+        });
+        assert_eq!(reset.new_tab_position, NewTabPosition::TabsEnd);
+        assert_eq!(reset.toolbar_layout, default_toolbar_layout());
 
         let _ = fs::remove_dir_all(&dir);
     }

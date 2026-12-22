@@ -31,6 +31,7 @@
     HISTORY_POPUP_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
+    DEFAULT_TOOLBAR_LAYOUT,
     internalPageForUrl,
     isBlankUrl,
     isHttpUrl,
@@ -611,7 +612,30 @@
     tabPosition={settings.tab_position}
     {windowControlsMode}
     {lang}
+    newTabPosition={settings.new_tab_position || "tabs-end"}
+    customizing={customizingToolbar}
     bind:this={tabBarRef}
+    onCustomizeStart={() => {
+      customizingToolbar = true;
+      syncOverlayHeight();
+    }}
+    onCustomizeDone={() => {
+      customizingToolbar = false;
+      syncOverlayHeight();
+    }}
+    onMoveNewTab={(pos) => {
+      const current = Array.isArray(settings.toolbar_layout)
+        ? settings.toolbar_layout
+        : DEFAULT_TOOLBAR_LAYOUT;
+      if (pos === "toolbar") {
+        const next = current.filter((k) => k !== "new-tab");
+        next.push("new-tab");
+        updateSetting({ toolbar_layout: next, new_tab_position: "toolbar" });
+      } else {
+        const next = current.filter((k) => k !== "new-tab");
+        updateSetting({ toolbar_layout: next, new_tab_position: pos });
+      }
+    }}
     onFocusAddress={() => toolbarRef?.focus()}
     onMenuChange={(open) => {
       menuOpen = open;
@@ -634,6 +658,7 @@
     bind:this={toolbarRef}
     onOpenUrl={openUrl}
     onOpenInternal={openInternalTab}
+    onCreateNewTab={createNewTab}
     onNewFolder={() => tabBarRef?.createNewFolder()}
     onToggleTabPosition={() => updateSetting({ tab_position: settings.tab_position === "left" ? "top" : "left" })}
     onToggleAdblock={() => updateSetting({ adblock_enabled: !settings.adblock_enabled })}

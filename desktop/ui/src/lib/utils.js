@@ -29,7 +29,21 @@ export const DEFAULT_TOOLBAR_LAYOUT = [
 export const TOOLBAR_SINGLETON_KEYS = [...DEFAULT_TOOLBAR_LAYOUT];
 
 const TOOLBAR_NAV_KEYS = new Set(["back", "forward", "reload"]);
-const TOOLBAR_VALID_KEYS = new Set([...TOOLBAR_SINGLETON_KEYS, "spacer"]);
+const TOOLBAR_VALID_KEYS = new Set([...TOOLBAR_SINGLETON_KEYS, "new-tab", "spacer"]);
+
+export const TOOLBAR_DRAG_MIME = "application/x-mirlum-toolbar";
+export const tbDrag = { kind: null, index: null, key: null };
+
+export function clearTbDrag() {
+  tbDrag.kind = null;
+  tbDrag.index = null;
+  tbDrag.key = null;
+}
+
+export function normalizeNewTabPosition(raw) {
+  if (raw === "right" || raw === "toolbar") return raw;
+  return "tabs-end";
+}
 
 export function sanitizeToolbarLayout(raw) {
   if (!Array.isArray(raw)) return [...DEFAULT_TOOLBAR_LAYOUT];

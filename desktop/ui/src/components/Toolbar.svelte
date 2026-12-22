@@ -9,6 +9,9 @@
   import {
     DEFAULT_TOOLBAR_LAYOUT,
     INTERNAL_DOWNLOADS,
+    TOOLBAR_DRAG_MIME,
+    clearTbDrag,
+    tbDrag,
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
     MAX_TOOLBAR_SPACERS,
@@ -19,8 +22,6 @@
     isHttpUrl,
     sanitizeToolbarLayout,
   } from "../lib/utils.js";
-
-  const DRAG_MIME = "application/x-mirlum-toolbar";
 
   let {
     nav = { url: "", loading: false, can_go_back: false, can_go_forward: false, zoom: 1 },
@@ -35,6 +36,7 @@
       toolbar_layout: DEFAULT_TOOLBAR_LAYOUT,
       downloads_button_mode: "always",
       history_open_mode: "tab",
+      new_tab_position: "tabs-end",
     },
     activeInternalPage = "",
     activeTabId = null,
@@ -43,6 +45,7 @@
     customizing = false,
     onOpenUrl = () => {},
     onOpenInternal = () => {},
+    onCreateNewTab = () => {},
     onNewFolder = () => {},
     onToggleTabPosition = () => {},
     onToggleAdblock = () => {},
@@ -154,6 +157,7 @@
     "downloads-btn": "downloads",
     "library-btn": "history",
     "settings-btn": "settings",
+    "toolbar-new-tab-btn": "new-tab",
   };
 
   function resolveNormalTarget(el) {
@@ -212,6 +216,7 @@
     dropIndex = null;
     dropSide = "before";
     paletteDragOver = false;
+    clearTbDrag();
   }
 
   function itemMeta(key) {
@@ -238,6 +243,8 @@
         return { label: t("history", lang), icon: "clock" };
       case "settings":
         return { label: t("settings", lang), icon: "settings" };
+      case "new-tab":
+        return { label: t("newTab", lang), icon: "plus" };
       case "spacer":
         return { label: t("tbSpacer", lang), icon: "arrowRight" };
       default:
@@ -254,6 +261,10 @@
     if (!key || key === "urlbar") return;
     const next = [...layout];
     next.splice(index, 1);
+    if (key === "new-tab") {
+      onUpdateSetting({ toolbar_layout: sanitizeToolbarLayout(next), new_tab_position: "tabs-end" });
+      return;
+    }
     commitLayout(next);
   }
 
@@ -274,9 +285,12 @@
     }
     dragFromIndex = index;
     dragPaletteKey = null;
+    tbDrag.kind = "toolbar-item";
+    tbDrag.index = index;
+    tbDrag.key = layout[index];
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData(DRAG_MIME, `i:${index}`);
+      event.dataTransfer.setData(TOOLBAR_DRAG_MIME, `i:${index}`);
     }
   }
 
@@ -287,16 +301,19 @@
     }
     dragPaletteKey = key;
     dragFromIndex = null;
+    tbDrag.kind = "palette";
+    tbDrag.index = null;
+    tbDrag.key = key;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "copyMove";
-      event.dataTransfer.setData(DRAG_MIME, `p:${key}`);
+      event.dataTransfer.setData(TOOLBAR_DRAG_MIME, `p:${key}`);
     }
   }
 
   function isToolbarDrag(event) {
-    if (dragFromIndex !== null || dragPaletteKey !== null) return true;
+    if (dragFromIndex !== null || dragPaletteKey !== null || tbDrag.kind !== null) return true;
     const types = event.dataTransfer?.types;
-    return Boolean(types && Array.from(types).includes(DRAG_MIME));
+    return Boolean(types && Array.from(types).includes(TOOLBAR_DRAG_MIME));
   }
 
   function onItemDragOver(index, event) {
@@ -315,7 +332,16 @@
     const side = dropSide;
     const from = dragFromIndex;
     const pKey = dragPaletteKey;
+    const fromTabBarNewTab = tbDrag.kind === "tabbar-newtab";
     clearDragState();
+
+    if (fromTabBarNewTab) {
+      const next = layout.filter((k) => k !== "new-tab");
+      const insertAt = Math.max(0, Math.min(next.length, side === "after" ? index + 1 : index));
+      next.splice(insertAt, 0, "new-tab");
+      onUpdateSetting({ toolbar_layout: sanitizeToolbarLayout(next), new_tab_position: "toolbar" });
+      return;
+    }
 
     if (from !== null) {
       const next = [...layout];
@@ -353,6 +379,45 @@
   }
 
   function buildItemMenuItems(key, index, isEditing) {
+    if (key === "new-tab") {
+      if (!isEditing) {
+        return [
+          {
+            id: "toolbar-ctx-customize",
+            label: t("customizeToolbar", lang),
+            icon: "pencil",
+            action: () => onCustomizeStart(),
+          },
+        ];
+      }
+      return [
+        {
+          id: "toolbar-ctx-nt-tabs-end",
+          label: t("moveAfterTabs", lang),
+          icon: "chevronLeft",
+          action: () => {
+            const next = layout.filter((k) => k !== "new-tab");
+            onUpdateSetting({ toolbar_layout: sanitizeToolbarLayout(next), new_tab_position: "tabs-end" });
+          },
+        },
+        {
+          id: "toolbar-ctx-nt-right",
+          label: t("moveRightEdge", lang),
+          icon: "chevronRight",
+          action: () => {
+            const next = layout.filter((k) => k !== "new-tab");
+            onUpdateSetting({ toolbar_layout: sanitizeToolbarLayout(next), new_tab_position: "right" });
+          },
+        },
+        { type: "separator" },
+        {
+          id: "toolbar-ctx-done",
+          label: t("done", lang),
+          icon: "check",
+          action: () => onCustomizeDone(),
+        },
+      ];
+    }
     const items = [];
     if (key && key !== "urlbar") {
       items.push({
@@ -418,7 +483,7 @@
           id: "toolbar-ctx-reset",
           label: t("resetDefaults", lang),
           icon: "reload",
-          action: () => commitLayout([...DEFAULT_TOOLBAR_LAYOUT]),
+          action: () => onUpdateSetting({ toolbar_layout: [...DEFAULT_TOOLBAR_LAYOUT], new_tab_position: "tabs-end" }),
         },
         {
           id: "toolbar-ctx-done",
@@ -791,6 +856,17 @@
     >
       <Icon name="settings" />
     </button>
+  {:else if key === "new-tab"}
+    <button
+      id="toolbar-new-tab-btn"
+      class="icon-btn"
+      type="button"
+      aria-label={t("newTab", lang)}
+      title={t("newTab", lang)}
+      onclick={() => onCreateNewTab()}
+    >
+      <Icon name="plus" />
+    </button>
   {:else if key === "spacer"}
     <div class={["tb-spacer", customizing && "tb-spacer-edit"]} title={customizing ? t("tbSpacer", lang) : undefined} aria-hidden="true"></div>
   {/if}
@@ -804,6 +880,18 @@
   data-tauri-drag-region={isLeft && !customizing ? "" : undefined}
   bind:this={toolbarEl}
   oncontextmenu={handleToolbarContextMenu}
+  ondragover={(event) => {
+    if (!customizing || tbDrag.kind !== "tabbar-newtab") return;
+    event.preventDefault();
+  }}
+  ondrop={(event) => {
+    if (!customizing || tbDrag.kind !== "tabbar-newtab") return;
+    event.preventDefault();
+    clearDragState();
+    const next = layout.filter((k) => k !== "new-tab");
+    next.push("new-tab");
+    onUpdateSetting({ toolbar_layout: sanitizeToolbarLayout(next), new_tab_position: "toolbar" });
+  }}
 >
   {#if customizing}
     {#each layoutEntries as entry (entry.uid)}
@@ -967,7 +1055,7 @@
         id="tb-reset-btn"
         class="text-btn"
         type="button"
-        onclick={() => commitLayout([...DEFAULT_TOOLBAR_LAYOUT])}
+        onclick={() => onUpdateSetting({ toolbar_layout: [...DEFAULT_TOOLBAR_LAYOUT], new_tab_position: "tabs-end" })}
       >{t("resetDefaults", lang)}</button>
       <button
         id="tb-done-btn"

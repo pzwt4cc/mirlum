@@ -25,6 +25,7 @@ export const settingsStore = writable({
   toolbar_layout: [...DEFAULT_TOOLBAR_LAYOUT],
   downloads_button_mode: "always",
   history_open_mode: "tab",
+  new_tab_position: "tabs-end",
 });
 export const libraryStore = writable({
   history: [],

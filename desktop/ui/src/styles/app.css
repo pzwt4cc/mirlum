@@ -88,8 +88,9 @@ svg * {
     display: flex;
     align-items: center;
     gap: 4px;
-    flex: 1 1 0;
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     height: 100%;
     overflow-x: auto;
     overflow-y: hidden;
@@ -2105,9 +2106,36 @@ svg * {
 }
 
 .titlebar-drag {
-    flex: 0 1 12px;
+    flex: 1 1 0;
     align-self: stretch;
     min-width: 0;
+}
+
+.tb-tabbar-edit {
+    cursor: grab;
+    outline: 1px dashed var(--border-strong);
+    outline-offset: 1px;
+}
+
+.tb-tabbar-edit:active {
+    cursor: grabbing;
+}
+
+.new-tab-drop-slot {
+    width: 28px;
+    height: 24px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--accent-soft);
+    flex: 0 0 28px;
+    flex-shrink: 0;
+    opacity: 0.7;
+}
+
+.new-tab-drop-slot.drag-over {
+    opacity: 1;
+    border-color: var(--border-focus);
+    background: var(--bg-surface-hover);
 }
 
 .chrome[data-tab-position="left"] .titlebar-drag {

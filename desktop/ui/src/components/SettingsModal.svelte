@@ -25,6 +25,7 @@
     onHistoryCleared = () => {},
     onDataStatus = () => {},
     onFilterStatus = () => {},
+    onCustomizeToolbar = () => {},
   } = $props();
 
   let lang = $derived(settings.language || "en");
@@ -231,6 +232,19 @@
                 onclick={() => onUpdateSetting({ address_suggestions_mode: "compact" })}
               >{t("suggestionsCompact", lang)}</button>
             </div>
+          </div>
+
+          <div class="settings-item">
+            <div class="settings-item-meta">
+              <span class="settings-item-label">{t("toolbarLayout", lang)}</span>
+              <span class="settings-item-desc">{t("customizeToolbarDesc", lang)}</span>
+            </div>
+            <button
+              id="settings-customize-toolbar-btn"
+              class="text-btn"
+              type="button"
+              onclick={onCustomizeToolbar}
+            >{t("customizeToolbar", lang)}</button>
           </div>
         </div>
       </div>

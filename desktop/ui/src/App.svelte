@@ -25,6 +25,8 @@
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
     MENU_OVERLAY_HEIGHT,
+    CUSTOMIZE_OVERLAY_HEIGHT,
+    TOOLBAR_MENU_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
     internalPageForUrl,
@@ -48,6 +50,8 @@
   let suggestOverlayHeight = 0;
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
+  let toolbarMenuOpen = $state(false);
+  let customizingToolbar = $state(false);
   let windowControlsMode = $state("full");
   let wheelAccum = 0;
   let wheelLastAt = 0;
@@ -110,6 +114,10 @@
     let height = 0;
     if (suggestOverlayHeight > 0) {
       height = suggestOverlayHeight;
+    } else if (customizingToolbar) {
+      height = CUSTOMIZE_OVERLAY_HEIGHT;
+    } else if (toolbarMenuOpen) {
+      height = TOOLBAR_MENU_OVERLAY_HEIGHT;
     } else if (menuOpen && settings.tab_position === "top") {
       height = MENU_OVERLAY_HEIGHT;
     } else if (zoomPopupOpen) {
@@ -244,6 +252,14 @@
     if (settingsRef?.handleEscape()) return true;
     if (newTabRef?.handleEscape()) return true;
     if (tabBarRef?.handleEscape()) return true;
+    if (toolbarRef?.closeContextMenu()) {
+      return true;
+    }
+    if (customizingToolbar) {
+      customizingToolbar = false;
+      syncOverlayHeight();
+      return true;
+    }
     if (toolbarRef?.closeZoomPopup()) {
       return true;
     }
@@ -456,6 +472,7 @@
     {activeTabId}
     {windowControlsMode}
     {lang}
+    customizing={customizingToolbar}
     bind:this={toolbarRef}
     onOpenUrl={openUrl}
     onOpenInternal={openInternalTab}
@@ -484,6 +501,19 @@
       suggestOverlayHeight = st.height;
       syncOverlayHeight();
     }}
+    onToolbarMenuChange={(open) => {
+      toolbarMenuOpen = open;
+      syncOverlayHeight();
+    }}
+    onCustomizeStart={() => {
+      customizingToolbar = true;
+      syncOverlayHeight();
+    }}
+    onCustomizeDone={() => {
+      customizingToolbar = false;
+      syncOverlayHeight();
+    }}
+    onUpdateLayout={(layout) => updateSetting({ toolbar_layout: layout })}
   />
 
   <div id="find-bar" class="find-bar" role="search" aria-label={t("findInPage", lang)} hidden={!findOpen}>
@@ -692,5 +722,9 @@
     onHistoryCleared={applyLibraryState}
     onDataStatus={(msg) => dataStatusStore.set(msg)}
     onFilterStatus={(st) => filterStatusStore.set(st)}
+    onCustomizeToolbar={() => {
+      customizingToolbar = true;
+      syncOverlayHeight();
+    }}
   />
 </div>

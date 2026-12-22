@@ -1,4 +1,5 @@
 import { writable } from "svelte/store";
+import { DEFAULT_TOOLBAR_LAYOUT } from "./utils.js";
 
 export const tabsStore = writable([]);
 export const foldersStore = writable([]);
@@ -21,6 +22,7 @@ export const settingsStore = writable({
   newtab_suggestions_enabled: true,
   language: "en",
   theme: "dark",
+  toolbar_layout: [...DEFAULT_TOOLBAR_LAYOUT],
 });
 export const libraryStore = writable({
   history: [],

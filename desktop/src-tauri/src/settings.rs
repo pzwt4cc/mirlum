@@ -6,6 +6,107 @@ use serde::{Deserialize, Serialize};
 
 const SETTINGS_FILE: &str = "settings.json";
 
+const MAX_TOOLBAR_SPACERS: usize = 8;
+
+pub const DEFAULT_TOOLBAR_LAYOUT: &[&str] = &[
+    "back",
+    "forward",
+    "reload",
+    "urlbar",
+    "new-folder",
+    "tab-position",
+    "adblock",
+    "bookmark",
+    "downloads",
+    "history",
+    "settings",
+];
+
+const NAV_KEYS: &[&str] = &["back", "forward", "reload"];
+
+fn is_valid_toolbar_key(key: &str) -> bool {
+    matches!(
+        key,
+        "back"
+            | "forward"
+            | "reload"
+            | "urlbar"
+            | "new-folder"
+            | "tab-position"
+            | "adblock"
+            | "bookmark"
+            | "downloads"
+            | "history"
+            | "settings"
+            | "spacer"
+    )
+}
+
+pub fn default_toolbar_layout() -> Vec<String> {
+    DEFAULT_TOOLBAR_LAYOUT.iter().map(|s| (*s).to_string()).collect()
+}
+
+pub fn sanitize_toolbar_layout(raw: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(raw.len() + 1);
+    let mut spacers = 0usize;
+    let mut has_urlbar = false;
+
+    for item in raw {
+        let key = item.trim().to_ascii_lowercase();
+        if !is_valid_toolbar_key(&key) {
+            continue;
+        }
+        if key == "spacer" {
+            if spacers >= MAX_TOOLBAR_SPACERS {
+                continue;
+            }
+            spacers += 1;
+            out.push(key);
+            continue;
+        }
+        if out.iter().any(|existing: &String| existing == &key) {
+            continue;
+        }
+        if key == "urlbar" {
+            has_urlbar = true;
+        }
+        out.push(key);
+    }
+
+    if out.is_empty() {
+        return default_toolbar_layout();
+    }
+
+    if !has_urlbar {
+        let mut insert_at = 0usize;
+        for (idx, k) in out.iter().enumerate() {
+            if NAV_KEYS.contains(&k.as_str()) {
+                insert_at = idx + 1;
+            } else {
+                break;
+            }
+        }
+        out.insert(insert_at, "urlbar".to_string());
+    }
+
+    out
+}
+
+fn deserialize_toolbar_layout<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(items) = value else {
+        return Ok(default_toolbar_layout());
+    };
+    let strings: Vec<String> = items
+        .into_iter()
+        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+        .collect();
+    Ok(sanitize_toolbar_layout(&strings))
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TabPosition {
@@ -104,6 +205,11 @@ pub struct AppSettings {
     pub language: Language,
     #[serde(default, deserialize_with = "deserialize_theme")]
     pub theme: Theme,
+    #[serde(
+        default = "default_toolbar_layout",
+        deserialize_with = "deserialize_toolbar_layout"
+    )]
+    pub toolbar_layout: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -118,6 +224,7 @@ impl Default for AppSettings {
             newtab_suggestions_enabled: true,
             language: Language::En,
             theme: Theme::Dark,
+            toolbar_layout: default_toolbar_layout(),
         }
     }
 }
@@ -134,6 +241,7 @@ pub struct SettingsPatch {
     pub newtab_suggestions_enabled: Option<bool>,
     pub language: Option<Language>,
     pub theme: Option<Theme>,
+    pub toolbar_layout: Option<Vec<String>>,
 }
 
 pub struct SettingsStore {
@@ -204,6 +312,9 @@ impl SettingsStore {
         if let Some(theme) = patch.theme {
             self.settings.theme = theme;
         }
+        if let Some(layout) = patch.toolbar_layout {
+            self.settings.toolbar_layout = sanitize_toolbar_layout(&layout);
+        }
         self.save();
         self.settings.clone()
     }
@@ -212,8 +323,8 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::{
-        AddressSuggestionsMode, AppSettings, Language, SearchEngine, SettingsPatch, SettingsStore,
-        TabPosition, Theme,
+        default_toolbar_layout, sanitize_toolbar_layout, AddressSuggestionsMode, AppSettings,
+        Language, SearchEngine, SettingsPatch, SettingsStore, TabPosition, Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -249,6 +360,13 @@ mod tests {
             newtab_suggestions_enabled: Some(false),
             language: Some(Language::Uk),
             theme: Some(Theme::Light),
+            toolbar_layout: Some(vec![
+                "back".to_string(),
+                "spacer".to_string(),
+                "urlbar".to_string(),
+                "spacer".to_string(),
+                "settings".to_string(),
+            ]),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -262,6 +380,10 @@ mod tests {
         assert!(!got.newtab_suggestions_enabled);
         assert_eq!(got.language, Language::Uk);
         assert_eq!(got.theme, Theme::Light);
+        assert_eq!(
+            got.toolbar_layout,
+            vec!["back", "spacer", "urlbar", "spacer", "settings"]
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -288,6 +410,7 @@ mod tests {
         assert!(loaded.newtab_suggestions_enabled);
         assert_eq!(loaded.language, Language::En);
         assert_eq!(loaded.theme, Theme::Dark);
+        assert_eq!(loaded.toolbar_layout, default_toolbar_layout());
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -308,6 +431,62 @@ mod tests {
         assert_eq!(loaded.search_engine, SearchEngine::Brave);
         assert_eq!(loaded.language, Language::En);
         assert_eq!(loaded.theme, Theme::Dark);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitizes_toolbar_layout_keys_duplicates_and_urlbar() {
+        assert_eq!(
+            sanitize_toolbar_layout(&[]),
+            default_toolbar_layout()
+        );
+        assert_eq!(
+            sanitize_toolbar_layout(&["bogus".to_string(), "nope".to_string()]),
+            default_toolbar_layout()
+        );
+        assert_eq!(
+            sanitize_toolbar_layout(&[
+                " Back ".to_string(),
+                "BACK".to_string(),
+                "unknown".to_string(),
+                "forward".to_string(),
+                "spacer".to_string(),
+                "spacer".to_string(),
+                "downloads".to_string(),
+                "downloads".to_string(),
+            ]),
+            vec!["back", "forward", "urlbar", "spacer", "spacer", "downloads"]
+        );
+        let too_many_spacers: Vec<String> = (0..12).map(|_| "spacer".to_string()).collect();
+        let got = sanitize_toolbar_layout(&too_many_spacers);
+        assert_eq!(got.iter().filter(|k| k.as_str() == "spacer").count(), 8);
+        assert_eq!(got.iter().filter(|k| k.as_str() == "urlbar").count(), 1);
+    }
+
+    #[test]
+    fn recovers_from_corrupt_toolbar_layout_in_settings_json() {
+        let dir = temp_dir("settings-toolbar-corrupt");
+        let wrong_type = r#"{"toolbar_layout": "not-an-array"}"#;
+        fs::write(dir.join("settings.json"), wrong_type).unwrap();
+        assert_eq!(
+            SettingsStore::load(dir.clone()).get().toolbar_layout,
+            default_toolbar_layout()
+        );
+
+        let mixed = r#"{"toolbar_layout": [123, null, "reload", "bogus", "settings", "urlbar", "settings"]}"#;
+        fs::write(dir.join("settings.json"), mixed).unwrap();
+        assert_eq!(
+            SettingsStore::load(dir.clone()).get().toolbar_layout,
+            vec!["reload", "settings", "urlbar"]
+        );
+
+        let empty = r#"{"toolbar_layout": []}"#;
+        fs::write(dir.join("settings.json"), empty).unwrap();
+        assert_eq!(
+            SettingsStore::load(dir.clone()).get().toolbar_layout,
+            default_toolbar_layout()
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

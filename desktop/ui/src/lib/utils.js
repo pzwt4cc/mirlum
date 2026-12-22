@@ -8,6 +8,59 @@ export const SUGGESTION_MAX_HEIGHT = 300;
 export const FIND_BAR_HEIGHT = 44;
 export const MENU_OVERLAY_HEIGHT = 220;
 export const ZOOM_POPUP_OVERLAY_HEIGHT = 56;
+export const TOOLBAR_MENU_OVERLAY_HEIGHT = 96;
+export const CUSTOMIZE_OVERLAY_HEIGHT = 132;
+export const MAX_TOOLBAR_SPACERS = 8;
+
+export const DEFAULT_TOOLBAR_LAYOUT = [
+  "back",
+  "forward",
+  "reload",
+  "urlbar",
+  "new-folder",
+  "tab-position",
+  "adblock",
+  "bookmark",
+  "downloads",
+  "history",
+  "settings",
+];
+
+export const TOOLBAR_SINGLETON_KEYS = [...DEFAULT_TOOLBAR_LAYOUT];
+
+const TOOLBAR_NAV_KEYS = new Set(["back", "forward", "reload"]);
+const TOOLBAR_VALID_KEYS = new Set([...TOOLBAR_SINGLETON_KEYS, "spacer"]);
+
+export function sanitizeToolbarLayout(raw) {
+  if (!Array.isArray(raw)) return [...DEFAULT_TOOLBAR_LAYOUT];
+  const out = [];
+  let spacers = 0;
+  let hasUrlbar = false;
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const key = item.trim().toLowerCase();
+    if (!TOOLBAR_VALID_KEYS.has(key)) continue;
+    if (key === "spacer") {
+      if (spacers >= MAX_TOOLBAR_SPACERS) continue;
+      spacers += 1;
+      out.push(key);
+      continue;
+    }
+    if (out.includes(key)) continue;
+    if (key === "urlbar") hasUrlbar = true;
+    out.push(key);
+  }
+  if (out.length === 0) return [...DEFAULT_TOOLBAR_LAYOUT];
+  if (!hasUrlbar) {
+    let insertAt = 0;
+    for (let i = 0; i < out.length; i++) {
+      if (TOOLBAR_NAV_KEYS.has(out[i])) insertAt = i + 1;
+      else break;
+    }
+    out.splice(insertAt, 0, "urlbar");
+  }
+  return out;
+}
 export const MAX_NEWTAB_TILES = 8;
 
 export const SEARCH_ENGINES = [

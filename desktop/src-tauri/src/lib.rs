@@ -22,10 +22,9 @@ use tauri::window::WindowBuilder;
 use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, zoom_adjust};
 #[cfg(target_os = "linux")]
 use layout::cache_native_webview;
-use layout::{
-    apply_window_dark_bg, attach_gtk_size_allocate, logical_layout, normalize_scale,
-    sync_layout, sync_layout_for_size, sync_tab_bounds,
-};
+#[cfg(not(target_os = "linux"))]
+use layout::{normalize_scale, sync_layout_for_size};
+use layout::{apply_window_dark_bg, attach_gtk_size_allocate, logical_layout, sync_layout};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window,
     WindowEvent,
@@ -984,7 +983,6 @@ pub(crate) fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: 
             continue;
         };
         if id == active_id {
-            sync_tab_bounds(app, window, &webview);
             let _ = webview.show();
         } else {
             let _ = webview.hide();
@@ -1547,8 +1545,13 @@ pub fn run() {
             window.on_window_event(move |event| {
                 match event {
                     WindowEvent::Resized(size) => {
-                        let logical = size.to_logical::<f64>(normalize_scale(&win));
-                        sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            let logical = size.to_logical::<f64>(normalize_scale(&win));
+                            sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
+                        }
+                        #[cfg(target_os = "linux")]
+                        let _ = size;
                         if let Ok(is_max) = win.is_maximized() {
                             if last_maximized.swap(is_max, std::sync::atomic::Ordering::AcqRel) != is_max {
                                 let _ = app_handle.emit_to(UI_LABEL, "window-maximized", is_max);
@@ -1560,13 +1563,18 @@ pub fn run() {
                         new_inner_size,
                         ..
                     } => {
-                        let scale = if *scale_factor > 0.0 && scale_factor.is_finite() {
-                            *scale_factor
-                        } else {
-                            1.0
-                        };
-                        let logical = new_inner_size.to_logical::<f64>(scale);
-                        sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            let scale = if *scale_factor > 0.0 && scale_factor.is_finite() {
+                                *scale_factor
+                            } else {
+                                1.0
+                            };
+                            let logical = new_inner_size.to_logical::<f64>(scale);
+                            sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
+                        }
+                        #[cfg(target_os = "linux")]
+                        let _ = (scale_factor, new_inner_size);
                         if let Ok(is_max) = win.is_maximized() {
                             if last_maximized.swap(is_max, std::sync::atomic::Ordering::AcqRel) != is_max {
                                 let _ = app_handle.emit_to(UI_LABEL, "window-maximized", is_max);

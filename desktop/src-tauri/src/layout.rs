@@ -3,12 +3,12 @@ use std::collections::HashMap;
 
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window};
 
-#[cfg(target_os = "linux")]
-use crate::{is_blank_url, is_internal_url, tabs};
 use crate::{
     active_tab_is_internal, clamp_zoom, hide_all_tabs, overlay_height, settings, tab_position,
     SettingsState, TabsState, UiOverlay, UI_LABEL,
 };
+#[cfg(target_os = "linux")]
+use crate::{is_blank_url, is_internal_url, tabs};
 
 pub const TAB_BAR_HEIGHT: f64 = 36.0;
 pub const TOOLBAR_HEIGHT: f64 = 44.0;
@@ -25,6 +25,13 @@ pub struct Layout {
     pub content_height: f64,
 }
 
+fn snap_nonneg(value: f64, min: f64) -> f64 {
+    if !value.is_finite() {
+        return min;
+    }
+    value.round().max(min)
+}
+
 pub fn compute_layout(
     width: f64,
     height: f64,
@@ -32,9 +39,9 @@ pub fn compute_layout(
     overlay: f64,
     full_ui: bool,
 ) -> Layout {
-    let width = width.max(1.0);
+    let width = snap_nonneg(width, 1.0);
     if full_ui {
-        let height = height.max(TOOLBAR_HEIGHT);
+        let height = snap_nonneg(height, TOOLBAR_HEIGHT);
         return Layout {
             ui_width: width,
             ui_height: height,
@@ -44,10 +51,10 @@ pub fn compute_layout(
             content_height: 0.0,
         };
     }
-    let overlay = overlay.max(0.0);
+    let overlay = snap_nonneg(overlay, 0.0);
     match position {
         settings::TabPosition::Top => {
-            let height = height.max(CHROME_TOP_HEIGHT);
+            let height = snap_nonneg(height, CHROME_TOP_HEIGHT);
             let ui_height = (CHROME_TOP_HEIGHT + overlay).min(height);
             Layout {
                 ui_width: width,
@@ -59,7 +66,7 @@ pub fn compute_layout(
             }
         }
         settings::TabPosition::Left => {
-            let height = height.max(TOOLBAR_HEIGHT);
+            let height = snap_nonneg(height, TOOLBAR_HEIGHT);
             let sidebar = SIDEBAR_WIDTH.min(width);
             let content_y = (TOOLBAR_HEIGHT + overlay).min(height);
             Layout {
@@ -102,16 +109,23 @@ thread_local! {
     static NATIVE_WEBVIEWS: std::cell::RefCell<HashMap<String, webkit2gtk::WebView>> = Default::default();
     static LAST_BOUNDS: std::cell::RefCell<HashMap<String, (i32, i32, i32, i32)>> = Default::default();
     static IN_SIZE_ALLOCATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DARK_BG_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(target_os = "linux")]
 fn apply_widget_dark_bg(widget: &impl gtk::prelude::IsA<gtk::Widget>) {
     use gtk::prelude::{CssProviderExt, StyleContextExt, WidgetExt};
-    let provider = gtk::CssProvider::new();
-    let _ = provider.load_from_data(b"* { background-color: #0f0f0f; background-image: none; }");
-    widget
-        .style_context()
-        .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    DARK_BG_PROVIDER.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let provider = guard.get_or_insert_with(|| {
+            let p = gtk::CssProvider::new();
+            let _ = p.load_from_data(b"* { background-color: #0f0f0f; background-image: none; }");
+            p
+        });
+        widget
+            .style_context()
+            .add_provider(provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    });
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -163,7 +177,30 @@ pub fn remove_native_webview(label: &str) {
 pub fn remove_native_webview(_label: &str) {}
 
 #[cfg(target_os = "linux")]
-fn sync_gtk_fixed_bounds(label: &str, x: f64, y: f64, width: f64, height: f64) -> GtkSyncResult {
+fn gtk_fixed_size() -> Option<(f64, f64)> {
+    if !glib::MainContext::default().is_owner() {
+        return None;
+    }
+    use gtk::prelude::{Cast, WidgetExt};
+    let ui_view = NATIVE_WEBVIEWS.with(|cache| cache.borrow().get(UI_LABEL).cloned())?;
+    let fixed = ui_view.parent()?.downcast::<gtk::Fixed>().ok()?;
+    let alloc = fixed.allocation();
+    if alloc.width() >= 1 && alloc.height() >= 1 {
+        Some((alloc.width() as f64, alloc.height() as f64))
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn sync_gtk_fixed_bounds(
+    label: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    fixed_origin: Option<(i32, i32)>,
+) -> GtkSyncResult {
     if !glib::MainContext::default().is_owner() {
         return GtkSyncResult::NotFixed;
     }
@@ -182,36 +219,55 @@ fn sync_gtk_fixed_bounds(label: &str, x: f64, y: f64, width: f64, height: f64) -
     let Ok(fixed) = parent.downcast::<gtk::Fixed>() else {
         return GtkSyncResult::NotFixed;
     };
-    let fa = fixed.allocation();
+    let (fa_x, fa_y) = fixed_origin.unwrap_or_else(|| {
+        let fa = fixed.allocation();
+        (fa.x(), fa.y())
+    });
     let target = (ix, iy, iw, ih);
-    let alloc_x = fa.x() + ix;
-    let alloc_y = fa.y() + iy;
+    let alloc_x = fa_x + ix;
+    let alloc_y = fa_y + iy;
+    let prev = LAST_BOUNDS.with(|bounds| bounds.borrow().get(label).copied());
     let cur = wv.allocation();
-    let unchanged = LAST_BOUNDS.with(|bounds| bounds.borrow().get(label).copied() == Some(target))
-        && cur.x() == alloc_x
-        && cur.y() == alloc_y
-        && cur.width() == iw
-        && cur.height() == ih;
-    if unchanged {
+    let alloc_matches =
+        cur.x() == alloc_x && cur.y() == alloc_y && cur.width() == iw && cur.height() == ih;
+    if prev == Some(target) && alloc_matches {
         return GtkSyncResult::Unchanged;
     }
     LAST_BOUNDS.with(|bounds| {
         bounds.borrow_mut().insert(label.to_string(), target);
     });
-    wv.set_size_request(iw, ih);
-    fixed.move_(&wv, ix, iy);
-    wv.size_allocate(&gtk::Allocation::new(alloc_x, alloc_y, iw, ih));
+    let pos_changed = prev
+        .map(|(px, py, _, _)| px != ix || py != iy)
+        .unwrap_or(true);
+    let size_changed = prev
+        .map(|(_, _, pw, ph)| pw != iw || ph != ih)
+        .unwrap_or(true);
+    if size_changed {
+        wv.set_size_request(iw, ih);
+    }
+    if pos_changed {
+        fixed.move_(&wv, ix, iy);
+    }
+    if !alloc_matches || pos_changed || size_changed {
+        wv.size_allocate(&gtk::Allocation::new(alloc_x, alloc_y, iw, ih));
+    }
     GtkSyncResult::Updated
 }
 
 #[cfg(target_os = "linux")]
 pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
-    use gtk::prelude::WidgetExt;
+    use gtk::prelude::{Cast, ContainerExt, WidgetExt};
 
     let Ok(vbox) = window.default_vbox() else {
         return;
     };
-    vbox.connect_size_allocate(move |_widget, alloc| {
+    let target_widget: gtk::Widget = vbox
+        .children()
+        .into_iter()
+        .find_map(|child| child.downcast::<gtk::Fixed>().ok().map(|f| f.upcast()))
+        .unwrap_or_else(|| vbox.upcast());
+
+    target_widget.connect_size_allocate(move |_widget, alloc| {
         if IN_SIZE_ALLOCATE.with(|flag| flag.replace(true)) {
             return;
         }
@@ -233,6 +289,7 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                 Some((position, overlay, active_id, full_ui))
             })();
             if let Some((position, overlay, active_id, full_ui)) = maybe_state {
+                let origin = Some((alloc.x(), alloc.y()));
                 let layout = compute_layout(width, height, position, overlay, full_ui);
                 let _ = sync_gtk_fixed_bounds(
                     UI_LABEL,
@@ -240,6 +297,7 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                     0.0,
                     layout.ui_width,
                     layout.ui_height,
+                    origin,
                 );
                 if !full_ui {
                     let label = tabs::TabStore::webview_label(active_id);
@@ -249,6 +307,7 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                         layout.content_y,
                         layout.content_width,
                         layout.content_height,
+                        origin,
                     );
                 }
             }
@@ -260,13 +319,20 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
 #[cfg(not(target_os = "linux"))]
 pub fn attach_gtk_size_allocate(_window: &Window, _app: AppHandle) {}
 
-pub fn apply_webview_bounds(webview: &Webview, label: &str, x: f64, y: f64, width: f64, height: f64) {
+pub fn apply_webview_bounds(
+    webview: &Webview,
+    label: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) {
     let x = x.max(0.0);
     let y = y.max(0.0);
     let width = width.max(0.0);
     let height = height.max(0.0);
     #[cfg(target_os = "linux")]
-    if sync_gtk_fixed_bounds(label, x, y, width, height) == GtkSyncResult::Unchanged {
+    if sync_gtk_fixed_bounds(label, x, y, width, height, None) != GtkSyncResult::NotFixed {
         return;
     }
     #[cfg(not(target_os = "linux"))]
@@ -286,35 +352,38 @@ pub fn normalize_scale(window: &Window) -> f64 {
     }
 }
 
-pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
+fn current_container_size(window: &Window) -> (f64, f64) {
+    #[cfg(target_os = "linux")]
+    if let Some(size) = gtk_fixed_size() {
+        return size;
+    }
     let size = window
         .inner_size()
         .unwrap_or_default()
         .to_logical::<f64>(normalize_scale(window));
+    (size.width, size.height)
+}
+
+pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
+    let (width, height) = current_container_size(window);
     compute_layout(
-        size.width,
-        size.height,
+        width,
+        height,
         tab_position(app),
         overlay_height(app),
         active_tab_is_internal(app),
     )
 }
 
-pub fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
-    let layout = logical_layout(app, window);
-    apply_webview_bounds(
-        webview,
-        webview.label(),
-        layout.content_x,
-        layout.content_y,
-        layout.content_width,
-        layout.content_height,
-    );
-}
-
 pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
     let full_ui = active_tab_is_internal(app);
-    let layout = compute_layout(width, height, tab_position(app), overlay_height(app), full_ui);
+    let layout = compute_layout(
+        width,
+        height,
+        tab_position(app),
+        overlay_height(app),
+        full_ui,
+    );
     if let Some(ui) = window.get_webview(UI_LABEL) {
         apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
     }
@@ -344,11 +413,8 @@ pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height
 }
 
 pub fn sync_layout(app: &AppHandle, window: &Window) {
-    let size = window
-        .inner_size()
-        .unwrap_or_default()
-        .to_logical::<f64>(normalize_scale(window));
-    sync_layout_for_size(app, window, size.width, size.height);
+    let (width, height) = current_container_size(window);
+    sync_layout_for_size(app, window, width, height);
 }
 
 #[cfg(test)]
@@ -365,6 +431,8 @@ mod tests {
         assert_eq!(top.content_y, CHROME_TOP_HEIGHT);
         assert_eq!(top.content_width, 1200.0);
         assert_eq!(top.content_height, 800.0 - CHROME_TOP_HEIGHT);
+        assert_eq!(top.content_x + top.content_width, top.ui_width);
+        assert_eq!(top.content_y + top.content_height, 800.0);
 
         let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, false);
         assert_eq!(left.ui_width, 1200.0);
@@ -373,16 +441,63 @@ mod tests {
         assert_eq!(left.content_y, TOOLBAR_HEIGHT + 200.0);
         assert_eq!(left.content_width, 1200.0 - SIDEBAR_WIDTH);
         assert_eq!(left.content_height, 800.0 - TOOLBAR_HEIGHT - 200.0);
+        assert_eq!(left.content_x + left.content_width, left.ui_width);
+        assert_eq!(left.content_y + left.content_height, left.ui_height);
 
         let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, true);
         assert_eq!(internal.ui_width, 1200.0);
         assert_eq!(internal.ui_height, 800.0);
         assert_eq!(internal.content_height, 0.0);
+    }
 
-        let tiny = compute_layout(0.0, 0.0, TabPosition::Left, 0.0, false);
-        assert!(tiny.content_x >= 0.0);
-        assert!(tiny.content_y >= 0.0);
-        assert!(tiny.content_width >= 0.0);
-        assert!(tiny.content_height >= 0.0);
+    #[test]
+    fn snaps_fractional_sizes_without_gaps_or_overlap() {
+        for (w, h, overlay) in [
+            (1199.4_f64, 799.6_f64, 0.0_f64),
+            (1200.6, 800.4, 45.7),
+            (933.333, 622.666, 12.4),
+            (1024.5, 768.5, 210.5),
+        ] {
+            let rw = w.round();
+            let rh = h.round();
+
+            let top = compute_layout(w, h, TabPosition::Top, overlay, false);
+            assert_eq!(top.ui_width.fract(), 0.0);
+            assert_eq!(top.ui_height.fract(), 0.0);
+            assert_eq!(top.content_x.fract(), 0.0);
+            assert_eq!(top.content_y.fract(), 0.0);
+            assert_eq!(top.content_width.fract(), 0.0);
+            assert_eq!(top.content_height.fract(), 0.0);
+            assert_eq!(top.content_x + top.content_width, rw);
+            assert_eq!(top.content_y + top.content_height, rh);
+
+            let left = compute_layout(w, h, TabPosition::Left, overlay, false);
+            assert_eq!(left.content_x.fract(), 0.0);
+            assert_eq!(left.content_y.fract(), 0.0);
+            assert_eq!(left.content_width.fract(), 0.0);
+            assert_eq!(left.content_height.fract(), 0.0);
+            assert_eq!(left.content_x + left.content_width, rw);
+            assert_eq!(left.content_y + left.content_height, rh);
+        }
+    }
+
+    #[test]
+    fn handles_tiny_negative_and_non_finite_dimensions() {
+        for (w, h, ov) in [
+            (0.0, 0.0, 0.0),
+            (-10.0, -5.0, -3.0),
+            (f64::NAN, f64::NAN, f64::NAN),
+            (100.0, 50.0, 500.0),
+        ] {
+            for pos in [TabPosition::Top, TabPosition::Left] {
+                let lay = compute_layout(w, h, pos, ov, false);
+                assert!(lay.ui_width >= 1.0);
+                assert!(lay.content_x >= 0.0);
+                assert!(lay.content_y >= 0.0);
+                assert!(lay.content_width >= 0.0);
+                assert!(lay.content_height >= 0.0);
+                assert_eq!(lay.content_x + lay.content_width, lay.ui_width);
+            }
+        }
     }
 }

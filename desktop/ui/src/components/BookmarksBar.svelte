@@ -19,6 +19,7 @@
     onAddCurrentBookmark?: () => void;
     onRenameBookmark?: (url: string, title: string) => Promise<unknown> | void;
     onRemoveBookmark?: (url: string) => void;
+    onHideBookmarksBar?: () => void;
   }
 
   let {
@@ -32,6 +33,7 @@
     onAddCurrentBookmark = () => {},
     onRenameBookmark = () => {},
     onRemoveBookmark = () => {},
+    onHideBookmarksBar = () => {},
   }: Props = $props();
 
   let failedFavicons = $state<Record<string, boolean>>({});
@@ -208,6 +210,13 @@
           icon: "star",
           disabled: !canBookmarkCurrent,
           action: () => onAddCurrentBookmark(),
+        },
+        { type: "separator" },
+        {
+          id: "bm-bar-hide",
+          label: t("hideBookmarksBar", lang),
+          icon: "close",
+          action: () => onHideBookmarksBar(),
         },
       ],
       { needsOverlay: needsMenuOverlay }

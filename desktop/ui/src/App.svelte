@@ -977,6 +977,7 @@
     onRemoveBookmark={(url) => {
       invoke("bookmark_remove", { url }).then(applyLibraryState).catch(() => {});
     }}
+    onHideBookmarksBar={() => updateSetting({ bookmarks_bar_mode: "hidden" })}
   />
 
   {#if findOpen}

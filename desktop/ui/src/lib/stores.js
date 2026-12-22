@@ -9,6 +9,7 @@ export const navStore = writable({
   loading: false,
   can_go_back: false,
   can_go_forward: false,
+  zoom: 1,
 });
 export const settingsStore = writable({
   tab_position: "top",
@@ -18,6 +19,8 @@ export const settingsStore = writable({
   adblock_enabled: true,
   address_suggestions_mode: "full",
   newtab_suggestions_enabled: true,
+  ui_scale: 1,
+  default_page_zoom: 1,
 });
 export const libraryStore = writable({
   history: [],

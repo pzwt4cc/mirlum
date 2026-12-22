@@ -12,7 +12,7 @@ pub struct TabFolder {
     pub collapsed: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TabInfo {
     pub id: u64,
     pub url: String,
@@ -24,9 +24,10 @@ pub struct TabInfo {
     pub pinned: bool,
     pub favicon: Option<String>,
     pub folder_id: Option<u64>,
+    pub zoom: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TabsSnapshot {
     pub tabs: Vec<TabInfo>,
     pub folders: Vec<TabFolder>,
@@ -115,6 +116,7 @@ impl TabStore {
             pinned: false,
             favicon: None,
             folder_id,
+            zoom: 1.0,
         }
     }
 
@@ -384,6 +386,7 @@ impl TabStore {
                 pinned: saved.pinned,
                 favicon: None,
                 folder_id,
+                zoom: 1.0,
             });
             id += 1;
         }

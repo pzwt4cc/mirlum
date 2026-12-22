@@ -701,10 +701,44 @@ svg * {
     background: var(--bg-surface-hover);
 }
 
+.address-input.has-zoom {
+    padding-right: 54px;
+}
+
 .address-input:focus {
     background: var(--bg-elevated);
     border-color: var(--border-focus);
     box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.zoom-badge {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xs);
+    background: var(--bg-active);
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.zoom-badge:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.zoom-badge:focus-visible {
+    outline: none;
+    border-color: var(--border-focus);
 }
 
 .progress-track {

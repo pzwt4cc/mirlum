@@ -12,7 +12,7 @@
   } from "../lib/utils.js";
 
   let {
-    nav = { url: "", loading: false, can_go_back: false, can_go_forward: false },
+    nav = { url: "", loading: false, can_go_back: false, can_go_forward: false, zoom: 1 },
     tabs = [],
     history = [],
     bookmarks = [],
@@ -25,6 +25,7 @@
     onToggleTabPosition = () => {},
     onToggleAdblock = () => {},
     onToggleBookmark = () => {},
+    onResetZoom = () => {},
     onSuggestionsState = () => {},
   } = $props();
 
@@ -36,6 +37,8 @@
   let suggestOpen = $state(false);
 
   let isInternal = $derived(internalPageForUrl(nav.url) !== "" || isBlankUrl(nav.url));
+  let zoomPercent = $derived(Math.round((nav.zoom ?? 1) * 100));
+  let showZoomBadge = $derived(!isInternal && Math.abs((nav.zoom ?? 1) - 1) > 0.005);
   let canBookmark = $derived(isHttpUrl(nav.url));
   let bookmarked = $derived(canBookmark && bookmarks.some((b) => b.url === nav.url));
   let hasActiveDownload = $derived(downloads.some((d) => d.status === "downloading"));
@@ -124,6 +127,7 @@
       <input
         id="address-input"
         class="address-input"
+        class:has-zoom={showZoomBadge}
         type="text"
         placeholder="Search or enter address"
         spellcheck="false"
@@ -145,6 +149,17 @@
           inputValue = nav.url || "";
         }}
       />
+      {#if showZoomBadge}
+        <button
+          id="zoom-badge"
+          class="zoom-badge"
+          type="button"
+          title="Reset page zoom to 100%"
+          aria-label={`Page zoom ${zoomPercent}%, click to reset`}
+          onmousedown={(event) => event.preventDefault()}
+          onclick={() => onResetZoom()}
+        >{zoomPercent}%</button>
+      {/if}
       <Suggestions
         id="suggestions"
         cardId="suggestions-card"

@@ -133,6 +133,7 @@
       loading: Boolean(payload.loading),
       can_go_back: Boolean(payload.can_go_back),
       can_go_forward: Boolean(payload.can_go_forward),
+      zoom: typeof payload.zoom === "number" && Number.isFinite(payload.zoom) ? payload.zoom : prev.zoom,
     }));
   }
 
@@ -287,6 +288,12 @@
     }
   }
 
+  function onGlobalWheel(event) {
+    if (!event.ctrlKey || event.altKey || event.deltaY === 0) return;
+    event.preventDefault();
+    invoke("zoom_adjust", { delta: event.deltaY < 0 ? 1 : -1 }).catch(() => {});
+  }
+
   function onGlobalClick(event) {
     tabBarRef?.handleOutsideClick(event.target);
     settingsRef?.handleOutsideClick(event.target);
@@ -320,6 +327,7 @@
 
     document.addEventListener("keydown", onGlobalKeydown);
     document.addEventListener("click", onGlobalClick);
+    window.addEventListener("wheel", onGlobalWheel, { passive: false });
 
     invoke("set_ui_overlay", { height: 0 }).catch(() => {});
     invoke("get_tabs_state").then(applyTabsSnapshot).catch(() => {});
@@ -330,6 +338,7 @@
     return () => {
       document.removeEventListener("keydown", onGlobalKeydown);
       document.removeEventListener("click", onGlobalClick);
+      window.removeEventListener("wheel", onGlobalWheel);
       for (const un of unlisteners) un();
     };
   });
@@ -373,6 +382,11 @@
       invoke("bookmark_toggle", { url: nav.url, title: nav.title || "" })
         .then(applyLibraryState)
         .catch(() => {});
+    }}
+    onResetZoom={() => {
+      if (activeTabId !== null) {
+        invoke("tab_reset_zoom", { tabId: activeTabId }).catch(() => {});
+      }
     }}
     onSuggestionsState={(st) => {
       suggestOverlayHeight = st.height;

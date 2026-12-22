@@ -22,8 +22,8 @@ use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, ta
 #[cfg(target_os = "linux")]
 use layout::cache_native_webview;
 use layout::{
-    apply_window_dark_bg, attach_gtk_size_allocate, logical_layout, normalize_scale,
-    sync_layout, sync_layout_for_size, sync_tab_bounds,
+    apply_webview_zoom, apply_window_dark_bg, attach_gtk_size_allocate, logical_layout,
+    normalize_scale, sync_layout, sync_layout_for_size, sync_tab_bounds,
 };
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window,
@@ -32,9 +32,48 @@ use tauri::{
 
 pub(crate) const WINDOW_LABEL: &str = "main";
 pub(crate) const UI_LABEL: &str = "ui";
-pub(crate) const ZOOM_MIN: f64 = 0.3;
-pub(crate) const ZOOM_MAX: f64 = 3.0;
-pub(crate) const ZOOM_STEP: f64 = 0.1;
+pub(crate) const ZOOM_MIN: f64 = 0.25;
+pub(crate) const ZOOM_MAX: f64 = 5.0;
+pub(crate) const ZOOM_STEPS: &[f64] = &[
+    0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0,
+];
+pub(crate) const UI_SCALE_MIN: f64 = 0.5;
+pub(crate) const UI_SCALE_MAX: f64 = 2.0;
+
+pub(crate) fn clamp_zoom(factor: f64) -> f64 {
+    if !factor.is_finite() {
+        return 1.0;
+    }
+    factor.clamp(ZOOM_MIN, ZOOM_MAX)
+}
+
+pub(crate) fn clamp_ui_scale(scale: f64) -> f64 {
+    if !scale.is_finite() {
+        return 1.0;
+    }
+    scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX)
+}
+
+pub(crate) fn step_zoom(current: f64, direction: i8) -> f64 {
+    let cur = clamp_zoom(current);
+    if direction == 0 {
+        return 1.0;
+    }
+    if direction > 0 {
+        ZOOM_STEPS
+            .iter()
+            .copied()
+            .find(|&s| s > cur + 1e-4)
+            .unwrap_or_else(|| cur.max(*ZOOM_STEPS.last().unwrap_or(&3.0)))
+    } else {
+        ZOOM_STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|&s| s < cur - 1e-4)
+            .unwrap_or_else(|| cur.min(*ZOOM_STEPS.first().unwrap_or(&0.5)))
+    }
+}
 const BG_COLOR: Color = Color(0x0F, 0x0F, 0x0F, 0xFF);
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 pub(crate) const MANIFEST_FILE: &str = "manifest.tsv";
@@ -125,6 +164,7 @@ struct NavState {
     loading: bool,
     can_go_back: bool,
     can_go_forward: bool,
+    zoom: f64,
 }
 
 pub(crate) fn normalize_internal_url(raw: &str) -> Option<&'static str> {
@@ -230,6 +270,22 @@ pub(crate) fn tab_position(app: &AppHandle) -> settings::TabPosition {
         .lock()
         .map(|store| store.get().tab_position)
         .unwrap_or_default()
+}
+
+pub(crate) fn ui_scale(app: &AppHandle) -> f64 {
+    app.state::<SettingsState>()
+        .0
+        .lock()
+        .map(|store| clamp_ui_scale(store.get().ui_scale))
+        .unwrap_or(1.0)
+}
+
+pub(crate) fn default_page_zoom(app: &AppHandle) -> f64 {
+    app.state::<SettingsState>()
+        .0
+        .lock()
+        .map(|store| clamp_zoom(store.get().default_page_zoom))
+        .unwrap_or(1.0)
 }
 
 pub(crate) fn search_engine(app: &AppHandle) -> settings::SearchEngine {
@@ -443,6 +499,7 @@ pub(crate) fn emit_tabs_snapshot(app: &AppHandle) {
             loading: tab.loading,
             can_go_back: tab.can_go_back,
             can_go_forward: tab.can_go_forward,
+            zoom: tab.zoom,
         });
     let _ = app.emit_to(UI_LABEL, "tabs-state", snapshot);
     if let Some(nav) = active_nav {
@@ -950,6 +1007,14 @@ pub(crate) fn create_tab_webview(
         )
         .map_err(|e| e.to_string())?;
 
+    let initial_zoom = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|store| store.get(tab_id).map(|t| clamp_zoom(t.zoom)))
+        .unwrap_or_else(|| default_page_zoom(app));
+
     #[cfg(target_os = "linux")]
     {
         let create_app = app.clone();
@@ -957,6 +1022,7 @@ pub(crate) fn create_tab_webview(
         let _ = content_webview.with_webview(move |platform| {
             use webkit2gtk::{URIRequestExt, WebViewExt};
             let view = platform.inner();
+            view.set_zoom_level(initial_zoom);
             cache_native_webview(cache_label, view.clone());
             let app_for_create = create_app.clone();
             use gtk::prelude::WidgetExt;
@@ -1008,8 +1074,36 @@ pub(crate) fn create_tab_webview(
                 }
                 None
             });
+            let app_for_scroll = create_app.clone();
+            view.connect_scroll_event(move |_wv, event| {
+                if !event.state().contains(gdk::ModifierType::CONTROL_MASK) {
+                    return glib::Propagation::Proceed;
+                }
+                let dir = match event.direction() {
+                    gdk::ScrollDirection::Up => 1,
+                    gdk::ScrollDirection::Down => -1,
+                    gdk::ScrollDirection::Smooth => {
+                        let (_, dy) = event.delta();
+                        if dy < 0.0 {
+                            1
+                        } else if dy > 0.0 {
+                            -1
+                        } else {
+                            0
+                        }
+                    }
+                    _ => 0,
+                };
+                if dir != 0 {
+                    let _ = zoom_adjust(app_for_scroll.clone(), dir);
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
         });
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = initial_zoom;
 
     if let Ok(mut store) = app.state::<TabsState>().0.lock() {
         if let Some(tab) = store.get_mut(tab_id) {
@@ -1320,6 +1414,13 @@ pub fn run() {
                         }
                     }
                 }
+                if !loaded_settings.restore_session {
+                    if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                        if let Some(tab) = guard.get_mut(1) {
+                            tab.zoom = clamp_zoom(loaded_settings.default_page_zoom);
+                        }
+                    }
+                }
                 if let Ok(mut guard) = app.state::<SessionState>().0.lock() {
                     guard.path = Some(session_path);
                 }
@@ -1358,6 +1459,7 @@ pub fn run() {
             let _ = ui_webview.with_webview(|platform| {
                 cache_native_webview(UI_LABEL.to_string(), platform.inner());
             });
+            apply_webview_zoom(&ui_webview, ui_scale(app.handle()));
 
             #[cfg(target_os = "linux")]
             apply_window_dark_bg(&window);
@@ -1432,6 +1534,8 @@ pub fn run() {
             commands::tab_cycle,
             commands::tab_select_index,
             commands::zoom_adjust,
+            commands::tab_set_zoom,
+            commands::tab_reset_zoom,
             commands::find_in_page,
             commands::find_next,
             commands::find_previous,
@@ -1543,5 +1647,32 @@ mod tests {
             Some(ShortcutAction::ReopenClosed)
         );
         assert_eq!(match_shortcut(keys::t, ModifierType::empty()), None);
+    }
+
+    #[test]
+    fn clamps_and_steps_zoom_levels() {
+        use super::{clamp_ui_scale, clamp_zoom, step_zoom, UI_SCALE_MAX, UI_SCALE_MIN, ZOOM_MAX, ZOOM_MIN};
+
+        assert_eq!(clamp_zoom(0.1), ZOOM_MIN);
+        assert_eq!(clamp_zoom(10.0), ZOOM_MAX);
+        assert_eq!(clamp_zoom(f64::NAN), 1.0);
+        assert_eq!(clamp_zoom(1.25), 1.25);
+
+        assert_eq!(clamp_ui_scale(0.1), UI_SCALE_MIN);
+        assert_eq!(clamp_ui_scale(4.0), UI_SCALE_MAX);
+        assert_eq!(clamp_ui_scale(f64::INFINITY), 1.0);
+        assert_eq!(clamp_ui_scale(1.1), 1.1);
+
+        assert_eq!(step_zoom(1.0, 1), 1.1);
+        assert_eq!(step_zoom(1.1, 1), 1.25);
+        assert_eq!(step_zoom(1.0, -1), 0.9);
+        assert_eq!(step_zoom(0.9, -1), 0.8);
+        assert_eq!(step_zoom(1.75, 0), 1.0);
+        assert_eq!(step_zoom(3.0, 1), 3.0);
+        assert_eq!(step_zoom(3.5, 1), 3.5);
+        assert_eq!(step_zoom(0.5, -1), 0.5);
+        assert_eq!(step_zoom(0.3, -1), 0.3);
+        assert_eq!(step_zoom(1.05, 1), 1.1);
+        assert_eq!(step_zoom(1.05, -1), 1.0);
     }
 }

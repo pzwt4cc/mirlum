@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
@@ -91,6 +91,18 @@ struct UiOverlay(Mutex<f64>);
 #[derive(Default)]
 struct FilterSyncBusy(AtomicBool);
 
+const SESSION_FILE: &str = "session.json";
+const SESSION_THROTTLE: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+struct SessionInner {
+    path: Option<PathBuf>,
+    last_saved: Option<Instant>,
+}
+
+#[derive(Default)]
+struct SessionState(Mutex<SessionInner>);
+
 #[derive(Default)]
 struct DownloadsState(Mutex<downloads::DownloadStore>);
 
@@ -129,6 +141,36 @@ fn internal_tab_title(url: &str) -> &'static str {
         "mirlum://settings" => "Settings",
         "mirlum://downloads" => "Downloads",
         _ => "Mirlum",
+    }
+}
+
+fn is_restorable_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://") || is_internal_url(url)
+}
+
+fn persist_session(app: &AppHandle, force: bool) {
+    let path = {
+        let state = app.state::<SessionState>();
+        let Ok(mut guard) = state.0.lock() else {
+            return;
+        };
+        let Some(path) = guard.path.clone() else {
+            return;
+        };
+        if !force {
+            if let Some(last) = guard.last_saved {
+                if last.elapsed() < SESSION_THROTTLE {
+                    return;
+                }
+            }
+        }
+        guard.last_saved = Some(Instant::now());
+        path
+    };
+    if let Ok(store) = app.state::<TabsState>().0.lock() {
+        if let Err(err) = store.save_session(&path) {
+            eprintln!("session write error: {err}");
+        }
     }
 }
 
@@ -485,6 +527,7 @@ fn emit_tabs_snapshot(app: &AppHandle) {
     if let Some(nav) = active_nav {
         let _ = app.emit_to(UI_LABEL, "nav-state", nav);
     }
+    persist_session(app, false);
 }
 
 fn record_finished_visit(app: &AppHandle, url: &str, title: &str) {
@@ -870,6 +913,24 @@ fn spawn_initial_nav_timeout(app: AppHandle) {
 fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: u64) {
     sync_layout(app, window);
     if active_tab_is_internal(app) {
+        return;
+    }
+    let lazy_url = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|store| {
+            store.get(active_id).and_then(|tab| {
+                if !tab.has_webview && (tab.url.starts_with("http://") || tab.url.starts_with("https://")) {
+                    Url::parse(&tab.url).ok()
+                } else {
+                    None
+                }
+            })
+        });
+    if let Some(target) = lazy_url {
+        let _ = create_tab_webview(app, window, active_id, target);
         return;
     }
     for id in existing_tab_ids(app) {
@@ -2062,15 +2123,63 @@ pub fn run() {
         .manage(LibraryState::default())
         .manage(UiOverlay::default())
         .manage(FilterSyncBusy::default())
+        .manage(SessionState::default())
         .manage(DownloadsState::default())
         .setup(|app| {
+            let mut initial_nav: Option<(u64, Url)> = None;
             if let Ok(data_dir) = app.path().app_data_dir() {
-                if let Ok(mut guard) = app.state::<SettingsState>().0.lock() {
-                    *guard = settings::SettingsStore::load(data_dir.clone());
-                }
+                let loaded_settings = {
+                    let store = settings::SettingsStore::load(data_dir.clone());
+                    let s = store.get();
+                    if let Ok(mut guard) = app.state::<SettingsState>().0.lock() {
+                        *guard = store;
+                    }
+                    s
+                };
                 if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
-                    *guard = storage::LibraryStore::load(data_dir);
+                    *guard = storage::LibraryStore::load(data_dir.clone());
                 }
+                let session_path = data_dir.join(SESSION_FILE);
+                if loaded_settings.restore_session {
+                    if let Some(session) = tabs::TabStore::load_session(&session_path) {
+                        if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                            guard.restore(session, is_restorable_url);
+                        }
+                    }
+                } else if !loaded_settings.home_page.trim().is_empty() {
+                    let home = loaded_settings.home_page.clone();
+                    if let Some(internal) = normalize_internal_url(&home) {
+                        if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                            if let Some(tab) = guard.get_mut(1) {
+                                tab.url = internal.to_string();
+                                tab.title = internal_tab_title(internal).to_string();
+                            }
+                        }
+                    } else if let Some(target) = resolve_target_url(&home, loaded_settings.search_engine) {
+                        if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
+                            if let Some(tab) = guard.get_mut(1) {
+                                tab.url = target.to_string();
+                            }
+                        }
+                    }
+                }
+                if let Ok(mut guard) = app.state::<SessionState>().0.lock() {
+                    guard.path = Some(session_path);
+                }
+                initial_nav = app
+                    .state::<TabsState>()
+                    .0
+                    .lock()
+                    .ok()
+                    .and_then(|guard| {
+                        guard.active().and_then(|tab| {
+                            if tab.url.starts_with("http://") || tab.url.starts_with("https://") {
+                                Url::parse(&tab.url).ok().map(|u| (tab.id, u))
+                            } else {
+                                None
+                            }
+                        })
+                    });
             }
             let window = WindowBuilder::new(app, WINDOW_LABEL)
                 .title("Mirlum")
@@ -2094,13 +2203,20 @@ pub fn run() {
             let win = window.clone();
             let app_handle = app.handle().clone();
             window.on_window_event(move |event| {
-                if matches!(
-                    event,
-                    WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
-                ) {
-                    sync_layout(&app_handle, &win);
+                match event {
+                    WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                        sync_layout(&app_handle, &win);
+                    }
+                    WindowEvent::CloseRequested { .. } => {
+                        persist_session(&app_handle, true);
+                    }
+                    _ => {}
                 }
             });
+
+            if let Some((tab_id, target)) = initial_nav {
+                let _ = create_tab_webview(app.handle(), &window, tab_id, target);
+            }
 
             start_filter_sync(app.handle().clone());
 

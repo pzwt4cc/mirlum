@@ -1,4 +1,7 @@
-use serde::Serialize;
+use std::fs;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TabInfo {
@@ -17,6 +20,22 @@ pub struct TabInfo {
 pub struct TabsSnapshot {
     pub tabs: Vec<TabInfo>,
     pub active_tab_id: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedTab {
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionData {
+    pub tabs: Vec<SavedTab>,
+    pub active_index: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,6 +211,78 @@ impl TabStore {
             .collect()
     }
 
+    pub fn to_session(&self) -> SessionData {
+        let active_index = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == self.active_tab_id)
+            .unwrap_or(0);
+        let tabs = self
+            .tabs
+            .iter()
+            .map(|tab| SavedTab {
+                url: tab.url.clone(),
+                title: tab.title.clone(),
+                pinned: tab.pinned,
+            })
+            .collect();
+        SessionData { tabs, active_index }
+    }
+
+    pub fn restore(&mut self, session: SessionData, allowed_url: impl Fn(&str) -> bool) {
+        let mut restored = Vec::new();
+        let mut next_active = None;
+        let mut id = 1u64;
+        for (idx, saved) in session.tabs.into_iter().enumerate() {
+            let trimmed = saved.url.trim();
+            if !trimmed.is_empty() && !allowed_url(trimmed) {
+                continue;
+            }
+            if trimmed.is_empty() {
+                continue;
+            }
+            if idx == session.active_index {
+                next_active = Some(id);
+            }
+            restored.push(TabInfo {
+                id,
+                url: trimmed.to_string(),
+                title: saved.title,
+                loading: false,
+                can_go_back: false,
+                can_go_forward: false,
+                has_webview: false,
+                pinned: saved.pinned,
+                favicon: None,
+            });
+            id += 1;
+        }
+        if restored.is_empty() {
+            return;
+        }
+        self.active_tab_id = next_active.unwrap_or(restored[0].id);
+        self.next_id = id;
+        self.tabs = restored;
+    }
+
+    pub fn save_session(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let body = serde_json::to_string_pretty(&self.to_session()).map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, body).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, path).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            e.to_string()
+        })
+    }
+
+    pub fn load_session(path: &Path) -> Option<SessionData> {
+        let raw = fs::read_to_string(path).ok()?;
+        serde_json::from_str(&raw).ok()
+    }
+
     pub fn snapshot(&self) -> TabsSnapshot {
         TabsSnapshot {
             tabs: self.tabs.clone(),
@@ -271,5 +362,39 @@ mod tests {
         assert_eq!(reopened.url, "https://two.example/");
         assert_eq!(store.toggle_pin(2), Some(false));
         assert!(!store.get(2).unwrap().pinned);
+    }
+
+    #[test]
+    fn restores_valid_session_tabs_lazily() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let mut store = TabStore::new();
+        store.create("https://example.com/".to_string());
+        store.toggle_pin(2);
+        if let Some(t) = store.get_mut(2) {
+            t.title = "Example".to_string();
+        }
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("mirlum-session-test-{stamp}.json"));
+        store.save_session(&path).unwrap();
+
+        let mut loaded = TabStore::load_session(&path).unwrap();
+        loaded.tabs.push(super::SavedTab {
+            url: "javascript:alert(1)".to_string(),
+            title: "Bad".to_string(),
+            pinned: false,
+        });
+        let mut restored = TabStore::new();
+        restored.restore(loaded, |u| u.starts_with("https://"));
+        let snap = restored.snapshot();
+        assert_eq!(snap.tabs.len(), 1);
+        assert_eq!(snap.tabs[0].url, "https://example.com/");
+        assert!(snap.tabs[0].pinned);
+        assert!(!snap.tabs[0].has_webview);
+
+        let _ = std::fs::remove_file(&path);
     }
 }

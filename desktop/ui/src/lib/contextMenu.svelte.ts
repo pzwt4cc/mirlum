@@ -16,6 +16,7 @@ export const contextMenuState = $state({
 
 let nativeMenuOpen = false;
 let nativeListenersReady = false;
+let menuGen = 0;
 const nativeActions = new Map<number, () => void | Promise<void>>();
 
 function ensureNativeListeners() {
@@ -28,8 +29,14 @@ function ensureNativeListeners() {
     fn?.();
   }).catch(() => {});
   listen("context-menu-closed", () => {
-    nativeActions.clear();
     nativeMenuOpen = false;
+    const closedGen = menuGen;
+    // Defer clearing so an in-flight context-menu-action from the same click still runs.
+    setTimeout(() => {
+      if (closedGen === menuGen) {
+        nativeActions.clear();
+      }
+    }, 0);
   }).catch(() => {});
 }
 
@@ -87,6 +94,7 @@ export function openContextMenu(
     return;
   }
   ensureNativeListeners();
+  menuGen += 1;
   nativeActions.clear();
   const payload: NativeContextMenuEntry[] = items.map((item, idx) => {
     if (item.type === "separator") return { kind: "separator" };
@@ -122,6 +130,7 @@ export function openContextMenu(
 export function closeContextMenu(): boolean {
   let closed = false;
   if (nativeMenuOpen) {
+    menuGen += 1;
     nativeMenuOpen = false;
     nativeActions.clear();
     invoke("close_folder_popup").catch(() => {});

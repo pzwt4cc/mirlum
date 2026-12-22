@@ -675,6 +675,9 @@ mod tests {
 
         let tab_in = store.create_in_folder("https://work.example/".to_string(), Some(unnamed.id));
         assert_eq!(tab_in.folder_id, Some(unnamed.id));
+        let tab_lazy = store.create_in_folder("https://lazy.example/".to_string(), Some(unnamed.id));
+        store.unload(tab_lazy.id);
+        assert!(store.get(tab_lazy.id).unwrap().unloaded);
 
         assert!(!store.tab_move_to_folder(1, Some(999)));
         assert!(store.tab_move_to_folder(1, Some(unnamed.id)));
@@ -691,9 +694,11 @@ mod tests {
 
         assert!(store.folder_delete(unnamed.id));
         assert!(store.snapshot().folders.is_empty());
-        assert_eq!(store.snapshot().tabs.len(), 2);
+        assert_eq!(store.snapshot().tabs.len(), 3);
         assert_eq!(store.get(1).unwrap().folder_id, None);
         assert_eq!(store.get(tab_in.id).unwrap().folder_id, None);
+        assert_eq!(store.get(tab_lazy.id).unwrap().folder_id, None);
+        assert!(store.get(tab_lazy.id).unwrap().unloaded);
         assert!(!store.folder_delete(unnamed.id));
 
         let _ = std::fs::remove_file(&path);

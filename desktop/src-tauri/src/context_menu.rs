@@ -749,6 +749,7 @@ fn attach_deactivate_cleanup<P: serde::Serialize + Clone + 'static>(
     app: AppHandle,
     event_name: &'static str,
     payload: P,
+    suppress_when: Option<std::rc::Rc<std::cell::Cell<bool>>>,
 ) {
     use gtk::prelude::{GtkMenuExt, MenuShellExt, WidgetExt};
     use tauri::Emitter;
@@ -756,6 +757,7 @@ fn attach_deactivate_cleanup<P: serde::Serialize + Clone + 'static>(
         let target = deactivated.clone();
         let emit_app = app.clone();
         let emit_payload = payload.clone();
+        let suppress = suppress_when.clone();
         glib::idle_add_local_once(move || {
             let was_active = ACTIVE_MENU.with(|slot| {
                 if slot.borrow().as_ref() == Some(&target) {
@@ -771,7 +773,7 @@ fn attach_deactivate_cleanup<P: serde::Serialize + Clone + 'static>(
             if target.attach_widget().is_some() {
                 target.detach();
             }
-            if was_active {
+            if was_active && !suppress.as_ref().is_some_and(|flag| flag.get()) {
                 let _ = emit_app.emit_to(crate::UI_LABEL, event_name, emit_payload);
             }
         });
@@ -972,7 +974,7 @@ pub(crate) fn show_folder_popup(
             menu.append(&item);
         }
 
-        attach_deactivate_cleanup(&menu, app_for_menu.clone(), "folder-menu-closed", folder_id);
+        attach_deactivate_cleanup(&menu, app_for_menu.clone(), "folder-menu-closed", folder_id, None);
 
         menu.show_all();
         if let Some(gdk_win) = ui_view.window() {
@@ -1067,6 +1069,7 @@ pub(crate) fn show_context_menu(
         let has_icons = items.iter().any(|e| e.icon.is_some());
 
         let menu = build_menu(&ui_view);
+        let action_taken = std::rc::Rc::new(std::cell::Cell::new(false));
         menu.style_context().add_class("mirlum-ui-context-menu");
         menu.set_reserve_toggle_size(false);
 
@@ -1129,7 +1132,9 @@ pub(crate) fn show_context_menu(
                         });
                         if let Some(action_id) = entry.action_id {
                             let app_act = app_for_menu.clone();
+                            let activated = action_taken.clone();
                             item.connect_activate(move |_| {
+                                activated.set(true);
                                 let emit_app = app_act.clone();
                                 glib::idle_add_local_once(move || {
                                     let _ = emit_app.emit_to(
@@ -1147,7 +1152,13 @@ pub(crate) fn show_context_menu(
             }
         }
 
-        attach_deactivate_cleanup(&menu, app_for_menu.clone(), "context-menu-closed", ());
+        attach_deactivate_cleanup(
+            &menu,
+            app_for_menu.clone(),
+            "context-menu-closed",
+            (),
+            Some(action_taken),
+        );
 
         let guard = MenuOpenGuard::new();
         guard.attach_all(&menu);

@@ -12,8 +12,8 @@
     const rawX = contextMenuState.x;
     const rawY = contextMenuState.y;
     const _len = contextMenuState.items.length;
-    left = Math.max(8, rawX);
-    top = Math.max(8, rawY);
+    left = Math.max(8, Math.min(rawX, window.innerWidth - 208));
+    top = Math.max(8, Math.min(rawY, window.innerHeight - 128));
     tick().then(() => {
       if (!menuEl || !contextMenuState.open) return;
       const w = menuEl.offsetWidth || 180;

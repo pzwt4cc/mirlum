@@ -1813,6 +1813,7 @@ pub fn run() {
             commands::folder_toggle,
             commands::folder_delete,
             commands::show_folder_popup,
+            commands::show_context_menu,
             commands::close_folder_popup,
             commands::tab_move_to_folder,
             commands::shortcut_add,

@@ -933,6 +933,16 @@ pub(crate) fn show_folder_popup(
 }
 
 #[tauri::command]
+pub(crate) fn show_context_menu(
+    app: AppHandle,
+    items: Vec<crate::context_menu::ContextMenuEntry>,
+    x: f64,
+    y: f64,
+) -> bool {
+    crate::context_menu::show_context_menu(&app, items, x, y)
+}
+
+#[tauri::command]
 pub(crate) fn close_folder_popup() {
     crate::context_menu::close_active_menu();
 }

@@ -124,6 +124,52 @@ menu.mirlum-folder-menu .mirlum-folder-close-btn.is-close-hover {
     background-color: rgba(255, 255, 255, 0.12);
     opacity: 1;
 }
+menu.mirlum-ui-context-menu {
+    min-width: 196px;
+    border-radius: 8px;
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+menu.mirlum-ui-context-menu separator {
+    background-color: rgba(255, 255, 255, 0.08);
+    min-height: 1px;
+    margin: 4px 6px;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label,
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled,
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label label,
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled label {
+    color: #8f8f8f;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 5px 10px 3px;
+    min-height: 16px;
+    background-color: transparent;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item {
+    padding: 0 10px;
+    min-height: 28px;
+    border-radius: 5px;
+    font-size: 12px;
+    color: #eaeaea;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item label {
+    font-size: 12px;
+    color: inherit;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:hover:not(:disabled) {
+    background-color: #282828;
+    color: #f4f4f4;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item.is-danger:hover:not(:disabled) {
+    background-color: rgba(180, 90, 90, 0.24);
+    color: #f4f4f4;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:disabled {
+    opacity: 0.45;
+    color: #9e9e9e;
+}
 "#;
 
 #[cfg(target_os = "linux")]
@@ -243,6 +289,52 @@ menu.mirlum-folder-menu .mirlum-folder-close-btn {
 menu.mirlum-folder-menu .mirlum-folder-close-btn.is-close-hover {
     background-color: rgba(0, 0, 0, 0.08);
     opacity: 1;
+}
+menu.mirlum-ui-context-menu {
+    min-width: 196px;
+    border-radius: 8px;
+    padding: 6px;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+menu.mirlum-ui-context-menu separator {
+    background-color: rgba(0, 0, 0, 0.08);
+    min-height: 1px;
+    margin: 4px 6px;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label,
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled,
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label label,
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-label:disabled label {
+    color: #6e6e6e;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 5px 10px 3px;
+    min-height: 16px;
+    background-color: transparent;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item {
+    padding: 0 10px;
+    min-height: 28px;
+    border-radius: 5px;
+    font-size: 12px;
+    color: #1a1a1a;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item label {
+    font-size: 12px;
+    color: inherit;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:hover:not(:disabled) {
+    background-color: #dcdcd8;
+    color: #111111;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item.is-danger:hover:not(:disabled) {
+    background-color: rgba(180, 60, 60, 0.18);
+    color: #111111;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:disabled {
+    opacity: 0.45;
+    color: #707070;
 }
 "#;
 
@@ -875,6 +967,214 @@ pub(crate) fn show_folder_popup(
         });
     });
     res.is_ok()
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct ContextMenuEntry {
+    pub kind: String,
+    pub label: Option<String>,
+    pub icon: Option<String>,
+    pub disabled: Option<bool>,
+    pub checked: Option<bool>,
+    pub danger: Option<bool>,
+    pub action_id: Option<u32>,
+}
+
+#[cfg(target_os = "linux")]
+fn named_icon_body(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "plus" => r#"<path d="M12 5v14"/><path d="M5 12h14"/>"#,
+        "close" => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
+        "winMinimize" => r#"<path d="M5 12h14"/>"#,
+        "reload" => r#"<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>"#,
+        "folder" => r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#,
+        "folderPlus" => r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/>"#,
+        "pencil" => r#"<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>"#,
+        "trash" => r#"<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>"#,
+        "arrowRight" => r#"<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>"#,
+        "check" => r#"<path d="m5 12 5 5L20 7"/>"#,
+        "settings" => r#"<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>"#,
+        "download" => r#"<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>"#,
+        "clock" => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#,
+        "star" => r#"<path d="M12 3.5l2.6 5.27 5.82.85-4.21 4.1.99 5.79L12 16.77l-5.2 2.74.99-5.79-4.21-4.1 5.82-.85z"/>"#,
+        "shield" => r#"<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/>"#,
+        "sidebar" => r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>"#,
+        "external" => r#"<path d="M14 4h6v6"/><path d="M10 14L20 4"/><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/>"#,
+        _ => return None,
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn show_context_menu(
+    app: &AppHandle,
+    items: Vec<ContextMenuEntry>,
+    x: f64,
+    y: f64,
+) -> bool {
+    use gtk::prelude::{
+        BoxExt, ContainerExt, GtkMenuExt, GtkMenuItemExt, ImageExt, LabelExt, MenuShellExt,
+        StyleContextExt, WidgetExt,
+    };
+    use tauri::Emitter;
+
+    let Some(ui) = app.get_webview(crate::UI_LABEL) else {
+        return false;
+    };
+    let app_for_menu = app.clone();
+    let res = ui.with_webview(move |platform| {
+        let ui_view = platform.inner();
+        let (_, theme) = current_lang_theme(&app_for_menu);
+        apply_theme(theme);
+        close_active_menu();
+
+        let (muted_color, text_color) = match theme {
+            Theme::Dark => ("#949494", "#eaeaea"),
+            Theme::Light => ("#666666", "#1a1a1a"),
+        };
+        let pointer_cursor = gdk::Cursor::from_name(&ui_view.display(), "pointer");
+        let has_checks = items.iter().any(|e| e.checked.is_some());
+        let has_icons = items.iter().any(|e| e.icon.is_some());
+
+        let menu = build_menu(&ui_view);
+        menu.style_context().add_class("mirlum-ui-context-menu");
+        menu.set_reserve_toggle_size(false);
+
+        for entry in items {
+            match entry.kind.as_str() {
+                "separator" => add_separator(&menu),
+                "label" => {
+                    let lbl = entry.label.unwrap_or_default();
+                    let header = gtk::MenuItem::with_label(&lbl);
+                    header.set_sensitive(false);
+                    header.style_context().add_class("mirlum-ctx-label");
+                    menu.append(&header);
+                }
+                _ => {
+                    let item = gtk::MenuItem::new();
+                    item.style_context().add_class("mirlum-ctx-item");
+                    if entry.danger.unwrap_or(false) {
+                        item.style_context().add_class("is-danger");
+                    }
+                    let disabled = entry.disabled.unwrap_or(false);
+                    item.set_sensitive(!disabled);
+
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    let icon_name = if let Some(checked) = entry.checked {
+                        if checked { Some("check") } else { None }
+                    } else {
+                        entry.icon.as_deref()
+                    };
+                    if has_checks || has_icons {
+                        let icon_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                        icon_slot.set_size_request(14, 14);
+                        icon_slot.set_valign(gtk::Align::Center);
+                        if let Some(name) = icon_name {
+                            if let Some(body) = named_icon_body(name) {
+                                let col = if entry.checked == Some(true) {
+                                    text_color
+                                } else {
+                                    muted_color
+                                };
+                                if let Some(pb) = svg_pixbuf(body, col, 14) {
+                                    let img = gtk::Image::new();
+                                    img.set_from_pixbuf(Some(&pb));
+                                    icon_slot.set_center_widget(Some(&img));
+                                }
+                            }
+                        }
+                        row.pack_start(&icon_slot, false, false, 0);
+                    }
+
+                    let title = gtk::Label::new(Some(entry.label.as_deref().unwrap_or("")));
+                    title.set_xalign(0.0);
+                    title.set_hexpand(true);
+                    row.pack_start(&title, true, true, 0);
+                    item.add(&row);
+
+                    if !disabled {
+                        let cursor_sel = pointer_cursor.clone();
+                        item.connect_select(move |widget| {
+                            if let Some(win) = widget.window() {
+                                win.set_cursor(cursor_sel.as_ref());
+                            }
+                        });
+                        item.connect_deselect(|widget| {
+                            if let Some(win) = widget.window() {
+                                win.set_cursor(None);
+                            }
+                        });
+                        if let Some(action_id) = entry.action_id {
+                            let app_act = app_for_menu.clone();
+                            item.connect_activate(move |_| {
+                                let emit_app = app_act.clone();
+                                glib::idle_add_local_once(move || {
+                                    let _ = emit_app.emit_to(
+                                        crate::UI_LABEL,
+                                        "context-menu-action",
+                                        action_id,
+                                    );
+                                });
+                            });
+                        }
+                    }
+
+                    menu.append(&item);
+                }
+            }
+        }
+
+        let app_deactivate = app_for_menu.clone();
+        menu.connect_deactivate(move |deactivated| {
+            let target = deactivated.clone();
+            let emit_app = app_deactivate.clone();
+            glib::idle_add_local_once(move || {
+                let was_active = ACTIVE_MENU.with(|slot| {
+                    if slot.borrow().as_ref() == Some(&target) {
+                        slot.borrow_mut().take();
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if let Some(win) = target.window() {
+                    win.set_cursor(None);
+                }
+                if target.attach_widget().is_some() {
+                    target.detach();
+                }
+                if was_active {
+                    let _ = emit_app.emit_to(crate::UI_LABEL, "context-menu-closed", ());
+                }
+            });
+        });
+
+        menu.show_all();
+        if let Some(gdk_win) = ui_view.window() {
+            let rect = gdk::Rectangle::new(x.round() as i32, y.round() as i32, 1, 1);
+            let trigger = gtk::current_event();
+            menu.popup_at_rect(
+                &gdk_win,
+                &rect,
+                gdk::Gravity::SouthWest,
+                gdk::Gravity::NorthWest,
+                trigger.as_ref(),
+            );
+        }
+        ACTIVE_MENU.with(|slot| {
+            *slot.borrow_mut() = Some(menu);
+        });
+    });
+    res.is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn show_context_menu(
+    _app: &tauri::AppHandle,
+    _items: Vec<ContextMenuEntry>,
+    _x: f64,
+    _y: f64,
+) -> bool {
+    false
 }
 
 #[cfg(not(target_os = "linux"))]

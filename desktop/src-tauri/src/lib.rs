@@ -285,6 +285,14 @@ fn search_engine(app: &AppHandle) -> settings::SearchEngine {
         .unwrap_or_default()
 }
 
+fn adblock_enabled(app: &AppHandle) -> bool {
+    app.state::<SettingsState>()
+        .0
+        .lock()
+        .map(|store| store.get().adblock_enabled)
+        .unwrap_or(true)
+}
+
 fn filter_dirs(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     let cache_root = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     Ok((
@@ -607,8 +615,16 @@ fn update_tab_title(app: &AppHandle, tab_id: u64, title: String) {
     emit_tabs_snapshot(app);
 }
 
+fn clear_cosmetic(webview: &Webview) {
+    let _ = content_blocker::apply_cosmetic(webview, String::new(), 0, String::new());
+}
+
 fn inject_cosmetic(webview: &Webview, url: &str) {
     if !url.starts_with("http://") && !url.starts_with("https://") {
+        return;
+    }
+    if !adblock_enabled(webview.app_handle()) {
+        clear_cosmetic(webview);
         return;
     }
     let res = adblock::cosmetic_resources(url);
@@ -768,11 +784,16 @@ fn attach_to_all_tabs(
         } else {
             None
         };
-        attach_specs(app, &webview, filter_dir, specs, saved, after_done);
-        if !is_release_target {
-            if let Ok(current_url) = webview.url() {
-                inject_cosmetic(&webview, current_url.as_str());
+        if adblock_enabled(app) {
+            attach_specs(app, &webview, filter_dir, specs, saved, after_done);
+            if !is_release_target {
+                if let Ok(current_url) = webview.url() {
+                    inject_cosmetic(&webview, current_url.as_str());
+                }
             }
+        } else {
+            attach_specs(app, &webview, filter_dir, &[], HashMap::new(), after_done);
+            clear_cosmetic(&webview);
         }
     }
 }
@@ -978,7 +999,7 @@ fn create_tab_webview(
             if next == "about:blank" {
                 return true;
             }
-            if adblock::should_block(next, next, "document", "GET") {
+            if adblock_enabled(&nav_app) && adblock::should_block(next, next, "document", "GET") {
                 eprintln!("adblock blocked: {next}");
                 let current = nav_app
                     .get_webview(&nav_label)
@@ -1170,6 +1191,7 @@ fn update_settings(
     patch: settings::SettingsPatch,
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
+    let adblock_changed = patch.adblock_enabled.is_some();
     let next = app
         .state::<SettingsState>()
         .0
@@ -1181,6 +1203,17 @@ fn update_settings(
             sync_layout(&app, &window);
         }
         let _ = app.emit_to(UI_LABEL, "tab-position", next.tab_position);
+    }
+    if adblock_changed {
+        if let Ok((_, filter_dir)) = filter_dirs(&app) {
+            let specs = app
+                .state::<FilterState>()
+                .0
+                .lock()
+                .map(|g| g.specs.clone())
+                .unwrap_or_default();
+            attach_to_all_tabs(&app, &filter_dir, &specs, HashMap::new(), None);
+        }
     }
     let _ = app.emit_to(UI_LABEL, "settings-state", next.clone());
     Ok(next)
@@ -1240,9 +1273,56 @@ fn get_custom_filters(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn save_custom_filters(app: AppHandle, content: String) -> Result<(), String> {
+fn get_filter_lists_info(app: AppHandle) -> Result<Vec<filter_lists::FilterListInfo>, String> {
+    let (lists_dir, _) = filter_dirs(&app)?;
+    Ok(filter_lists::list_cached_info(&lists_dir))
+}
+
+#[tauri::command]
+fn clear_filter_cache(app: AppHandle) -> Result<(), String> {
     let (lists_dir, filter_dir) = filter_dirs(&app)?;
-    filter_lists::write_custom_list(&lists_dir, &content)?;
+    let removed = filter_lists::clear_downloaded_cache(&lists_dir)?;
+    let manifest = filter_dir.join(MANIFEST_FILE);
+    if manifest.exists() {
+        let _ = std::fs::remove_file(&manifest);
+    }
+    let cached = filter_lists::read_cached(&lists_dir);
+    if !cached.is_empty() {
+        apply_filter_lists(&app, &filter_dir, &cached);
+    } else {
+        let defaults = default_filter_spec();
+        if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
+            guard.specs = defaults.clone();
+            guard.pending_manifest.clear();
+        }
+        attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), None);
+    }
+    emit_filter_status(&app, false, format!("Cleared cache ({removed} lists)"));
+    Ok(())
+}
+
+#[tauri::command]
+fn save_custom_filters(app: AppHandle, content: String) -> Result<(), String> {
+    if app
+        .state::<FilterSyncBusy>()
+        .0
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        emit_filter_status(&app, true, "Filter sync busy, try again...");
+        return Ok(());
+    }
+    let (lists_dir, filter_dir) = match filter_dirs(&app) {
+        Ok(dirs) => dirs,
+        Err(err) => {
+            app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
+            return Err(err);
+        }
+    };
+    if let Err(err) = filter_lists::write_custom_list(&lists_dir, &content) {
+        app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
+        return Err(err);
+    }
     emit_filter_status(&app, true, "Applying custom rules...");
     std::thread::spawn(move || {
         let cached = filter_lists::read_cached(&lists_dir);
@@ -1257,6 +1337,7 @@ fn save_custom_filters(app: AppHandle, content: String) -> Result<(), String> {
             attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), None);
         }
         emit_filter_status(&app, false, "Custom rules saved and applied");
+        app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
     });
     Ok(())
 }
@@ -1714,6 +1795,7 @@ enum ShortcutAction {
     SelectTab(usize),
     FocusAddress,
     Find,
+    OpenSettings,
     Reload,
     ReopenClosed,
     GoBack,
@@ -1771,6 +1853,7 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
             keys::w | keys::Cyrillic_tse => Some(ShortcutAction::CloseTab),
             keys::l | keys::Cyrillic_de => Some(ShortcutAction::FocusAddress),
             keys::f | keys::Cyrillic_a => Some(ShortcutAction::Find),
+            keys::comma | keys::Cyrillic_be => Some(ShortcutAction::OpenSettings),
             keys::r | keys::Cyrillic_ka => Some(ShortcutAction::Reload),
             _ => None,
         };
@@ -1823,6 +1906,9 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
             }
             ShortcutAction::FocusAddress => focus_address(&app_handle),
             ShortcutAction::Find => focus_find(&app_handle),
+            ShortcutAction::OpenSettings => {
+                let _ = app_handle.emit_to(UI_LABEL, "open-settings", ());
+            }
             ShortcutAction::Reload => {
                 let _ = reload(app_handle);
             }
@@ -2227,6 +2313,8 @@ pub fn run() {
             update_settings,
             set_search_engine,
             refresh_filters,
+            get_filter_lists_info,
+            clear_filter_cache,
             get_custom_filters,
             save_custom_filters,
             get_tab_position,
@@ -2339,6 +2427,7 @@ mod tests {
         assert_eq!(match_shortcut(keys::w, ctrl_num), Some(ShortcutAction::CloseTab));
         assert_eq!(match_shortcut(keys::l, ctrl_num), Some(ShortcutAction::FocusAddress));
         assert_eq!(match_shortcut(keys::f, ctrl_num), Some(ShortcutAction::Find));
+        assert_eq!(match_shortcut(keys::comma, ctrl_num), Some(ShortcutAction::OpenSettings));
         assert_eq!(match_shortcut(keys::Cyrillic_a, ctrl_num), Some(ShortcutAction::Find));
         assert_eq!(match_shortcut(keys::r, ctrl_num), Some(ShortcutAction::Reload));
         assert_eq!(match_shortcut(keys::Tab, ctrl_num), Some(ShortcutAction::CycleTab(true)));

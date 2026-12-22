@@ -288,7 +288,7 @@ body {
     display: flex;
     align-items: center;
     gap: 4px;
-    min-width: 156px;
+    min-width: 188px;
 }
 
 .toolbar-actions {
@@ -296,7 +296,7 @@ body {
     align-items: center;
     justify-content: flex-end;
     gap: 4px;
-    min-width: 156px;
+    min-width: 188px;
 }
 
 .icon-btn {
@@ -337,6 +337,10 @@ body {
 #bookmark-btn.active svg {
     fill: var(--accent);
     stroke: var(--accent);
+}
+
+#adblock-btn.active {
+    color: var(--accent);
 }
 
 .icon-btn:focus-visible {
@@ -749,9 +753,43 @@ body {
     min-height: 180px;
 }
 
+.settings-input {
+    height: 28px;
+    width: 260px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    outline: none;
+}
+
 .settings-select:focus,
+.settings-input:focus,
 .settings-textarea:focus {
     border-color: var(--accent);
+}
+
+.filter-lists-info {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.filter-pill {
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.settings-privacy {
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
 }
 
 .text-btn:disabled {

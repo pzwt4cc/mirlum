@@ -17,6 +17,7 @@ const input = document.getElementById("address-input");
 const backBtn = document.getElementById("back-btn");
 const forwardBtn = document.getElementById("forward-btn");
 const reloadBtn = document.getElementById("reload-btn");
+const adblockBtn = document.getElementById("adblock-btn");
 const bookmarkBtn = document.getElementById("bookmark-btn");
 const downloadsBtn = document.getElementById("downloads-btn");
 const downloadsPanel = document.getElementById("downloads-panel");
@@ -53,8 +54,14 @@ const settingsPanel = document.getElementById("settings-panel");
 const settingsTabTop = document.getElementById("settings-tab-top");
 const settingsTabLeft = document.getElementById("settings-tab-left");
 const searchEngineSelect = document.getElementById("search-engine-select");
+const homePageInput = document.getElementById("home-page-input");
+const restoreSessionToggle = document.getElementById("restore-session-toggle");
+const adblockEnabledToggle = document.getElementById("adblock-enabled-toggle");
+const filterListsInfo = document.getElementById("filter-lists-info");
 const refreshFiltersBtn = document.getElementById("refresh-filters-btn");
 const filtersStatus = document.getElementById("filters-status");
+const settingsClearHistoryBtn = document.getElementById("settings-clear-history-btn");
+const clearFilterCacheBtn = document.getElementById("clear-filter-cache-btn");
 const customFiltersInput = document.getElementById("custom-filters-input");
 const saveCustomBtn = document.getElementById("save-custom-btn");
 
@@ -75,6 +82,7 @@ let selectedSuggestion = -1;
 let suggestRequestId = 0;
 let lastOverlayHeight = 0;
 let tabPosition = "top";
+let adblockEnabled = true;
 
 function isHttpUrl(url) {
   return url.startsWith("http://") || url.startsWith("https://");
@@ -133,6 +141,41 @@ function applySettings(settings) {
   if (settings.search_engine) {
     searchEngineSelect.value = settings.search_engine;
   }
+  if (typeof settings.home_page === "string" && document.activeElement !== homePageInput) {
+    homePageInput.value = settings.home_page;
+  }
+  if (typeof settings.restore_session === "boolean") {
+    restoreSessionToggle.checked = settings.restore_session;
+  }
+  if (typeof settings.adblock_enabled === "boolean") {
+    adblockEnabled = settings.adblock_enabled;
+    adblockEnabledToggle.checked = adblockEnabled;
+    adblockBtn.classList.toggle("active", adblockEnabled);
+    adblockBtn.setAttribute("aria-pressed", String(adblockEnabled));
+    adblockBtn.title = adblockEnabled ? "Ad blocker on" : "Ad blocker off";
+  }
+}
+
+function loadFilterListsInfo() {
+  invoke("get_filter_lists_info")
+    .then((lists) => {
+      filterListsInfo.replaceChildren();
+      if (!Array.isArray(lists) || lists.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "settings-status";
+        empty.textContent = "Built-in defaults only";
+        filterListsInfo.append(empty);
+        return;
+      }
+      for (const item of lists) {
+        const pill = document.createElement("span");
+        pill.className = "filter-pill";
+        const kb = Math.max(1, Math.round((item.bytes || 0) / 1024));
+        pill.textContent = `${item.name} (${kb} KB)`;
+        filterListsInfo.append(pill);
+      }
+    })
+    .catch(() => {});
 }
 
 function applyFilterStatus(status) {
@@ -143,6 +186,9 @@ function applyFilterStatus(status) {
   refreshFiltersBtn.disabled = busy;
   saveCustomBtn.disabled = busy;
   filtersStatus.textContent = status.message || "";
+  if (!busy && activeInternalPage === INTERNAL_SETTINGS) {
+    loadFilterListsInfo();
+  }
 }
 
 function hideTabContextMenu() {
@@ -280,6 +326,7 @@ function syncInternalPage(url) {
     renderLibrary();
   }
   if (isSettings && changed) {
+    loadFilterListsInfo();
     invoke("get_custom_filters")
       .then((text) => {
         customFiltersInput.value = typeof text === "string" ? text : "";
@@ -726,6 +773,10 @@ listen("focus-find", () => {
   openFindBar();
 });
 
+listen("open-settings", () => {
+  openInternalTab(INTERNAL_SETTINGS);
+});
+
 listen("escape-pressed", () => {
   handleEscape();
 });
@@ -765,6 +816,9 @@ document.addEventListener("keydown", (event) => {
   } else if (ctrl && !event.shiftKey && (key === "f" || key === "а")) {
     event.preventDefault();
     openFindBar();
+  } else if (ctrl && !event.shiftKey && (event.key === "," || key === "б")) {
+    event.preventDefault();
+    openInternalTab(INTERNAL_SETTINGS);
   } else if (ctrl && !event.shiftKey && (key === "r" || key === "к")) {
     event.preventDefault();
     setLoading(true);
@@ -805,6 +859,12 @@ newTabBtn.addEventListener("click", () => {
 tabPositionBtn.addEventListener("click", () => {
   const next = tabPosition === "left" ? "top" : "left";
   invoke("update_settings", { patch: { tab_position: next } })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+adblockBtn.addEventListener("click", () => {
+  invoke("update_settings", { patch: { adblock_enabled: !adblockEnabled } })
     .then(applySettings)
     .catch(() => {});
 });
@@ -850,6 +910,45 @@ searchEngineSelect.addEventListener("change", () => {
   invoke("update_settings", { patch: { search_engine: searchEngineSelect.value } })
     .then(applySettings)
     .catch(() => {});
+});
+
+homePageInput.addEventListener("change", () => {
+  invoke("update_settings", { patch: { home_page: homePageInput.value.trim() } })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+restoreSessionToggle.addEventListener("change", () => {
+  invoke("update_settings", { patch: { restore_session: restoreSessionToggle.checked } })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+adblockEnabledToggle.addEventListener("change", () => {
+  invoke("update_settings", { patch: { adblock_enabled: adblockEnabledToggle.checked } })
+    .then(applySettings)
+    .catch(() => {});
+});
+
+settingsClearHistoryBtn.addEventListener("click", () => {
+  if (!window.confirm("Clear browsing history?")) {
+    return;
+  }
+  invoke("history_clear")
+    .then((snap) => {
+      applyLibraryState(snap);
+      applyFilterStatus({ busy: false, message: "History cleared" });
+    })
+    .catch(() => {});
+});
+
+clearFilterCacheBtn.addEventListener("click", () => {
+  if (!window.confirm("Clear downloaded filter lists cache? custom.txt will be kept.")) {
+    return;
+  }
+  invoke("clear_filter_cache").catch((err) => {
+    applyFilterStatus({ busy: false, message: String(err) });
+  });
 });
 
 refreshFiltersBtn.addEventListener("click", () => {

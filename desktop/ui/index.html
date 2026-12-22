@@ -46,6 +46,11 @@
               <path d="M9 4v16" />
             </svg>
           </button>
+          <button id="adblock-btn" class="icon-btn active" type="button" aria-label="Toggle ad blocker" title="Ad blocker on" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
+            </svg>
+          </button>
           <button id="bookmark-btn" class="icon-btn" type="button" aria-label="Toggle bookmark" title="Bookmark" aria-pressed="false" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3.5l2.6 5.27 5.82.85-4.21 4.1.99 5.79L12 16.77l-5.2 2.74.99-5.79-4.21-4.1 5.82-.85z" />
@@ -156,11 +161,26 @@
             </select>
           </div>
           <div class="settings-row">
-            <span class="settings-label">Filter lists</span>
-            <div class="settings-inline">
-              <button id="refresh-filters-btn" class="text-btn" type="button">Refresh lists</button>
-              <span id="filters-status" class="settings-status"></span>
+            <label class="settings-label" for="home-page-input">Home page</label>
+            <input id="home-page-input" class="settings-input" type="text" placeholder="Blank / New Tab" spellcheck="false" />
+          </div>
+          <div class="settings-row">
+            <label class="settings-label" for="restore-session-toggle">Restore session on startup</label>
+            <input id="restore-session-toggle" type="checkbox" />
+          </div>
+          <div class="settings-row">
+            <label class="settings-label" for="adblock-enabled-toggle">Ad blocker enabled</label>
+            <input id="adblock-enabled-toggle" type="checkbox" />
+          </div>
+          <div class="settings-block">
+            <div class="settings-row">
+              <span class="settings-label">Filter lists</span>
+              <div class="settings-inline">
+                <button id="refresh-filters-btn" class="text-btn" type="button">Refresh lists</button>
+                <span id="filters-status" class="settings-status"></span>
+              </div>
             </div>
+            <div id="filter-lists-info" class="filter-lists-info"></div>
           </div>
           <div class="settings-block">
             <div class="settings-row">
@@ -168,6 +188,13 @@
               <button id="save-custom-btn" class="text-btn" type="button">Save &amp; apply</button>
             </div>
             <textarea id="custom-filters-input" class="settings-textarea" rows="5" spellcheck="false" placeholder="||example.com^"></textarea>
+          </div>
+          <div class="settings-row settings-privacy">
+            <span class="settings-label">Privacy</span>
+            <div class="settings-inline">
+              <button id="settings-clear-history-btn" class="text-btn" type="button">Clear history</button>
+              <button id="clear-filter-cache-btn" class="text-btn" type="button">Clear filter cache</button>
+            </div>
           </div>
         </div>
       </section>

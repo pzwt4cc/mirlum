@@ -21,6 +21,12 @@ pub struct ManifestEntry {
     pub stamp: FileStamp,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct FilterListInfo {
+    pub name: String,
+    pub bytes: u64,
+}
+
 pub struct FilterList {
     pub name: String,
     pub content: String,
@@ -179,6 +185,43 @@ pub fn read_custom_list(cache_dir: &Path) -> String {
 pub fn write_custom_list(cache_dir: &Path, content: &str) -> Result<(), String> {
     fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
     write_atomic(&cache_dir.join(CUSTOM_LIST_FILE), content)
+}
+
+pub fn list_cached_info(cache_dir: &Path) -> Vec<FilterListInfo> {
+    let mut out = Vec::new();
+    for source in SOURCES {
+        let path = cache_dir.join(source.name);
+        if let Ok(meta) = fs::metadata(&path) {
+            if meta.len() > 0 {
+                out.push(FilterListInfo {
+                    name: source.name.trim_end_matches(".txt").to_string(),
+                    bytes: meta.len(),
+                });
+            }
+        }
+    }
+    let custom = cache_dir.join(CUSTOM_LIST_FILE);
+    if let Ok(meta) = fs::metadata(&custom) {
+        if meta.len() > 0 {
+            out.push(FilterListInfo {
+                name: "custom".to_string(),
+                bytes: meta.len(),
+            });
+        }
+    }
+    out
+}
+
+pub fn clear_downloaded_cache(cache_dir: &Path) -> Result<usize, String> {
+    let mut removed = 0usize;
+    for source in SOURCES {
+        let path = cache_dir.join(source.name);
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| e.to_string())?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 fn write_atomic(path: &Path, content: &str) -> Result<(), String> {

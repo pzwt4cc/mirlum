@@ -11,6 +11,7 @@
   import {
     INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
+    POPUP_GAP,
     TOOLBAR_DRAG_MIME,
     buildChromeContextMenu,
     buildLayoutEntries,
@@ -23,6 +24,7 @@
     moveChromeItem,
     removeChromeItem,
     resolveChromeTarget,
+    resolveHeaderBottom,
     tbDrag,
   } from "../lib/utils.js";
 
@@ -76,12 +78,12 @@
   let historySearchEl = $state(null);
   let historyPopupOpen = $state(false);
   let historyPopupLeft = $state(8);
-  let historyPopupTop = $state(82);
+  let historyPopupTop = $state(0);
   let historyQuery = $state("");
   let downloadsPopupEl = $state(null);
   let downloadsPopupOpen = $state(false);
   let downloadsPopupLeft = $state(8);
-  let downloadsPopupTop = $state(82);
+  let downloadsPopupTop = $state(0);
   let dragFromIndex = $state(null);
   let dragPaletteKey = $state(null);
   let dropIndex = $state(null);
@@ -149,18 +151,8 @@
     onDownloadsPopupChange(open);
   }
 
-  const POPUP_GAP = 8;
-
-  function resolvePopupTop(zone) {
-    if (zone === "tab-bar") {
-      const barEl = document.querySelector(".tab-bar");
-      if (barEl && !isLeft) return Math.round(barEl.getBoundingClientRect().bottom + POPUP_GAP);
-      return 36 + POPUP_GAP;
-    }
-    if (toolbarEl && !isCollapsed) {
-      return Math.round(toolbarEl.getBoundingClientRect().bottom + POPUP_GAP);
-    }
-    return (isLeft ? 44 : isCollapsed ? 36 : 80) + POPUP_GAP;
+  function resolvePopupTop() {
+    return resolveHeaderBottom() + POPUP_GAP;
   }
 
   function resolvePopupLeft(rect, width) {
@@ -170,7 +162,7 @@
     return Math.round(Math.max(minLeft, Math.min(rawLeft, maxLeft)));
   }
 
-  export async function toggleHistoryPopup(rect = null, zone = "toolbar") {
+  export async function toggleHistoryPopup(rect = null) {
     if (historyPopupOpen) {
       setHistoryPopupOpen(false);
       return;
@@ -180,14 +172,14 @@
     urlbarItemRef?.closeZoomPopup();
     closeContextMenu();
     historyPopupLeft = resolvePopupLeft(rect, 300);
-    historyPopupTop = resolvePopupTop(zone);
+    historyPopupTop = resolvePopupTop();
     historyQuery = "";
     setHistoryPopupOpen(true);
     await tick();
     historySearchEl?.focus();
   }
 
-  export function toggleDownloadsPopup(rect = null, zone = "toolbar") {
+  export function toggleDownloadsPopup(rect = null) {
     if (downloadsPopupOpen) {
       setDownloadsPopupOpen(false);
       return;
@@ -197,7 +189,7 @@
     urlbarItemRef?.closeZoomPopup();
     closeContextMenu();
     downloadsPopupLeft = resolvePopupLeft(rect, 320);
-    downloadsPopupTop = resolvePopupTop(zone);
+    downloadsPopupTop = resolvePopupTop();
     setDownloadsPopupOpen(true);
   }
 

@@ -998,9 +998,7 @@ svg * {
 }
 
 .zoom-popup {
-    position: absolute;
-    top: calc(100% + 20px);
-    right: -6px;
+    position: fixed;
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -1010,10 +1008,6 @@ svg * {
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
     z-index: 35;
-}
-
-.tab-bar .zoom-popup {
-    top: calc(100% + 16px);
 }
 
 .zoom-popup-btn,
@@ -1159,7 +1153,7 @@ svg * {
 
 .suggestions {
     position: absolute;
-    top: calc(100% + 13px);
+    top: calc(100% + 6px);
     left: 0;
     right: 0;
     width: 100%;
@@ -1172,22 +1166,20 @@ svg * {
     overflow: visible;
 }
 
-.tab-bar .address-wrap > .suggestions {
-    top: calc(100% + 9px);
+.address-wrap > .suggestions {
+    position: fixed;
+    right: auto;
 }
 
-.chrome[data-suggestions-mode="compact"] .toolbar .address-wrap > .suggestions {
-    position: fixed;
-    top: 80px;
+.chrome[data-suggestions-mode="compact"] .address-wrap > .suggestions {
     left: 0;
     right: 0;
     width: auto;
     align-items: center;
-    padding: 6px 12px 10px;
+    padding: 0 12px;
 }
 
-.chrome[data-suggestions-mode="compact"][data-tab-position="left"] .toolbar .address-wrap > .suggestions {
-    top: 44px;
+.chrome[data-suggestions-mode="compact"][data-tab-position="left"] .address-wrap > .suggestions {
     left: 228px;
 }
 
@@ -1208,7 +1200,7 @@ svg * {
     scrollbar-color: var(--border-strong) transparent;
 }
 
-.chrome[data-suggestions-mode="compact"] .toolbar .address-wrap > .suggestions .suggestions-card {
+.chrome[data-suggestions-mode="compact"] .address-wrap > .suggestions .suggestions-card {
     max-width: 640px;
 }
 

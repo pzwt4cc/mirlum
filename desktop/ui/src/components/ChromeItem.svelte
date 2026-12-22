@@ -12,10 +12,12 @@
     INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
     INTERNAL_SETTINGS,
+    POPUP_GAP,
     internalPageForUrl,
     isBlankUrl,
     isHttpUrl,
     isZoomModified,
+    resolveHeaderBottom,
   } from "../lib/utils.js";
 
   let {
@@ -58,6 +60,9 @@
   let addressInputEl = $state(null);
   let addressWrapEl = $state(null);
   let zoomControlEl = $state(null);
+  let zoomPopupEl = $state(null);
+  let zoomPopupTop = $state(0);
+  let zoomPopupRight = $state(8);
   let suggestRef = $state(null);
   let historyBtnEl = $state(null);
   let downloadsBtnEl = $state(null);
@@ -97,6 +102,13 @@
 
   function setZoomPopupOpen(open) {
     if (zoomPopupOpen === open) return;
+    if (open) {
+      zoomPopupTop = resolveHeaderBottom() + POPUP_GAP;
+      const wrapRect = addressWrapEl?.getBoundingClientRect();
+      const maxRight = Math.max(8, window.innerWidth - (isLeft ? 236 : 8) - 124);
+      const rawRight = wrapRect ? window.innerWidth - wrapRect.right : 8;
+      zoomPopupRight = Math.round(Math.max(8, Math.min(rawRight, maxRight)));
+    }
     zoomPopupOpen = open;
     onZoomPopupChange(open);
   }
@@ -180,7 +192,7 @@
     if (suggestRef?.isOpen() && addressWrapEl && !addressWrapEl.contains(target)) {
       suggestRef.hide();
     }
-    if (zoomPopupOpen && zoomControlEl && !zoomControlEl.contains(target)) {
+    if (zoomPopupOpen && !zoomControlEl?.contains(target) && !zoomPopupEl?.contains(target)) {
       setZoomPopupOpen(false);
     }
   }
@@ -265,47 +277,50 @@
             onmousedown={(event) => event.preventDefault()}
             onclick={() => setZoomPopupOpen(!zoomPopupOpen)}
           >{zoomPercent}%</button>
-          {#if zoomPopupOpen}
-            <div
-              id="zoom-popup"
-              class="zoom-popup"
-              role="dialog"
-              aria-label={t("zoomControls", lang)}
-              transition:popover={{ y: -8, startScale: 0.95, duration: 160 }}
-              onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
-              onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
-              onoutroend={() => { if (!zoomPopupOpen) onZoomPopupOutroEnd(); }}
-            >
-              <button
-                id="zoom-out-btn"
-                class="zoom-popup-btn"
-                type="button"
-                title={t("zoomOut", lang)}
-                aria-label={t("zoomOut", lang)}
-                onmousedown={(event) => event.preventDefault()}
-                onclick={() => onZoomStep(-1)}
-              >&minus;</button>
-              <button
-                id="zoom-reset-btn"
-                class="zoom-popup-value"
-                type="button"
-                title={t("resetZoom", lang)}
-                aria-label={`${t("resetZoom", lang)} (${zoomPercent}%)`}
-                onmousedown={(event) => event.preventDefault()}
-                onclick={() => onResetZoom()}
-              >{zoomPercent}%</button>
-              <button
-                id="zoom-in-btn"
-                class="zoom-popup-btn"
-                type="button"
-                title={t("zoomIn", lang)}
-                aria-label={t("zoomIn", lang)}
-                onmousedown={(event) => event.preventDefault()}
-                onclick={() => onZoomStep(1)}
-              >+</button>
-            </div>
-          {/if}
         </div>
+        {#if zoomPopupOpen}
+          <div
+            id="zoom-popup"
+            class="zoom-popup"
+            role="dialog"
+            aria-label={t("zoomControls", lang)}
+            style:top={`${zoomPopupTop}px`}
+            style:right={`${zoomPopupRight}px`}
+            bind:this={zoomPopupEl}
+            transition:popover={{ y: -8, startScale: 0.95, duration: 160 }}
+            onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
+            onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}
+            onoutroend={() => { if (!zoomPopupOpen) onZoomPopupOutroEnd(); }}
+          >
+            <button
+              id="zoom-out-btn"
+              class="zoom-popup-btn"
+              type="button"
+              title={t("zoomOut", lang)}
+              aria-label={t("zoomOut", lang)}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => onZoomStep(-1)}
+            >&minus;</button>
+            <button
+              id="zoom-reset-btn"
+              class="zoom-popup-value"
+              type="button"
+              title={t("resetZoom", lang)}
+              aria-label={`${t("resetZoom", lang)} (${zoomPercent}%)`}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => onResetZoom()}
+            >{zoomPercent}%</button>
+            <button
+              id="zoom-in-btn"
+              class="zoom-popup-btn"
+              type="button"
+              title={t("zoomIn", lang)}
+              aria-label={t("zoomIn", lang)}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => onZoomStep(1)}
+            >+</button>
+          </div>
+        {/if}
       {/if}
       <Suggestions
         id="suggestions"
@@ -316,6 +331,7 @@
         requireQuery={false}
         compact={settings.address_suggestions_mode === "compact"}
         isOverlay={true}
+        anchorEl={addressWrapEl}
         {lang}
         bind:this={suggestRef}
         onStateChange={(st) => {

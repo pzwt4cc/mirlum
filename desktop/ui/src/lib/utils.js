@@ -3,14 +3,15 @@ export const INTERNAL_BOOKMARKS = "mirlum://bookmarks";
 export const INTERNAL_SETTINGS = "mirlum://settings";
 export const INTERNAL_DOWNLOADS = "mirlum://downloads";
 
+export const POPUP_GAP = 8;
 export const SUGGESTION_ROW_HEIGHT = 40;
-export const SUGGESTION_MAX_HEIGHT = 308;
+export const SUGGESTION_MAX_HEIGHT = 320;
 export const FIND_BAR_HEIGHT = 44;
 export const MENU_OVERLAY_HEIGHT = 220;
-export const ZOOM_POPUP_OVERLAY_HEIGHT = 68;
+export const ZOOM_POPUP_OVERLAY_HEIGHT = 90;
 export const CUSTOMIZE_OVERLAY_HEIGHT = 132;
-export const HISTORY_POPUP_OVERLAY_HEIGHT = 360;
-export const DOWNLOADS_POPUP_OVERLAY_HEIGHT = 380;
+export const HISTORY_POPUP_OVERLAY_HEIGHT = 372;
+export const DOWNLOADS_POPUP_OVERLAY_HEIGHT = 392;
 const MAX_LAYOUT_SPACERS = 8;
 
 export const DEFAULT_TAB_BAR_LAYOUT = ["tabs", "new-tab"];
@@ -585,4 +586,16 @@ export function tabLabel(tab, labels = null) {
   if (title) return title;
   if (tab?.url) return hostFromUrl(tab.url);
   return labels?.newTab || "New Tab";
+}
+
+export function resolveHeaderBottom() {
+  const chromeEl = document.getElementById("chrome");
+  const isLeft = chromeEl?.dataset.tabPosition === "left";
+  const toolbarEl = document.querySelector(".toolbar");
+  if (toolbarEl && (isLeft || !toolbarEl.classList.contains("collapsed"))) {
+    return Math.round(toolbarEl.getBoundingClientRect().bottom);
+  }
+  const tabBarEl = document.querySelector(".tab-bar");
+  if (tabBarEl) return Math.round(tabBarEl.getBoundingClientRect().bottom);
+  return 0;
 }

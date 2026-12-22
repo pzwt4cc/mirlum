@@ -24,7 +24,7 @@
     downloads = [],
     lang = "en",
     left = 8,
-    top = 82,
+    top = 0,
     popupEl = $bindable(null),
     onClose = () => {},
     onShowAll = () => {},

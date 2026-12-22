@@ -4,7 +4,7 @@
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
   import { createOverlayHold, popover } from "../lib/motion.js";
-  import { entryTitle, tabLabel, SUGGESTION_ROW_HEIGHT, SUGGESTION_MAX_HEIGHT } from "../lib/utils.js";
+  import { entryTitle, tabLabel, POPUP_GAP, SUGGESTION_ROW_HEIGHT, SUGGESTION_MAX_HEIGHT, resolveHeaderBottom } from "../lib/utils.js";
 
   const SUGGEST_DEBOUNCE_MS = 70;
   const SUGGEST_EXIT_MS = 160;
@@ -19,6 +19,7 @@
     requireQuery = false,
     compact = false,
     isOverlay = false,
+    anchorEl = null,
     onStateChange = () => {},
     lang = "en",
     onPick = () => {},
@@ -27,13 +28,16 @@
   let items = $state([]);
   let selected = $state(-1);
   let visible = $state(false);
+  let overlayTop = $state(0);
+  let overlayLeft = $state(0);
+  let overlayWidth = $state(0);
   let requestId = 0;
   let debounceTimer = null;
   let heldHeight = 0;
 
   let overlayHeight = $derived(
     visible && items.length > 0
-      ? Math.min(SUGGESTION_MAX_HEIGHT, items.length * SUGGESTION_ROW_HEIGHT + 38)
+      ? Math.min(SUGGESTION_MAX_HEIGHT, items.length * SUGGESTION_ROW_HEIGHT + POPUP_GAP + 56)
       : 0
   );
 
@@ -47,6 +51,14 @@
   function notify() {
     const open = visible && items.length > 0;
     if (open) {
+      if (isOverlay) {
+        overlayTop = resolveHeaderBottom() + POPUP_GAP;
+        if (!compact && anchorEl) {
+          const r = anchorEl.getBoundingClientRect();
+          overlayLeft = Math.round(r.left);
+          overlayWidth = Math.round(r.width);
+        }
+      }
       overlayHold.hold();
       heldHeight = overlayHeight;
       onStateChange({ open: true, height: overlayHeight });
@@ -214,7 +226,9 @@
     {id}
     class={`suggestions ${extraClass}`.trim()}
     role="listbox"
-    style:height={isOverlay && compact ? `${overlayHeight}px` : undefined}
+    style:top={isOverlay ? `${overlayTop}px` : undefined}
+    style:left={isOverlay && !compact ? `${overlayLeft}px` : undefined}
+    style:width={isOverlay && !compact ? `${overlayWidth}px` : undefined}
     transition:popover={{ y: -8, startScale: 0.96, duration: SUGGEST_EXIT_MS }}
     onintrostart={(e) => {
       e.currentTarget.style.pointerEvents = "";

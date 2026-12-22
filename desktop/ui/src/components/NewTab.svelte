@@ -40,8 +40,6 @@
   let shortcutUrl = $state("");
   let shortcutTitleEl = $state(null);
   let showCustomize = $state(false);
-  let drawerEl = $state(null);
-  let customizeBtnEl = $state(null);
 
   let effectiveMode = $derived(normalizeNewTabShortcutsMode(shortcutsMode));
   let effectiveLimit = $derived(clampNewTabShortcutsLimit(shortcutsLimit));
@@ -92,10 +90,6 @@
       hideShortcutForm();
       return true;
     }
-    if (showCustomize) {
-      showCustomize = false;
-      return true;
-    }
     if (suggestRef?.isOpen()) {
       suggestRef.hide();
       return true;
@@ -104,17 +98,8 @@
   }
 
   export function handleOutsideClick(target) {
-    if (!target || !target.isConnected) return;
     if (suggestRef?.isOpen() && searchWrapEl && !searchWrapEl.contains(target)) {
       suggestRef.hide();
-    }
-    if (
-      showCustomize &&
-      !drawerEl?.contains(target) &&
-      !customizeBtnEl?.contains(target) &&
-      !target.closest?.("#context-menu")
-    ) {
-      showCustomize = false;
     }
   }
 
@@ -255,8 +240,9 @@
   </form>
 {/snippet}
 
-<section id="newtab-page" class="newtab-page" aria-label={t("newTab", lang)} hidden={!visible} style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
-  <div class="newtab-inner">
+<section id="newtab-page" class="newtab-page" aria-label={t("newTab", lang)} hidden={!visible}>
+  <div class="newtab-main">
+  <div class="newtab-inner" style:zoom={Math.abs(zoom - 1) > 0.005 ? zoom : undefined}>
     <h1 class="newtab-brand">Mirlum</h1>
     <form
       id="newtab-search-form"
@@ -362,29 +348,28 @@
       {@render shortcutForm(false)}
     {/if}
   </div>
-</section>
 
-{#if visible}
-  <button
-    id="newtab-customize-btn"
-    class={["newtab-customize-btn", showCustomize && "is-open"]}
-    type="button"
-    title={t("customizeNewTab", lang)}
-    aria-label={t("customizeNewTab", lang)}
-    aria-expanded={showCustomize}
-    aria-controls="newtab-customize-drawer"
-    bind:this={customizeBtnEl}
-    onclick={() => (showCustomize = !showCustomize)}
-  >
-    <Icon name="pencil" />
-  </button>
+  {#if !showCustomize}
+    <button
+      id="newtab-customize-btn"
+      class="newtab-customize-btn"
+      type="button"
+      title={t("customizeNewTab", lang)}
+      aria-label={t("customizeNewTab", lang)}
+      aria-expanded="false"
+      aria-controls="newtab-customize-drawer"
+      onclick={() => (showCustomize = true)}
+    >
+      <Icon name="pencil" />
+    </button>
+  {/if}
+  </div>
 
   {#if showCustomize}
     <aside
       id="newtab-customize-drawer"
       class="newtab-customize-drawer"
       aria-label={t("customizeNewTab", lang)}
-      bind:this={drawerEl}
     >
       <div class="newtab-drawer-header">
         <h2 class="newtab-drawer-title">{t("customizeNewTab", lang)}</h2>
@@ -501,4 +486,4 @@
       </div>
     </aside>
   {/if}
-{/if}
+</section>

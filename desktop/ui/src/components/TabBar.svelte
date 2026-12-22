@@ -1,5 +1,5 @@
 <script>
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import ChromeItem from "./ChromeItem.svelte";
   import WindowControls from "./WindowControls.svelte";
@@ -19,6 +19,7 @@
     isHttpUrl,
     monogramChar,
     moveChromeItem,
+    pickHeaderDropSlot,
     removeChromeItem,
     resolveChromeTarget,
     tabLabel,
@@ -79,10 +80,7 @@
   let dragOverRoot = $state(false);
   let dragFromZone = $state(null);
   let dragFromIndex = $state(null);
-  let dropZone = $state(null);
-  let dropIndex = $state(null);
-  let dropSide = $state("before");
-  let dropAtEndZone = $state(null);
+  let dropLine = $state(null);
   let renamingFolderId = $state(null);
   let renameValue = $state("");
   let pendingRenameFolderId = $state(null);
@@ -155,7 +153,15 @@
     if (had) updateMenuState();
   }
 
+  export function clearDragIndicator() {
+    clearBarDragState();
+  }
+
   export function handleEscape() {
+    if (dropLine !== null || dragFromIndex !== null) {
+      clearBarDragState();
+      clearTbDrag();
+    }
     if (renamingFolderId !== null) {
       renamingFolderId = null;
       return true;
@@ -167,6 +173,12 @@
     }
     return false;
   }
+
+  onMount(() => {
+    const onWinDragEnd = () => clearBarDragState();
+    window.addEventListener("dragend", onWinDragEnd);
+    return () => window.removeEventListener("dragend", onWinDragEnd);
+  });
 
   export function handleOutsideClick(target) {
     if (
@@ -375,20 +387,34 @@
   function clearBarDragState() {
     dragFromZone = null;
     dragFromIndex = null;
-    dropZone = null;
-    dropIndex = null;
-    dropSide = "before";
-    dropAtEndZone = null;
+    dropLine = null;
   }
 
-  function isChromeDrag(event, targetZone = "tab-bar") {
-    if (tbDrag.kind !== null) {
-      if (tbDrag.key === "tabs") return false;
-      if (targetZone === "tab-bar-right" && tbDrag.key === "urlbar") return false;
-      return true;
-    }
+  function isChromeDrag(event) {
+    if (tbDrag.kind !== null) return tbDrag.key !== "tabs";
     const types = event.dataTransfer?.types;
     return Boolean(types && Array.from(types).includes(TOOLBAR_DRAG_MIME));
+  }
+
+  function computeHeaderDrop(clientX) {
+    if (!tabBarEl) return null;
+    const barRect = tabBarEl.getBoundingClientRect();
+    const controlsEl = tabBarEl.querySelector(".window-controls");
+    const maxRightX = controlsEl ? controlsEl.getBoundingClientRect().left : barRect.right;
+    const barEls = Array.from(tabBarEl.querySelectorAll('[data-tb-zone="tab-bar"]'));
+    const rightEls = Array.from(tabBarEl.querySelectorAll('[data-tb-zone="tab-bar-right"]'));
+    const barRects = barEls.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right };
+    });
+    const rightRects = rightEls.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right };
+    });
+    const allowRight = tbDrag.key !== "urlbar";
+    const slot = pickHeaderDropSlot(clientX, barRects, rightRects, maxRightX, allowRight);
+    const localX = Math.max(4, Math.min(maxRightX - barRect.left - 2, slot.x - barRect.left));
+    return { zone: slot.zone, index: slot.index, x: localX };
   }
 
   function startZoneItemDrag(zone, index, key, event) {
@@ -413,60 +439,27 @@
     clearTbDrag();
   }
 
-  function onZoneItemDragOver(zone, index, event) {
-    if (!customizing || tabPosition !== "top" || !isChromeDrag(event, zone)) return;
+  function onHeaderDragOver(event) {
+    if (!customizing || tabPosition !== "top" || !isChromeDrag(event)) return;
     event.preventDefault();
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    dropAtEndZone = null;
-    dropZone = zone;
-    dropIndex = index;
-    dropSide = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    dropLine = computeHeaderDrop(event.clientX);
   }
 
-  function onZoneItemDragLeave(zone, index, event) {
+  function onHeaderDragLeave(event) {
     if (event.currentTarget.contains(event.relatedTarget)) return;
-    if (dropZone === zone && dropIndex === index) {
-      dropZone = null;
-      dropIndex = null;
-    }
+    dropLine = null;
   }
 
-  function onZoneItemDrop(zone, index, event) {
-    if (!customizing || tabPosition !== "top" || !isChromeDrag(event, zone)) return;
+  function onHeaderDrop(event) {
+    if (!customizing || tabPosition !== "top" || !isChromeDrag(event)) return;
     event.preventDefault();
-    event.stopPropagation();
-    const toIndex = dropSide === "after" ? index + 1 : index;
+    const target = computeHeaderDrop(event.clientX) || dropLine;
     const drag = { ...tbDrag };
     clearBarDragState();
     clearTbDrag();
-    const next = moveChromeItem(tabBarLayout, tabBarRightLayout, toolbarLayout, drag, zone, toIndex);
-    onUpdateLayouts(next.tab_bar_layout, next.tab_bar_right_layout, next.toolbar_layout);
-  }
-
-  function onZoneDragOver(zone, event) {
-    if (!customizing || tabPosition !== "top" || !isChromeDrag(event, zone)) return;
-    event.preventDefault();
-    if (zone === "tab-bar-right") event.stopPropagation();
-    dropZone = null;
-    dropIndex = null;
-    dropAtEndZone = zone;
-  }
-
-  function onZoneDragLeave(zone, event) {
-    if (event.currentTarget.contains(event.relatedTarget)) return;
-    if (dropAtEndZone === zone) dropAtEndZone = null;
-  }
-
-  function onZoneDrop(zone, event) {
-    if (!customizing || tabPosition !== "top" || !isChromeDrag(event, zone)) return;
-    event.preventDefault();
-    if (zone === "tab-bar-right") event.stopPropagation();
-    const drag = { ...tbDrag };
-    clearBarDragState();
-    clearTbDrag();
-    const targetLen = zone === "tab-bar-right" ? tabBarRightLayout.length : tabBarLayout.length;
-    const next = moveChromeItem(tabBarLayout, tabBarRightLayout, toolbarLayout, drag, zone, targetLen);
+    if (!target) return;
+    const next = moveChromeItem(tabBarLayout, tabBarRightLayout, toolbarLayout, drag, target.zone, target.index);
     onUpdateLayouts(next.tab_bar_layout, next.tab_bar_right_layout, next.toolbar_layout);
   }
 
@@ -614,7 +607,7 @@
     {/each}
   </div>
 
-  <div id="tab-list" class="tab-list" role="tablist" data-tauri-drag-region="">
+  <div id="tab-list" class="tab-list" role="tablist" data-tauri-drag-region={customizing ? undefined : ""}>
     {#each rootTabs as tab (tab.id)}
       {@render tabRow(tab)}
     {/each}
@@ -626,9 +619,9 @@
   aria-label={t("tabs", lang)}
   bind:this={tabBarEl}
   oncontextmenu={handleTabBarContextMenu}
-  ondragover={(event) => onZoneDragOver("tab-bar", event)}
-  ondragleave={(event) => onZoneDragLeave("tab-bar", event)}
-  ondrop={(event) => onZoneDrop("tab-bar", event)}
+  ondragover={onHeaderDragOver}
+  ondragleave={onHeaderDragLeave}
+  ondrop={onHeaderDrop}
 >
   {#if tabPosition === "left"}
     <div class="sidebar-header" data-tauri-drag-region>
@@ -794,8 +787,6 @@
             entry.key === "spacer" && "is-spacer in-tabbar",
             entry.key === "downloads" && downloadsAutoHidden && "tb-auto-hidden",
             dragFromZone === "tab-bar" && dragFromIndex === entry.index && "dragging",
-            dropZone === "tab-bar" && dropIndex === entry.index && dropSide === "before" && "drop-before",
-            dropZone === "tab-bar" && dropIndex === entry.index && dropSide === "after" && "drop-after",
           ]}
           data-tb-key={entry.key}
           data-tb-index={entry.index}
@@ -804,9 +795,6 @@
           role="listitem"
           draggable={entry.key !== "tabs"}
           ondragstart={(event) => startZoneItemDrag("tab-bar", entry.index, entry.key, event)}
-          ondragover={(event) => onZoneItemDragOver("tab-bar", entry.index, event)}
-          ondragleave={(event) => onZoneItemDragLeave("tab-bar", entry.index, event)}
-          ondrop={(event) => onZoneItemDrop("tab-bar", entry.index, event)}
           ondragend={endBarItemDrag}
         >
           {#if entry.key === "tabs"}
@@ -948,7 +936,7 @@
     {/each}
 
     <div
-      class={["titlebar-drag", hasFlexItem && "compact", customizing && dropAtEndZone === "tab-bar" && "drop-end"]}
+      class={["titlebar-drag", hasFlexItem && "compact"]}
       data-tauri-drag-region={customizing ? undefined : ""}
       aria-hidden="true"
     ></div>
@@ -956,25 +944,13 @@
     <div
       class={[
         "tab-bar-right",
-        customizing && "customizing",
         tabBarRightEntries.length === 0 && "is-empty",
-        customizing && dropAtEndZone === "tab-bar-right" && "drop-end",
       ]}
-      role={customizing ? "list" : undefined}
-      aria-label={customizing ? t("dropRightZone", lang) : undefined}
+      role={customizing && tabBarRightEntries.length > 0 ? "list" : undefined}
+      aria-label={customizing && tabBarRightEntries.length > 0 ? t("dropRightZone", lang) : undefined}
       bind:this={tabBarRightEl}
-      ondragover={(event) => onZoneDragOver("tab-bar-right", event)}
-      ondragleave={(event) => onZoneDragLeave("tab-bar-right", event)}
-      ondrop={(event) => onZoneDrop("tab-bar-right", event)}
     >
-      {#if customizing && tabBarRightEntries.length === 0}
-        <div
-          class={["tab-bar-right-empty", dropAtEndZone === "tab-bar-right" && "drag-over"]}
-          role="presentation"
-          title={t("dropRightZone", lang)}
-        ></div>
-      {:else}
-        {#each tabBarRightEntries as entry (entry.uid)}
+      {#each tabBarRightEntries as entry (entry.uid)}
           {#if customizing}
             <div
               class={[
@@ -982,8 +958,6 @@
                 entry.key === "spacer" && "is-spacer",
                 entry.key === "downloads" && downloadsAutoHidden && "tb-auto-hidden",
                 dragFromZone === "tab-bar-right" && dragFromIndex === entry.index && "dragging",
-                dropZone === "tab-bar-right" && dropIndex === entry.index && dropSide === "before" && "drop-before",
-                dropZone === "tab-bar-right" && dropIndex === entry.index && dropSide === "after" && "drop-after",
               ]}
               data-tb-key={entry.key}
               data-tb-index={entry.index}
@@ -992,9 +966,6 @@
               role="listitem"
               draggable="true"
               ondragstart={(event) => startZoneItemDrag("tab-bar-right", entry.index, entry.key, event)}
-              ondragover={(event) => onZoneItemDragOver("tab-bar-right", entry.index, event)}
-              ondragleave={(event) => onZoneItemDragLeave("tab-bar-right", entry.index, event)}
-              ondrop={(event) => onZoneItemDrop("tab-bar-right", entry.index, event)}
               ondragend={endBarItemDrag}
             >
               <ChromeItem
@@ -1067,11 +1038,13 @@
               {onToggleHistoryPopup}
             />
           {/if}
-        {/each}
-      {/if}
+      {/each}
     </div>
 
     <WindowControls mode={windowControlsMode} {lang} />
+    {#if customizing && dropLine}
+      <div class="tb-drop-line" style:left={`${dropLine.x}px`} aria-hidden="true"></div>
+    {/if}
   {/if}
 </nav>
 

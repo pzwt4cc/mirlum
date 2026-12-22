@@ -186,6 +186,7 @@
 
   function setCustomizingToolbar(active) {
     if (customizingToolbar === active) return;
+    if (!active) tabBarRef?.clearDragIndicator();
     customizingToolbar = active;
     invoke("set_customizing_toolbar", { active }).catch(() => {});
     syncOverlayHeight();

@@ -216,6 +216,59 @@ export function moveChromeItem(tabBar, tabBarRight, toolbar, drag, toZone, toInd
   return sanitizeChromeLayouts(nextBar, nextRight, nextTb, toZone);
 }
 
+export function pickHeaderDropSlot(clientX, barRects, rightRects, maxRightX, allowRight = true) {
+  const candidates = [];
+  if (barRects.length > 0) {
+    candidates.push({ zone: "tab-bar", index: 0, x: barRects[0].left - 2 });
+    for (let i = 0; i < barRects.length - 1; i++) {
+      candidates.push({
+        zone: "tab-bar",
+        index: i + 1,
+        x: (barRects[i].right + barRects[i + 1].left) / 2,
+      });
+    }
+    candidates.push({
+      zone: "tab-bar",
+      index: barRects.length,
+      x: Math.min(maxRightX - 3, barRects[barRects.length - 1].right + 2),
+    });
+  } else {
+    candidates.push({ zone: "tab-bar", index: 0, x: 8 });
+  }
+
+  if (allowRight) {
+    if (rightRects.length > 0) {
+      candidates.push({ zone: "tab-bar-right", index: 0, x: rightRects[0].left - 2 });
+      for (let i = 0; i < rightRects.length - 1; i++) {
+        candidates.push({
+          zone: "tab-bar-right",
+          index: i + 1,
+          x: (rightRects[i].right + rightRects[i + 1].left) / 2,
+        });
+      }
+      candidates.push({
+        zone: "tab-bar-right",
+        index: rightRects.length,
+        x: Math.min(maxRightX - 3, rightRects[rightRects.length - 1].right + 2),
+      });
+    } else {
+      candidates.push({ zone: "tab-bar-right", index: 0, x: maxRightX - 3 });
+    }
+  }
+
+  let best = candidates[0];
+  let bestDist = Math.abs(clientX - best.x);
+  for (let i = 1; i < candidates.length; i++) {
+    const c = candidates[i];
+    const dist = Math.abs(clientX - c.x);
+    if (dist < bestDist || (dist === bestDist && c.zone === "tab-bar-right")) {
+      best = c;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
 export function removeChromeItem(tabBar, tabBarRight, toolbar, zone, index) {
   const nextBar = [...tabBar];
   const nextRight = [...tabBarRight];

@@ -12,7 +12,7 @@ use crate::{
     emit_filter_status, emit_library_snapshot, emit_tabs_snapshot,
     filter_dirs, filter_lists, hide_all_tabs, internal_tab_title, is_blank_url,
     is_initial_nav_released, normalize_internal_url, persist_zoom, resolve_target_url, saved_zoom,
-    search_engine, settings,
+    search_engine, set_tab_loading, settings,
     show_only_active_tab, step_zoom, storage, tab_position, tabs, DownloadsState,
     FilterState, FilterSyncBusy, LibraryState, SettingsState, TabsState, UiOverlay, MANIFEST_FILE,
     UI_LABEL, WINDOW_LABEL,
@@ -775,7 +775,11 @@ pub(crate) fn stop_loading(app: AppHandle) -> Result<(), String> {
     if active_tab_is_internal(&app) {
         return Ok(());
     }
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
     let Some(content) = active_tab_webview(&app) else {
+        set_tab_loading(&app, tab_id, false);
         return Ok(());
     };
     #[cfg(target_os = "linux")]
@@ -791,6 +795,7 @@ pub(crate) fn stop_loading(app: AppHandle) -> Result<(), String> {
     {
         let _ = content;
     }
+    set_tab_loading(&app, tab_id, false);
     Ok(())
 }
 

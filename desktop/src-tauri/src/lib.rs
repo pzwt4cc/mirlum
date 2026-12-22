@@ -618,6 +618,91 @@ fn record_finished_visit(app: &AppHandle, url: &str, title: &str) {
     }
 }
 
+pub(crate) fn set_tab_loading(app: &AppHandle, tab_id: u64, loading: bool) {
+    let mut changed = false;
+    if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+        if let Some(tab) = store.get_mut(tab_id) {
+            if tab.loading != loading {
+                tab.loading = loading;
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        emit_tabs_snapshot(app);
+    }
+}
+
+fn is_cancelled_load_message(message: &str) -> bool {
+    let lower = message.trim().to_ascii_lowercase();
+    lower == "operation was cancelled"
+        || lower == "operation was canceled"
+        || lower.contains("load request cancelled")
+        || lower.contains("load request canceled")
+        || lower.contains("frame load was interrupted")
+}
+
+#[cfg(target_os = "linux")]
+fn is_cancelled_load_error(err: &glib::Error) -> bool {
+    if err.matches(webkit2gtk::NetworkError::Cancelled)
+        || err.matches(webkit2gtk::PolicyError::FrameLoadInterruptedByPolicyChange)
+    {
+        return true;
+    }
+    let is_gio_cancelled = unsafe {
+        let quark: glib::Quark = glib::translate::from_glib(gio_sys::g_io_error_quark());
+        err.domain() == quark && err.code() == gio_sys::G_IO_ERROR_CANCELLED
+    };
+    is_gio_cancelled || is_cancelled_load_message(err.message())
+}
+
+fn html_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn build_load_error_html(
+    url: &str,
+    message: &str,
+    theme: settings::Theme,
+    lang: settings::Language,
+) -> String {
+    let (title, retry_label) = match lang {
+        settings::Language::Ru => ("Не удалось загрузить страницу", "Повторить"),
+        settings::Language::Uk => ("Не вдалося завантажити сторінку", "Повторити"),
+        settings::Language::En => ("Unable to load page", "Reload"),
+    };
+    let (bg, card, border, text, muted, btn_bg, btn_hover) = match theme {
+        settings::Theme::Dark => (
+            "#0f0f0f", "#181818", "#2c2c2c", "#e8e8e8", "#9a9a9a", "#262626", "#303030",
+        ),
+        settings::Theme::Light => (
+            "#eeeeec", "#ffffff", "#d4d4d2", "#1b1b1b", "#666666", "#e5e5e3", "#dadad8",
+        ),
+    };
+    let escaped_url = html_escape(url);
+    let detail = if message.trim().is_empty() { title } else { message.trim() };
+    let escaped_detail = html_escape(detail);
+    let retry_action = if url.starts_with("http://") || url.starts_with("https://") {
+        format!("<a class=\"btn\" href=\"{escaped_url}\">{retry_label}</a>")
+    } else {
+        String::new()
+    };
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>*{{box-sizing:border-box}}html,body{{margin:0;height:100%;background:{bg};color:{text};font:14px/1.5 system-ui,-apple-system,sans-serif}}body{{display:flex;align-items:center;justify-content:center;padding:24px}}.card{{width:100%;max-width:480px;background:{card};border:1px solid {border};border-radius:12px;padding:24px}}h1{{margin:0 0 8px;font-size:18px;font-weight:600}}.url{{margin:0 0 12px;color:{muted};word-break:break-all;font-size:13px}}.msg{{margin:0 0 20px;color:{text};opacity:.86;font-size:13px}}.btn{{display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 16px;border-radius:8px;border:1px solid {border};background:{btn_bg};color:{text};text-decoration:none;font-size:13px;font-weight:500}}.btn:hover{{background:{btn_hover}}}</style></head><body><main class=\"card\"><h1>{title}</h1><p class=\"url\">{escaped_url}</p><p class=\"msg\">{escaped_detail}</p>{retry_action}</main></body></html>"
+    )
+}
+
 fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
     let target_zoom = saved_zoom(app, &url);
     let label = tabs::TabStore::webview_label(tab_id);
@@ -1110,12 +1195,13 @@ pub(crate) fn create_tab_webview(
             if let Some(content) = nav_app.get_webview(&nav_label) {
                 inject_cosmetic(&content, next);
             }
+            #[cfg(not(target_os = "linux"))]
             update_tab_nav(&nav_app, tab_id, next_url.to_string(), true);
             true
         })
         .on_page_load(move |_wv, payload| {
             let url_str = payload.url().to_string();
-            if url_str == "about:blank" {
+            if url_str.is_empty() || url_str == "about:blank" {
                 return;
             }
             let loading = matches!(payload.event(), PageLoadEvent::Started);
@@ -1188,6 +1274,34 @@ pub(crate) fn create_tab_webview(
                     );
                 });
             }
+            let load_changed_app = app_for_create.clone();
+            view.connect_load_changed(move |_wv, event| {
+                if event == webkit2gtk::LoadEvent::Started {
+                    set_tab_loading(&load_changed_app, tab_id, true);
+                }
+            });
+            let fail_app = app_for_create.clone();
+            view.connect_load_failed(move |wv, _event, failed_uri, err| {
+                if is_cancelled_load_error(err) {
+                    if !wv.is_loading() {
+                        set_tab_loading(&fail_app, tab_id, false);
+                    }
+                    return true;
+                }
+                set_tab_loading(&fail_app, tab_id, false);
+                let (theme, lang) = fail_app
+                    .state::<SettingsState>()
+                    .0
+                    .lock()
+                    .map(|store| {
+                        let s = store.get();
+                        (s.theme, s.language)
+                    })
+                    .unwrap_or((settings::Theme::Dark, settings::Language::En));
+                let html = build_load_error_html(failed_uri, err.message(), theme, lang);
+                wv.load_alternate_html(&html, failed_uri, None);
+                true
+            });
             let app_for_fav = app_for_create.clone();
             view.connect_favicon_notify(move |wv| {
                 let page_uri = wv.uri().map(|g| g.to_string()).unwrap_or_default();
@@ -1948,5 +2062,49 @@ mod tests {
         assert_eq!(step_zoom(0.3, -1), 0.3);
         assert_eq!(step_zoom(1.05, 1), 1.1);
         assert_eq!(step_zoom(1.05, -1), 1.0);
+    }
+
+    #[test]
+    fn detects_cancelled_load_messages() {
+        use super::is_cancelled_load_message;
+
+        assert!(is_cancelled_load_message("Operation was cancelled"));
+        assert!(is_cancelled_load_message("Load request cancelled"));
+        assert!(is_cancelled_load_message("Frame load was interrupted by policy change"));
+        assert!(!is_cancelled_load_message("Could not resolve host"));
+        assert!(!is_cancelled_load_message("TLS certificate error"));
+    }
+
+    #[test]
+    fn escapes_and_themes_load_error_html() {
+        use super::{build_load_error_html, html_escape};
+        use crate::settings::{Language, Theme};
+
+        assert_eq!(
+            html_escape("https://a.test/?x=1&y=<script>\"'"),
+            "https://a.test/?x=1&amp;y=&lt;script&gt;&quot;&#39;"
+        );
+
+        let dark = build_load_error_html(
+            "https://duckduckgo.com/?q=<b>wiki</b>",
+            "Could not resolve host",
+            Theme::Dark,
+            Language::Ru,
+        );
+        assert!(dark.contains("background:#0f0f0f"));
+        assert!(dark.contains("color:#e8e8e8"));
+        assert!(dark.contains("Не удалось загрузить страницу"));
+        assert!(dark.contains("https://duckduckgo.com/?q=&lt;b&gt;wiki&lt;/b&gt;"));
+        assert!(dark.contains("class=\"btn\""));
+
+        let light = build_load_error_html(
+            "javascript:alert(1)",
+            "",
+            Theme::Light,
+            Language::En,
+        );
+        assert!(light.contains("background:#eeeeec"));
+        assert!(light.contains("color:#1b1b1b"));
+        assert!(!light.contains("href=\"javascript:"));
     }
 }

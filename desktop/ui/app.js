@@ -29,6 +29,7 @@ const ICONS = {
   search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z", "m20 20-3.5-3.5"],
   tab: ["M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z", "M4 10h16"],
   arrowRight: ["M5 12h14", "m13 6 6 6-6 6"],
+  check: ["m5 12 5 5L20 7"],
 };
 
 const chrome = document.getElementById("chrome");
@@ -87,7 +88,23 @@ const settingsBtn = document.getElementById("settings-btn");
 const settingsPanel = document.getElementById("settings-panel");
 const settingsTabTop = document.getElementById("settings-tab-top");
 const settingsTabLeft = document.getElementById("settings-tab-left");
-const searchEngineSelect = document.getElementById("search-engine-select");
+const searchEngineRoot = document.getElementById("search-engine-select");
+const searchEngineTrigger = document.getElementById("search-engine-trigger");
+const searchEngineValue = document.getElementById("search-engine-value");
+const searchEngineMenu = document.getElementById("search-engine-menu");
+const confirmHistoryActions = document.getElementById("confirm-history-actions");
+const confirmHistoryCancel = document.getElementById("confirm-history-cancel");
+const confirmHistoryYes = document.getElementById("confirm-history-yes");
+const confirmFiltersActions = document.getElementById("confirm-filters-actions");
+const confirmFiltersCancel = document.getElementById("confirm-filters-cancel");
+const confirmFiltersYes = document.getElementById("confirm-filters-yes");
+
+const SEARCH_ENGINES = [
+  { value: "duckduckgo", label: "DuckDuckGo" },
+  { value: "brave", label: "Brave" },
+  { value: "google", label: "Google" },
+  { value: "startpage", label: "Startpage" },
+];
 const homePageInput = document.getElementById("home-page-input");
 const restoreSessionToggle = document.getElementById("restore-session-toggle");
 const adblockEnabledToggle = document.getElementById("adblock-enabled-toggle");
@@ -150,6 +167,7 @@ function createSvgIcon(paths) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("shape-rendering", "geometricPrecision");
   svg.setAttribute("aria-hidden", "true");
   for (const d of paths) {
     const path = document.createElementNS(ns, "path");
@@ -297,7 +315,7 @@ function applySettings(settings) {
     applyTabPosition(settings.tab_position);
   }
   if (settings.search_engine) {
-    searchEngineSelect.value = settings.search_engine;
+    searchEngineControl.setValue(settings.search_engine);
   }
   if (typeof settings.home_page === "string" && document.activeElement !== homePageInput) {
     homePageInput.value = settings.home_page;
@@ -688,6 +706,10 @@ function syncInternalPage(url) {
         customFiltersInput.value = typeof text === "string" ? text : "";
       })
       .catch(() => {});
+  }
+  if (!isSettings) {
+    searchEngineControl.close();
+    resetInlineConfirm();
   }
 }
 
@@ -1492,6 +1514,14 @@ function handleEscape() {
   const now = Date.now();
   if (now - escapeHandledAt < 50) return false;
   escapeHandledAt = now;
+  if (searchEngineControl.isOpen()) {
+    searchEngineControl.close();
+    return true;
+  }
+  if (!confirmHistoryActions.hidden || !confirmFiltersActions.hidden) {
+    resetInlineConfirm();
+    return true;
+  }
   if (!shortcutForm.hidden) {
     hideShortcutForm();
     return true;
@@ -1628,11 +1658,148 @@ settingsTabLeft.addEventListener("click", () => {
     .catch(() => {});
 });
 
-searchEngineSelect.addEventListener("change", () => {
-  invoke("update_settings", { patch: { search_engine: searchEngineSelect.value } })
-    .then(applySettings)
-    .catch(() => {});
+function createCustomSelect({ root, trigger, valueEl, menu, options, onChange }) {
+  let value = options[0] ? options[0].value : "";
+  let open = false;
+  let highlighted = -1;
+  const optionButtons = [];
+
+  function renderOptions() {
+    menu.replaceChildren();
+    optionButtons.length = 0;
+    options.forEach((opt, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "custom-select-option";
+      btn.setAttribute("role", "option");
+      const isSelected = opt.value === value;
+      btn.classList.toggle("selected", isSelected);
+      btn.setAttribute("aria-selected", String(isSelected));
+      const label = document.createElement("span");
+      label.textContent = opt.label;
+      const check = document.createElement("span");
+      check.className = "custom-select-check";
+      check.append(createSvgIcon(ICONS.check));
+      btn.append(label, check);
+      btn.addEventListener("mouseenter", () => setHighlighted(idx));
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        choose(opt.value);
+      });
+      optionButtons.push(btn);
+      menu.append(btn);
+    });
+  }
+
+  function setHighlighted(idx) {
+    highlighted = idx;
+    optionButtons.forEach((btn, i) => {
+      btn.classList.toggle("highlighted", i === highlighted);
+    });
+  }
+
+  function setValue(next) {
+    const match = options.find((opt) => opt.value === next);
+    if (!match) return;
+    value = match.value;
+    root.dataset.value = value;
+    valueEl.textContent = match.label;
+    optionButtons.forEach((btn, i) => {
+      const selected = options[i].value === value;
+      btn.classList.toggle("selected", selected);
+      btn.setAttribute("aria-selected", String(selected));
+    });
+  }
+
+  function openMenu() {
+    if (open) return;
+    open = true;
+    root.classList.add("open");
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    const activeIdx = Math.max(0, options.findIndex((opt) => opt.value === value));
+    setHighlighted(activeIdx);
+  }
+
+  function closeMenu() {
+    if (!open) return;
+    open = false;
+    root.classList.remove("open");
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    setHighlighted(-1);
+  }
+
+  function choose(next) {
+    const changed = next !== value;
+    setValue(next);
+    closeMenu();
+    trigger.focus();
+    if (changed && onChange) {
+      onChange(next);
+    }
+  }
+
+  trigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (open) closeMenu();
+    else openMenu();
+  });
+
+  trigger.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!open) openMenu();
+      else setHighlighted((highlighted + 1) % options.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) openMenu();
+      else setHighlighted(highlighted <= 0 ? options.length - 1 : highlighted - 1);
+    } else if (event.key === "Enter" || event.key === " ") {
+      if (open && highlighted >= 0) {
+        event.preventDefault();
+        choose(options[highlighted].value);
+      } else if (!open) {
+        event.preventDefault();
+        openMenu();
+      }
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    }
+  });
+
+  renderOptions();
+  setValue(value);
+
+  return {
+    setValue,
+    close: closeMenu,
+    isOpen: () => open,
+    contains: (target) => root.contains(target),
+  };
+}
+
+const searchEngineControl = createCustomSelect({
+  root: searchEngineRoot,
+  trigger: searchEngineTrigger,
+  valueEl: searchEngineValue,
+  menu: searchEngineMenu,
+  options: SEARCH_ENGINES,
+  onChange: (next) => {
+    invoke("update_settings", { patch: { search_engine: next } })
+      .then(applySettings)
+      .catch(() => {});
+  },
 });
+
+function resetInlineConfirm() {
+  confirmHistoryActions.hidden = true;
+  settingsClearHistoryBtn.hidden = false;
+  confirmFiltersActions.hidden = true;
+  clearFilterCacheBtn.hidden = false;
+}
 
 homePageInput.addEventListener("change", () => {
   invoke("update_settings", { patch: { home_page: homePageInput.value.trim() } })
@@ -1653,7 +1820,14 @@ adblockEnabledToggle.addEventListener("change", () => {
 });
 
 settingsClearHistoryBtn.addEventListener("click", () => {
-  if (!window.confirm("Clear browsing history?")) return;
+  resetInlineConfirm();
+  settingsClearHistoryBtn.hidden = true;
+  confirmHistoryActions.hidden = false;
+});
+
+confirmHistoryCancel.addEventListener("click", resetInlineConfirm);
+confirmHistoryYes.addEventListener("click", () => {
+  resetInlineConfirm();
   invoke("history_clear")
     .then((snap) => {
       applyLibraryState(snap);
@@ -1663,7 +1837,14 @@ settingsClearHistoryBtn.addEventListener("click", () => {
 });
 
 clearFilterCacheBtn.addEventListener("click", () => {
-  if (!window.confirm("Clear downloaded filter lists cache? custom.txt will be kept.")) return;
+  resetInlineConfirm();
+  clearFilterCacheBtn.hidden = true;
+  confirmFiltersActions.hidden = false;
+});
+
+confirmFiltersCancel.addEventListener("click", resetInlineConfirm);
+confirmFiltersYes.addEventListener("click", () => {
+  resetInlineConfirm();
   invoke("clear_filter_cache").catch((err) => {
     applyFilterStatus({ busy: false, message: String(err) });
   });
@@ -1706,6 +1887,9 @@ document.addEventListener("click", (event) => {
   }
   if (openFolderDropdownId !== null && !folderDropdown.contains(event.target) && !folderChips.contains(event.target)) {
     hideFolderDropdown();
+  }
+  if (searchEngineControl.isOpen() && !searchEngineControl.contains(event.target)) {
+    searchEngineControl.close();
   }
 });
 

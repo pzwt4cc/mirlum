@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { flip } from "svelte/animate";
   import { fade } from "svelte/transition";
   import Icon from "./Icon.svelte";
-  import { openContextMenu } from "../lib/contextMenu.svelte.js";
+  import { isContextMenuOpen, openContextMenu } from "../lib/contextMenu.svelte.js";
   import { t } from "../lib/i18n.js";
   import { easeOutExpo, motionDuration, pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
   import { entryTitle, isHttpUrl, monogramChar } from "../lib/utils.js";
@@ -14,7 +15,10 @@
     tabs?: Tab[];
     lang?: Language | string;
     needsMenuOverlay?: boolean;
+    canBookmarkCurrent?: boolean;
     onOpenUrl?: (url: string, inNewTab?: boolean) => void;
+    onAddCurrentBookmark?: () => void;
+    onRenameBookmark?: (url: string, title: string) => void;
     onRemoveBookmark?: (url: string) => void;
   }
 
@@ -24,11 +28,25 @@
     tabs = [],
     lang = "en",
     needsMenuOverlay = false,
+    canBookmarkCurrent = false,
     onOpenUrl = () => {},
+    onAddCurrentBookmark = () => {},
+    onRenameBookmark = () => {},
     onRemoveBookmark = () => {},
   }: Props = $props();
 
   let failedFavicons = $state<Record<string, boolean>>({});
+  let renamingUrl = $state<string | null>(null);
+  let renameValue = $state("");
+  let renameInputEl = $state<HTMLInputElement | null>(null);
+
+  $effect(() => {
+    if (!visible && renamingUrl !== null) {
+      renamingUrl = null;
+    } else if (renamingUrl !== null && !bookmarks.some((b) => b.url === renamingUrl)) {
+      renamingUrl = null;
+    }
+  });
 
   let tabFaviconsByOrigin = $derived.by(() => {
     const map = new Map<string, string>();
@@ -68,6 +86,31 @@
     failedFavicons = { ...failedFavicons, [src]: true };
   }
 
+  async function startRename(bm: BookmarkEntry) {
+    renamingUrl = bm.url;
+    renameValue = entryTitle(bm);
+    await tick();
+    renameInputEl?.focus();
+    renameInputEl?.select();
+  }
+
+  function finishRename(url: string, commit: boolean) {
+    if (renamingUrl !== url) return;
+    renamingUrl = null;
+    const nextTitle = renameValue.trim();
+    if (commit && nextTitle) {
+      onRenameBookmark(url, nextTitle);
+    }
+  }
+
+  export function handleEscape(): boolean {
+    if (renamingUrl !== null) {
+      finishRename(renamingUrl, false);
+      return true;
+    }
+    return false;
+  }
+
   function openBookmarkMenu(bm: BookmarkEntry, event: MouseEvent) {
     event.preventDefault();
     event.stopPropagation();
@@ -86,6 +129,12 @@
           icon: "external",
           action: () => onOpenUrl(bm.url, true),
         },
+        {
+          id: "bm-rename",
+          label: t("renameBookmark", lang),
+          icon: "pencil",
+          action: () => startRename(bm),
+        },
         { type: "separator" },
         {
           id: "bm-remove",
@@ -93,6 +142,26 @@
           icon: "trash",
           danger: true,
           action: () => onRemoveBookmark(bm.url),
+        },
+      ],
+      { needsOverlay: needsMenuOverlay }
+    );
+  }
+
+  function openBarContextMenu(event: MouseEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(".bookmark-chip, input")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openContextMenu(
+      event,
+      [
+        {
+          id: "bm-bar-add",
+          label: t("addToBookmarks", lang),
+          icon: "star",
+          disabled: !canBookmarkCurrent,
+          action: () => onAddCurrentBookmark(),
         },
       ],
       { needsOverlay: needsMenuOverlay }
@@ -106,6 +175,7 @@
     class="bookmarks-bar"
     role="navigation"
     aria-label={t("bookmarksBar", lang)}
+    oncontextmenu={openBarContextMenu}
     transition:popover={{ y: -6, startScale: 1, duration: 150 }}
     onintrostart={(e) => unpinForIntro(e.currentTarget)}
     onoutrostart={(e) => pinForOutro(e.currentTarget)}
@@ -117,21 +187,33 @@
       </span>
     {:else}
       {#each items as item (item.bm.id || item.bm.url)}
-        <button
-          class="bookmark-chip"
-          type="button"
+        <div
+          class={["bookmark-chip", renamingUrl === item.bm.url && "renaming"]}
+          role="button"
+          tabindex={renamingUrl === item.bm.url ? -1 : 0}
           title={item.bm.title ? `${item.bm.title}\n${item.bm.url}` : item.bm.url}
-          onclick={(event) => onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey)}
+          onclick={(event) => {
+            if (renamingUrl !== item.bm.url) onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey);
+          }}
+          onkeydown={(event) => {
+            if (renamingUrl !== item.bm.url && (event.key === "Enter" || event.key === " ")) {
+              event.preventDefault();
+              onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey);
+            }
+          }}
           onmousedown={(event) => {
-            if (event.button === 1) event.preventDefault();
+            if (renamingUrl !== item.bm.url && event.button === 1) event.preventDefault();
           }}
           onauxclick={(event) => {
-            if (event.button === 1) {
+            if (renamingUrl !== item.bm.url && event.button === 1) {
               event.preventDefault();
               onOpenUrl(item.bm.url, true);
             }
           }}
-          oncontextmenu={(event) => openBookmarkMenu(item.bm, event)}
+          oncontextmenu={(event) => {
+            if (renamingUrl === item.bm.url) return;
+            openBookmarkMenu(item.bm, event);
+          }}
           animate:flip={{ duration: motionDuration(160), easing: easeOutExpo }}
           transition:popover={{ y: -3, startScale: 0.94, duration: 140 }}
         >
@@ -152,8 +234,35 @@
               <Icon name="globe" />
             {/if}
           </span>
-          <span class="bookmark-chip-title">{entryTitle(item.bm)}</span>
-        </button>
+          {#if renamingUrl === item.bm.url}
+            <input
+              class="bookmark-rename-input"
+              type="text"
+              maxlength="120"
+              aria-label={t("renameBookmark", lang)}
+              bind:this={renameInputEl}
+              bind:value={renameValue}
+              onclick={(event) => event.stopPropagation()}
+              onkeydown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  finishRename(item.bm.url, true);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  finishRename(item.bm.url, false);
+                }
+              }}
+              onblur={() => {
+                if (isContextMenuOpen()) return;
+                finishRename(item.bm.url, true);
+              }}
+            />
+          {:else}
+            <span class="bookmark-chip-title">{entryTitle(item.bm)}</span>
+          {/if}
+        </div>
       {/each}
     {/if}
   </div>

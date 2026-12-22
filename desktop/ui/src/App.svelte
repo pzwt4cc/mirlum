@@ -49,6 +49,7 @@
 
   let tabBarRef = $state(null);
   let toolbarRef = $state(null);
+  let bookmarksBarRef = $state(null);
   let newTabRef = $state(null);
   let settingsRef = $state(null);
   let findInputEl = $state(null);
@@ -393,6 +394,7 @@
     escapeHandledAt = now;
     if (settingsRef?.handleEscape()) return true;
     if (newTabRef?.handleEscape()) return true;
+    if (bookmarksBarRef?.handleEscape()) return true;
     if (tabBarRef?.handleEscape()) return true;
     if (closeContextMenu()) {
       return true;
@@ -686,7 +688,7 @@
     );
     openContextMenu(pos, items, {
       preserveFocus: true,
-      needsOverlay: isAddressBar || isFindInput,
+      needsOverlay: isAddressBar || isFindInput || Boolean(el.closest(".bookmarks-bar")),
       onClose: () => restoreInputFocus(meta),
     });
   }
@@ -828,6 +830,7 @@
     }}
     onToggleHistoryPopup={(rect, zone) => toolbarRef?.toggleHistoryPopup(rect, zone)}
     onToggleDownloadsPopup={(rect, zone) => toolbarRef?.toggleDownloadsPopup(rect, zone)}
+    onLibraryUpdate={applyLibraryState}
     onFocusAddress={() => urlbarRef?.focus()}
     onMenuChange={(open) => {
       menuOpen = open;
@@ -917,7 +920,18 @@
     {tabs}
     {lang}
     needsMenuOverlay={settings.tab_position === "top"}
+    canBookmarkCurrent={isHttpUrl(nav.url) && !library.bookmarks.some((b) => b.url === nav.url)}
+    bind:this={bookmarksBarRef}
     onOpenUrl={openUrl}
+    onAddCurrentBookmark={() => {
+      if (!isHttpUrl(nav.url) || library.bookmarks.some((b) => b.url === nav.url)) return;
+      invoke("bookmark_toggle", { url: nav.url, title: nav.title || "" })
+        .then(applyLibraryState)
+        .catch(() => {});
+    }}
+    onRenameBookmark={(url, title) => {
+      invoke("bookmark_rename", { url, title }).then(applyLibraryState).catch(() => {});
+    }}
     onRemoveBookmark={(url) => {
       invoke("bookmark_remove", { url }).then(applyLibraryState).catch(() => {});
     }}

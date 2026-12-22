@@ -204,6 +204,10 @@ export interface IpcCommandMap {
     result: LibrarySnapshot;
   };
   bookmark_remove: { args: { url: string }; result: LibrarySnapshot };
+  bookmark_rename: {
+    args: { url: string; title: string };
+    result: LibrarySnapshot;
+  };
   history_list: {
     args: { query?: string; limit?: number };
     result: HistoryEntry[];

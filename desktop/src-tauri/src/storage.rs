@@ -457,6 +457,22 @@ impl LibraryStore {
         }
     }
 
+    pub fn rename_bookmark(&mut self, url: &str, title: &str) -> bool {
+        let trimmed_url = url.trim();
+        let trimmed_title = title.trim();
+        if trimmed_url.is_empty() || trimmed_title.is_empty() {
+            return false;
+        }
+        if let Some(entry) = self.bookmarks.iter_mut().find(|item| item.url == trimmed_url) {
+            if entry.title != trimmed_title {
+                entry.title = trimmed_title.to_string();
+                self.save_bookmarks();
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn suggest(&self, query: &str, limit: usize) -> Vec<Suggestion> {
         let needle = query.trim().to_ascii_lowercase();
         if needle.is_empty() || limit == 0 {
@@ -659,5 +675,29 @@ mod tests {
 
         let clamped = build_new_tab_tiles(&shortcuts, &history, NewTabShortcutsMode::Recent, 1);
         assert_eq!(clamped.len(), 4);
+    }
+
+    #[test]
+    fn renames_bookmark_and_ignores_empty_title() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("mirlum-bookmark-rename-{stamp}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut store = LibraryStore::load(dir.clone());
+        assert!(store.toggle_bookmark("https://example.com/", "Original Title"));
+        assert!(store.rename_bookmark("https://example.com/", "  Renamed Title  "));
+        assert_eq!(store.list_bookmarks()[0].title, "Renamed Title");
+        assert!(!store.rename_bookmark("https://example.com/", "   "));
+        assert!(!store.rename_bookmark("https://missing.example/", "Other"));
+        assert_eq!(store.list_bookmarks()[0].title, "Renamed Title");
+
+        let reloaded = LibraryStore::load(dir.clone());
+        assert_eq!(reloaded.list_bookmarks().len(), 1);
+        assert_eq!(reloaded.list_bookmarks()[0].title, "Renamed Title");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

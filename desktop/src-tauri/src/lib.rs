@@ -1920,6 +1920,7 @@ pub fn run() {
             commands::get_suggestions,
             commands::bookmark_toggle,
             commands::bookmark_remove,
+            commands::bookmark_rename,
             commands::history_list,
             commands::history_delete,
             commands::bookmark_list,

@@ -444,6 +444,25 @@ pub(crate) fn bookmark_remove(app: AppHandle, url: String) -> Result<storage::Li
 }
 
 #[tauri::command]
+pub(crate) fn bookmark_rename(
+    app: AppHandle,
+    url: String,
+    title: String,
+) -> Result<storage::LibrarySnapshot, String> {
+    let snapshot = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map(|mut store| {
+            store.rename_bookmark(&url, &title);
+            store.snapshot()
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
+    Ok(snapshot)
+}
+
+#[tauri::command]
 pub(crate) fn history_list(
     app: AppHandle,
     query: Option<String>,

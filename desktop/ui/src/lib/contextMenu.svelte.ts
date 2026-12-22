@@ -16,6 +16,7 @@ export const contextMenuState = $state({
 });
 
 let nativeMenuOpen = false;
+let nativeMenuPending = false;
 let nativeListenersReady = false;
 let menuGen = 0;
 let htmlMenuGen = 0;
@@ -26,7 +27,7 @@ const htmlOverlayHold = createOverlayHold(() =>
 );
 
 export function isContextMenuOpen(): boolean {
-  return contextMenuState.open || nativeMenuOpen;
+  return contextMenuState.open || nativeMenuOpen || nativeMenuPending;
 }
 
 export function finishHtmlContextMenuClose(gen = htmlMenuGen): void {
@@ -43,10 +44,12 @@ function ensureNativeListeners() {
     const fn = nativeActions.get(event.payload);
     nativeActions.clear();
     nativeOnClose = null;
+    nativeMenuPending = false;
     nativeMenuOpen = false;
     fn?.();
   }).catch(() => {});
   listen("context-menu-closed", () => {
+    nativeMenuPending = false;
     nativeMenuOpen = false;
     const closedGen = menuGen;
     // Defer clearing so an in-flight context-menu-action from the same click still runs.
@@ -113,7 +116,8 @@ export function openContextMenu(
     return;
   }
   ensureNativeListeners();
-  menuGen += 1;
+  const currentGen = ++menuGen;
+  nativeMenuPending = true;
   nativeActions.clear();
   nativeOnClose = options.onClose ?? null;
   const payload: NativeContextMenuEntry[] = items.map((item, idx) => {
@@ -131,6 +135,8 @@ export function openContextMenu(
   });
   invoke("show_context_menu", { items: payload, x, y })
     .then((handled) => {
+      if (currentGen !== menuGen || !nativeMenuPending) return;
+      nativeMenuPending = false;
       if (handled) {
         htmlMenuGen += 1;
         htmlOverlayHold.cancel();
@@ -145,6 +151,8 @@ export function openContextMenu(
       }
     })
     .catch(() => {
+      if (currentGen !== menuGen || !nativeMenuPending) return;
+      nativeMenuPending = false;
       nativeOnClose = null;
       nativeActions.clear();
       openHtmlContextMenu(x, y, items, options);
@@ -153,8 +161,9 @@ export function openContextMenu(
 
 export function closeContextMenu(): boolean {
   let closed = false;
-  if (nativeMenuOpen) {
+  if (nativeMenuOpen || nativeMenuPending) {
     menuGen += 1;
+    nativeMenuPending = false;
     nativeMenuOpen = false;
     nativeOnClose = null;
     nativeActions.clear();

@@ -76,6 +76,7 @@
     onSuggestionsState = () => {},
     onToggleHistoryPopup = () => {},
     onToggleDownloadsPopup = () => {},
+    onLibraryUpdate = () => {},
   } = $props();
 
   let tabBarEl = $state(null);
@@ -337,23 +338,35 @@
       updateMenuState();
     }
     const inFolder = tab.folder_id !== null;
+    const canBookmark = isHttpUrl(tab.url);
+    const isBookmarked = canBookmark && bookmarks.some((b) => b.url === tab.url);
+    const bookmarkItem = canBookmark
+      ? {
+          id: "ctx-bookmark",
+          label: isBookmarked ? t("removeFromBookmarks", lang) : t("addToBookmarks", lang),
+          icon: "star",
+          action: () =>
+            invoke("bookmark_toggle", { url: tab.url, title: tab.title || "" })
+              .then(onLibraryUpdate)
+              .catch(() => {}),
+        }
+      : null;
     const items = [];
     if (inFolder) {
-      items.push(
-        {
-          id: "ctx-dup",
-          label: t("duplicateTab", lang),
-          icon: "copy",
-          action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
-        },
-        {
-          id: "ctx-unfolder",
-          label: t("removeFromFolder", lang),
-          icon: "arrowRight",
-          action: () =>
-            invoke("tab_move_to_folder", { tabId: tab.id, folderId: null }).catch(() => {}),
-        }
-      );
+      items.push({
+        id: "ctx-dup",
+        label: t("duplicateTab", lang),
+        icon: "copy",
+        action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
+      });
+      if (bookmarkItem) items.push(bookmarkItem);
+      items.push({
+        id: "ctx-unfolder",
+        label: t("removeFromFolder", lang),
+        icon: "arrowRight",
+        action: () =>
+          invoke("tab_move_to_folder", { tabId: tab.id, folderId: null }).catch(() => {}),
+      });
       for (const folder of folders) {
         if (folder.id !== tab.folder_id) {
           items.push({
@@ -389,6 +402,7 @@
           action: () => invoke("tab_duplicate", { id: tab.id }).catch(() => {}),
         }
       );
+      if (bookmarkItem) items.push(bookmarkItem);
       if (!tab.pinned) {
         for (const folder of folders) {
           items.push({

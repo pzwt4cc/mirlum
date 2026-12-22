@@ -207,6 +207,9 @@ const DICT = {
     bookmarksBarNewTab: "New Tab only",
     bookmarksBarHidden: "Hidden",
     bookmarksBarEmpty: "Bookmarks will appear here — click ☆ in the toolbar to add",
+    addToBookmarks: "Add to bookmarks",
+    removeFromBookmarks: "Remove from bookmarks",
+    renameBookmark: "Rename",
   },
   ru: {
     newTab: "Новая вкладка",
@@ -410,6 +413,9 @@ const DICT = {
     bookmarksBarNewTab: "Только на главной",
     bookmarksBarHidden: "Скрывать",
     bookmarksBarEmpty: "Здесь появятся закладки — нажмите ☆ на панели, чтобы добавить",
+    addToBookmarks: "Добавить в закладки",
+    removeFromBookmarks: "Удалить из закладок",
+    renameBookmark: "Переименовать",
   },
   uk: {
     newTab: "Нова вкладка",
@@ -613,6 +619,9 @@ const DICT = {
     bookmarksBarNewTab: "Лише на головній",
     bookmarksBarHidden: "Приховувати",
     bookmarksBarEmpty: "Тут з'являться закладки — натисніть ☆ на панелі, щоб додати",
+    addToBookmarks: "Додати до закладок",
+    removeFromBookmarks: "Видалити із закладок",
+    renameBookmark: "Перейменувати",
   },
 };
 

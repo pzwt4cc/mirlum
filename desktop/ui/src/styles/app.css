@@ -3435,6 +3435,33 @@ svg * {
     white-space: nowrap;
 }
 
+.bookmark-chip.renaming {
+    max-width: 220px;
+    padding: 0 4px 0 6px;
+    background: var(--bg-surface);
+    border-color: var(--border-focus);
+    cursor: text;
+}
+
+.bookmark-chip.renaming:active {
+    transform: none;
+}
+
+.bookmark-rename-input {
+    width: 140px;
+    min-width: 72px;
+    height: 20px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1;
+    outline: none;
+}
+
 .bookmarks-bar-empty {
     display: inline-flex;
     align-items: center;

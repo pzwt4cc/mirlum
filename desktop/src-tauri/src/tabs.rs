@@ -1,7 +1,8 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::persist;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TabFolder {
@@ -75,19 +76,6 @@ impl Default for TabStore {
     }
 }
 
-fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let body = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })
-}
-
 fn normalize_folder_name(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -131,10 +119,7 @@ impl TabStore {
     }
 
     pub fn load_folders(&mut self, path: PathBuf) {
-        let loaded: Vec<TabFolder> = fs::read_to_string(&path)
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default();
+        let loaded: Vec<TabFolder> = persist::read_json_or_default(&path);
         let max_id = loaded.iter().map(|f| f.id).max().unwrap_or(0);
         self.next_folder_id = max_id.saturating_add(1).max(1);
         self.folders = loaded;
@@ -143,7 +128,7 @@ impl TabStore {
 
     fn save_folders(&self) {
         if let Some(path) = &self.folders_path {
-            if let Err(err) = write_json_atomic(path, &self.folders) {
+            if let Err(err) = persist::write_json_atomic(path, &self.folders) {
                 eprintln!("folders write error: {err}");
             }
         }
@@ -411,11 +396,11 @@ impl TabStore {
     }
 
     pub fn save_session(&self, path: &Path) -> Result<(), String> {
-        write_json_atomic(path, &self.to_session())
+        persist::write_json_atomic(path, &self.to_session())
     }
 
     pub fn load_session(path: &Path) -> Option<SessionData> {
-        let raw = fs::read_to_string(path).ok()?;
+        let raw = std::fs::read_to_string(path).ok()?;
         serde_json::from_str(&raw).ok()
     }
 

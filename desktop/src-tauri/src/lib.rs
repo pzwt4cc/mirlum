@@ -1,46 +1,50 @@
 pub mod adblock;
 pub mod content_blocker;
 pub mod downloads;
+pub mod commands;
 pub mod filter_lists;
+pub mod layout;
+pub mod persist;
 pub mod settings;
 pub mod storage;
 pub mod tabs;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
+use commands::{go_back, go_forward, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, zoom_adjust};
+use layout::{
+    apply_window_dark_bg, attach_gtk_size_allocate, cache_native_webview, logical_layout,
+    normalize_scale, sync_layout, sync_layout_for_size, sync_tab_bounds,
+};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window,
     WindowEvent,
 };
 
-const WINDOW_LABEL: &str = "main";
-const UI_LABEL: &str = "ui";
-const TAB_BAR_HEIGHT: f64 = 36.0;
-const TOOLBAR_HEIGHT: f64 = 44.0;
-const CHROME_TOP_HEIGHT: f64 = TAB_BAR_HEIGHT + TOOLBAR_HEIGHT;
-const SIDEBAR_WIDTH: f64 = 228.0;
-const ZOOM_MIN: f64 = 0.3;
-const ZOOM_MAX: f64 = 3.0;
-const ZOOM_STEP: f64 = 0.1;
+pub(crate) const WINDOW_LABEL: &str = "main";
+pub(crate) const UI_LABEL: &str = "ui";
+pub(crate) const ZOOM_MIN: f64 = 0.3;
+pub(crate) const ZOOM_MAX: f64 = 3.0;
+pub(crate) const ZOOM_STEP: f64 = 0.1;
 const BG_COLOR: Color = Color(0x0F, 0x0F, 0x0F, 0xFF);
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
-const MANIFEST_FILE: &str = "manifest.tsv";
+pub(crate) const MANIFEST_FILE: &str = "manifest.tsv";
 
 #[derive(Default)]
-struct InitialNavGate {
+pub(crate) struct InitialNavGate {
     pending: Option<(u64, Url)>,
     released: bool,
 }
 
 impl InitialNavGate {
-    fn queue_or_update(&mut self, tab_id: u64, url: Url) -> bool {
+    pub(crate) fn queue_or_update(&mut self, tab_id: u64, url: Url) -> bool {
         if self.released {
             return false;
         }
@@ -48,7 +52,7 @@ impl InitialNavGate {
         true
     }
 
-    fn release(&mut self) -> Option<(u64, Url)> {
+    pub(crate) fn release(&mut self) -> Option<(u64, Url)> {
         if self.released {
             return None;
         }
@@ -56,7 +60,7 @@ impl InitialNavGate {
         self.pending.take()
     }
 
-    fn clear_if_tab(&mut self, tab_id: u64) {
+    pub(crate) fn clear_if_tab(&mut self, tab_id: u64) {
         if let Some((pending_id, _)) = &self.pending {
             if *pending_id == tab_id {
                 self.pending = None;
@@ -66,30 +70,30 @@ impl InitialNavGate {
 }
 
 #[derive(Default)]
-struct FilterInner {
-    specs: Vec<content_blocker::FilterSpec>,
-    pending_manifest: HashMap<String, filter_lists::ManifestEntry>,
-    cache_scanned: bool,
-    gate: InitialNavGate,
+pub(crate) struct FilterInner {
+    pub(crate) specs: Vec<content_blocker::FilterSpec>,
+    pub(crate) pending_manifest: HashMap<String, filter_lists::ManifestEntry>,
+    pub(crate) cache_scanned: bool,
+    pub(crate) gate: InitialNavGate,
 }
 
 #[derive(Default)]
-struct FilterState(Mutex<FilterInner>);
+pub(crate) struct FilterState(pub(crate) Mutex<FilterInner>);
 
 #[derive(Default)]
-struct TabsState(Mutex<tabs::TabStore>);
+pub(crate) struct TabsState(pub(crate) Mutex<tabs::TabStore>);
 
 #[derive(Default)]
-struct SettingsState(Mutex<settings::SettingsStore>);
+pub(crate) struct SettingsState(pub(crate) Mutex<settings::SettingsStore>);
 
 #[derive(Default)]
-struct LibraryState(Mutex<storage::LibraryStore>);
+pub(crate) struct LibraryState(pub(crate) Mutex<storage::LibraryStore>);
 
 #[derive(Default)]
-struct UiOverlay(Mutex<f64>);
+pub(crate) struct UiOverlay(pub(crate) Mutex<f64>);
 
 #[derive(Default)]
-struct FilterSyncBusy(AtomicBool);
+pub(crate) struct FilterSyncBusy(pub(crate) AtomicBool);
 
 const SESSION_FILE: &str = "session.json";
 const FOLDERS_FILE: &str = "folders.json";
@@ -105,7 +109,7 @@ struct SessionInner {
 struct SessionState(Mutex<SessionInner>);
 
 #[derive(Default)]
-struct DownloadsState(Mutex<downloads::DownloadStore>);
+pub(crate) struct DownloadsState(pub(crate) Mutex<downloads::DownloadStore>);
 
 #[derive(Clone, Serialize)]
 struct FilterStatus {
@@ -121,7 +125,7 @@ struct NavState {
     can_go_forward: bool,
 }
 
-fn normalize_internal_url(raw: &str) -> Option<&'static str> {
+pub(crate) fn normalize_internal_url(raw: &str) -> Option<&'static str> {
     match raw.trim().trim_end_matches('/').to_ascii_lowercase().as_str() {
         "mirlum://history" => Some("mirlum://history"),
         "mirlum://bookmarks" => Some("mirlum://bookmarks"),
@@ -131,11 +135,11 @@ fn normalize_internal_url(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn is_internal_url(url: &str) -> bool {
+pub(crate) fn is_internal_url(url: &str) -> bool {
     normalize_internal_url(url).is_some()
 }
 
-fn internal_tab_title(url: &str) -> &'static str {
+pub(crate) fn internal_tab_title(url: &str) -> &'static str {
     match url {
         "mirlum://history" => "History",
         "mirlum://bookmarks" => "Bookmarks",
@@ -175,12 +179,12 @@ fn persist_session(app: &AppHandle, force: bool) {
     }
 }
 
-fn is_blank_url(url: &str) -> bool {
+pub(crate) fn is_blank_url(url: &str) -> bool {
     let trimmed = url.trim();
     trimmed.is_empty() || trimmed.eq_ignore_ascii_case("about:blank")
 }
 
-fn active_tab_is_internal(app: &AppHandle) -> bool {
+pub(crate) fn active_tab_is_internal(app: &AppHandle) -> bool {
     app.state::<TabsState>()
         .0
         .lock()
@@ -193,7 +197,7 @@ fn active_tab_is_internal(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-fn resolve_target_url(raw: &str, engine: settings::SearchEngine) -> Option<Url> {
+pub(crate) fn resolve_target_url(raw: &str, engine: settings::SearchEngine) -> Option<Url> {
     let input = raw.trim();
     if input.is_empty() {
         return None;
@@ -216,66 +220,9 @@ fn resolve_target_url(raw: &str, engine: settings::SearchEngine) -> Option<Url> 
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Layout {
-    ui_width: f64,
-    ui_height: f64,
-    content_x: f64,
-    content_y: f64,
-    content_width: f64,
-    content_height: f64,
-}
 
-fn compute_layout(
-    width: f64,
-    height: f64,
-    position: settings::TabPosition,
-    overlay: f64,
-    full_ui: bool,
-) -> Layout {
-    let width = width.max(1.0);
-    if full_ui {
-        let height = height.max(TOOLBAR_HEIGHT);
-        return Layout {
-            ui_width: width,
-            ui_height: height,
-            content_x: 0.0,
-            content_y: height,
-            content_width: 0.0,
-            content_height: 0.0,
-        };
-    }
-    let overlay = overlay.max(0.0);
-    match position {
-        settings::TabPosition::Top => {
-            let height = height.max(CHROME_TOP_HEIGHT);
-            let ui_height = (CHROME_TOP_HEIGHT + overlay).min(height);
-            Layout {
-                ui_width: width,
-                ui_height,
-                content_x: 0.0,
-                content_y: ui_height,
-                content_width: width,
-                content_height: (height - ui_height).max(0.0),
-            }
-        }
-        settings::TabPosition::Left => {
-            let height = height.max(TOOLBAR_HEIGHT);
-            let sidebar = SIDEBAR_WIDTH.min(width);
-            let content_y = (TOOLBAR_HEIGHT + overlay).min(height);
-            Layout {
-                ui_width: width,
-                ui_height: height,
-                content_x: sidebar,
-                content_y,
-                content_width: (width - sidebar).max(0.0),
-                content_height: (height - content_y).max(0.0),
-            }
-        }
-    }
-}
 
-fn tab_position(app: &AppHandle) -> settings::TabPosition {
+pub(crate) fn tab_position(app: &AppHandle) -> settings::TabPosition {
     app.state::<SettingsState>()
         .0
         .lock()
@@ -283,7 +230,7 @@ fn tab_position(app: &AppHandle) -> settings::TabPosition {
         .unwrap_or_default()
 }
 
-fn search_engine(app: &AppHandle) -> settings::SearchEngine {
+pub(crate) fn search_engine(app: &AppHandle) -> settings::SearchEngine {
     app.state::<SettingsState>()
         .0
         .lock()
@@ -291,7 +238,7 @@ fn search_engine(app: &AppHandle) -> settings::SearchEngine {
         .unwrap_or_default()
 }
 
-fn adblock_enabled(app: &AppHandle) -> bool {
+pub(crate) fn adblock_enabled(app: &AppHandle) -> bool {
     app.state::<SettingsState>()
         .0
         .lock()
@@ -299,7 +246,7 @@ fn adblock_enabled(app: &AppHandle) -> bool {
         .unwrap_or(true)
 }
 
-fn filter_dirs(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn filter_dirs(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     let cache_root = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     Ok((
         cache_root.join("filter-lists"),
@@ -307,7 +254,7 @@ fn filter_dirs(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     ))
 }
 
-fn emit_filter_status(app: &AppHandle, busy: bool, message: impl Into<String>) {
+pub(crate) fn emit_filter_status(app: &AppHandle, busy: bool, message: impl Into<String>) {
     let _ = app.emit_to(
         UI_LABEL,
         "filters-status",
@@ -318,7 +265,7 @@ fn emit_filter_status(app: &AppHandle, busy: bool, message: impl Into<String>) {
     );
 }
 
-fn overlay_height(app: &AppHandle) -> f64 {
+pub(crate) fn overlay_height(app: &AppHandle) -> f64 {
     app.state::<UiOverlay>()
         .0
         .lock()
@@ -326,266 +273,9 @@ fn overlay_height(app: &AppHandle) -> f64 {
         .unwrap_or(0.0)
 }
 
-#[cfg(target_os = "linux")]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum GtkSyncResult {
-    NotFixed,
-    Unchanged,
-    Updated,
-}
 
-#[cfg(target_os = "linux")]
-thread_local! {
-    static NATIVE_WEBVIEWS: std::cell::RefCell<HashMap<String, webkit2gtk::WebView>> = Default::default();
-    static LAST_BOUNDS: std::cell::RefCell<HashMap<String, (i32, i32, i32, i32)>> = Default::default();
-    static IN_SIZE_ALLOCATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
 
-#[cfg(target_os = "linux")]
-fn apply_widget_dark_bg(widget: &impl gtk::prelude::IsA<gtk::Widget>) {
-    use gtk::prelude::{CssProviderExt, StyleContextExt, WidgetExt};
-    let provider = gtk::CssProvider::new();
-    let _ = provider.load_from_data(b"* { background-color: #0f0f0f; background-image: none; }");
-    widget
-        .style_context()
-        .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-}
-
-#[cfg(target_os = "linux")]
-fn apply_window_dark_bg(window: &Window) {
-    use gtk::prelude::{Cast, ContainerExt};
-    if let Ok(gtk_win) = window.gtk_window() {
-        apply_widget_dark_bg(&gtk_win);
-    }
-    if let Ok(vbox) = window.default_vbox() {
-        apply_widget_dark_bg(&vbox);
-        for child in vbox.children() {
-            if let Ok(fixed) = child.downcast::<gtk::Fixed>() {
-                apply_widget_dark_bg(&fixed);
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn cache_native_webview(label: String, view: webkit2gtk::WebView) {
-    use gtk::prelude::{Cast, WidgetExt};
-    if let Some(parent) = view.parent() {
-        if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
-            apply_widget_dark_bg(&fixed);
-        }
-    }
-    LAST_BOUNDS.with(|bounds| {
-        bounds.borrow_mut().remove(&label);
-    });
-    NATIVE_WEBVIEWS.with(|cache| {
-        cache.borrow_mut().insert(label, view);
-    });
-}
-
-#[cfg(target_os = "linux")]
-fn remove_native_webview(label: &str) {
-    NATIVE_WEBVIEWS.with(|cache| {
-        cache.borrow_mut().remove(label);
-    });
-    LAST_BOUNDS.with(|bounds| {
-        bounds.borrow_mut().remove(label);
-    });
-}
-
-#[cfg(not(target_os = "linux"))]
-fn remove_native_webview(_label: &str) {}
-
-#[cfg(target_os = "linux")]
-fn sync_gtk_fixed_bounds(label: &str, x: f64, y: f64, width: f64, height: f64) -> GtkSyncResult {
-    if !glib::MainContext::default().is_owner() {
-        return GtkSyncResult::NotFixed;
-    }
-    let ix = x.max(0.0).round() as i32;
-    let iy = y.max(0.0).round() as i32;
-    let iw = width.max(0.0).round() as i32;
-    let ih = height.max(0.0).round() as i32;
-    let maybe_view = NATIVE_WEBVIEWS.with(|cache| cache.borrow().get(label).cloned());
-    let Some(wv) = maybe_view else {
-        return GtkSyncResult::NotFixed;
-    };
-    use gtk::prelude::{Cast, FixedExt, WidgetExt};
-    let Some(parent) = wv.parent() else {
-        return GtkSyncResult::NotFixed;
-    };
-    let Ok(fixed) = parent.downcast::<gtk::Fixed>() else {
-        return GtkSyncResult::NotFixed;
-    };
-    let fa = fixed.allocation();
-    let target = (ix, iy, iw, ih);
-    let alloc_x = fa.x() + ix;
-    let alloc_y = fa.y() + iy;
-    let cur = wv.allocation();
-    let unchanged = LAST_BOUNDS.with(|bounds| bounds.borrow().get(label).copied() == Some(target))
-        && cur.x() == alloc_x
-        && cur.y() == alloc_y
-        && cur.width() == iw
-        && cur.height() == ih;
-    if unchanged {
-        return GtkSyncResult::Unchanged;
-    }
-    LAST_BOUNDS.with(|bounds| {
-        bounds.borrow_mut().insert(label.to_string(), target);
-    });
-    wv.set_size_request(iw, ih);
-    fixed.move_(&wv, ix, iy);
-    wv.size_allocate(&gtk::Allocation::new(alloc_x, alloc_y, iw, ih));
-    GtkSyncResult::Updated
-}
-
-#[cfg(target_os = "linux")]
-fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
-    use gtk::prelude::WidgetExt;
-
-    let Ok(vbox) = window.default_vbox() else {
-        return;
-    };
-    vbox.connect_size_allocate(move |_widget, alloc| {
-        if IN_SIZE_ALLOCATE.with(|flag| flag.replace(true)) {
-            return;
-        }
-        let width = alloc.width().max(0) as f64;
-        let height = alloc.height().max(0) as f64;
-        if width >= 1.0 && height >= 1.0 {
-            let maybe_state = (|| {
-                let settings_state = app.state::<SettingsState>();
-                let position = settings_state.0.try_lock().ok()?.get().tab_position;
-                let overlay_state = app.state::<UiOverlay>();
-                let overlay = *overlay_state.0.try_lock().ok()?;
-                let tabs_state = app.state::<TabsState>();
-                let tabs_guard = tabs_state.0.try_lock().ok()?;
-                let active_id = tabs_guard.active_id();
-                let full_ui = tabs_guard
-                    .active()
-                    .map(|tab| is_internal_url(&tab.url) || is_blank_url(&tab.url))
-                    .unwrap_or(false);
-                Some((position, overlay, active_id, full_ui))
-            })();
-            if let Some((position, overlay, active_id, full_ui)) = maybe_state {
-                let layout = compute_layout(width, height, position, overlay, full_ui);
-                let _ = sync_gtk_fixed_bounds(
-                    UI_LABEL,
-                    0.0,
-                    0.0,
-                    layout.ui_width,
-                    layout.ui_height,
-                );
-                if !full_ui {
-                    let label = tabs::TabStore::webview_label(active_id);
-                    let _ = sync_gtk_fixed_bounds(
-                        &label,
-                        layout.content_x,
-                        layout.content_y,
-                        layout.content_width,
-                        layout.content_height,
-                    );
-                }
-            }
-        }
-        IN_SIZE_ALLOCATE.with(|flag| flag.set(false));
-    });
-}
-
-#[cfg(not(target_os = "linux"))]
-fn attach_gtk_size_allocate(_window: &Window, _app: AppHandle) {}
-
-fn apply_webview_bounds(webview: &Webview, label: &str, x: f64, y: f64, width: f64, height: f64) {
-    let x = x.max(0.0);
-    let y = y.max(0.0);
-    let width = width.max(0.0);
-    let height = height.max(0.0);
-    #[cfg(target_os = "linux")]
-    if sync_gtk_fixed_bounds(label, x, y, width, height) == GtkSyncResult::Unchanged {
-        return;
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = label;
-    let _ = webview.set_bounds(tauri::Rect {
-        position: LogicalPosition::new(x, y).into(),
-        size: LogicalSize::new(width, height).into(),
-    });
-}
-
-fn normalize_scale(window: &Window) -> f64 {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    if scale > 0.0 && scale.is_finite() {
-        scale
-    } else {
-        1.0
-    }
-}
-
-fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
-    let size = window
-        .inner_size()
-        .unwrap_or_default()
-        .to_logical::<f64>(normalize_scale(window));
-    compute_layout(
-        size.width,
-        size.height,
-        tab_position(app),
-        overlay_height(app),
-        active_tab_is_internal(app),
-    )
-}
-
-fn sync_tab_bounds(app: &AppHandle, window: &Window, webview: &Webview) {
-    let layout = logical_layout(app, window);
-    apply_webview_bounds(
-        webview,
-        webview.label(),
-        layout.content_x,
-        layout.content_y,
-        layout.content_width,
-        layout.content_height,
-    );
-}
-
-fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
-    let full_ui = active_tab_is_internal(app);
-    let layout = compute_layout(width, height, tab_position(app), overlay_height(app), full_ui);
-    if let Some(ui) = window.get_webview(UI_LABEL) {
-        apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
-    }
-    if full_ui {
-        hide_all_tabs(app, window);
-        return;
-    }
-    let active_id = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .ok()
-        .map(|store| store.active_id());
-    if let Some(id) = active_id {
-        let label = tabs::TabStore::webview_label(id);
-        if let Some(content) = window.get_webview(&label) {
-            apply_webview_bounds(
-                &content,
-                &label,
-                layout.content_x,
-                layout.content_y,
-                layout.content_width,
-                layout.content_height,
-            );
-        }
-    }
-}
-
-fn sync_layout(app: &AppHandle, window: &Window) {
-    let size = window
-        .inner_size()
-        .unwrap_or_default()
-        .to_logical::<f64>(normalize_scale(window));
-    sync_layout_for_size(app, window, size.width, size.height);
-}
-
-fn emit_downloads_snapshot(app: &AppHandle) {
+pub(crate) fn emit_downloads_snapshot(app: &AppHandle) {
     let snapshot = app
         .state::<DownloadsState>()
         .0
@@ -597,7 +287,7 @@ fn emit_downloads_snapshot(app: &AppHandle) {
     }
 }
 
-fn downloads_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn downloads_dir(app: &AppHandle) -> Result<PathBuf, String> {
     if let Ok(dir) = app.path().download_dir() {
         return Ok(dir);
     }
@@ -607,7 +297,7 @@ fn downloads_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(target_os = "linux")]
 thread_local! {
     static HOOKED_CONTEXTS: std::cell::RefCell<std::collections::HashSet<usize>> = Default::default();
-    static ACTIVE_DOWNLOADS: std::cell::RefCell<HashMap<u64, webkit2gtk::Download>> = Default::default();
+    pub(crate) static ACTIVE_DOWNLOADS: std::cell::RefCell<HashMap<u64, webkit2gtk::Download>> = Default::default();
 }
 
 #[cfg(target_os = "linux")]
@@ -720,7 +410,7 @@ fn hook_context_downloads(app: AppHandle, context: &webkit2gtk::WebContext) {
     });
 }
 
-fn emit_library_snapshot(app: &AppHandle) {
+pub(crate) fn emit_library_snapshot(app: &AppHandle) {
     let snapshot = app
         .state::<LibraryState>()
         .0
@@ -732,7 +422,7 @@ fn emit_library_snapshot(app: &AppHandle) {
     }
 }
 
-fn emit_tabs_snapshot(app: &AppHandle) {
+pub(crate) fn emit_tabs_snapshot(app: &AppHandle) {
     let snapshot = app
         .state::<TabsState>()
         .0
@@ -856,7 +546,7 @@ fn inject_cosmetic(webview: &Webview, url: &str) {
     }
 }
 
-fn is_initial_nav_released(app: &AppHandle) -> bool {
+pub(crate) fn is_initial_nav_released(app: &AppHandle) -> bool {
     app.state::<FilterState>()
         .0
         .lock()
@@ -957,7 +647,7 @@ fn attach_specs(
     }
 }
 
-fn default_filter_spec() -> Vec<content_blocker::FilterSpec> {
+pub(crate) fn default_filter_spec() -> Vec<content_blocker::FilterSpec> {
     adblock::compile_content_blocking_chunks(adblock::DEFAULT_FILTERS, adblock::MAX_RULES_PER_LIST)
         .map(|(chunks, _, _)| {
             vec![content_blocker::FilterSpec {
@@ -978,7 +668,7 @@ fn existing_tab_ids(app: &AppHandle) -> Vec<u64> {
         .unwrap_or_default()
 }
 
-fn attach_to_all_tabs(
+pub(crate) fn attach_to_all_tabs(
     app: &AppHandle,
     filter_dir: &Path,
     specs: &[content_blocker::FilterSpec],
@@ -1019,7 +709,7 @@ fn attach_to_all_tabs(
     }
 }
 
-fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[filter_lists::FilterList]) {
+pub(crate) fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[filter_lists::FilterList]) {
     if lists.is_empty() {
         return;
     }
@@ -1099,7 +789,7 @@ fn apply_filter_lists(app: &AppHandle, filter_dir: &Path, lists: &[filter_lists:
     attach_to_all_tabs(app, filter_dir, &specs, pending_manifest, release_tab_id);
 }
 
-fn start_filter_sync(app: AppHandle) {
+pub(crate) fn start_filter_sync(app: AppHandle) {
     std::thread::spawn(move || {
         let (lists_dir, filter_dir) = match filter_dirs(&app) {
             Ok(dirs) => dirs,
@@ -1152,7 +842,7 @@ fn spawn_initial_nav_timeout(app: AppHandle) {
     });
 }
 
-fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: u64) {
+pub(crate) fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: u64) {
     sync_layout(app, window);
     if active_tab_is_internal(app) {
         return;
@@ -1189,7 +879,7 @@ fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: u64) {
     }
 }
 
-fn hide_all_tabs(app: &AppHandle, window: &Window) {
+pub(crate) fn hide_all_tabs(app: &AppHandle, window: &Window) {
     for id in existing_tab_ids(app) {
         let label = tabs::TabStore::webview_label(id);
         if let Some(webview) = window.get_webview(&label) {
@@ -1198,7 +888,7 @@ fn hide_all_tabs(app: &AppHandle, window: &Window) {
     }
 }
 
-fn create_tab_webview(
+pub(crate) fn create_tab_webview(
     app: &AppHandle,
     window: &Window,
     tab_id: u64,
@@ -1391,7 +1081,7 @@ fn create_tab_webview(
     Ok(())
 }
 
-fn active_tab_id(app: &AppHandle) -> Option<u64> {
+pub(crate) fn active_tab_id(app: &AppHandle) -> Option<u64> {
     app.state::<TabsState>()
         .0
         .lock()
@@ -1399,392 +1089,15 @@ fn active_tab_id(app: &AppHandle) -> Option<u64> {
         .map(|store| store.active_id())
 }
 
-#[tauri::command]
-fn get_settings(app: AppHandle) -> Result<settings::AppSettings, String> {
-    app.state::<SettingsState>()
-        .0
-        .lock()
-        .map(|store| store.get())
-        .map_err(|e| e.to_string())
-}
 
-#[tauri::command]
-fn update_settings(
-    app: AppHandle,
-    patch: settings::SettingsPatch,
-) -> Result<settings::AppSettings, String> {
-    let pos_changed = patch.tab_position.is_some();
-    let adblock_changed = patch.adblock_enabled.is_some();
-    let next = app
-        .state::<SettingsState>()
-        .0
-        .lock()
-        .map(|mut store| store.update(patch))
-        .map_err(|e| e.to_string())?;
-    if pos_changed {
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            sync_layout(&app, &window);
-        }
-        let _ = app.emit_to(UI_LABEL, "tab-position", next.tab_position);
-    }
-    if adblock_changed {
-        if let Ok((_, filter_dir)) = filter_dirs(&app) {
-            let specs = app
-                .state::<FilterState>()
-                .0
-                .lock()
-                .map(|g| g.specs.clone())
-                .unwrap_or_default();
-            attach_to_all_tabs(&app, &filter_dir, &specs, HashMap::new(), None);
-        }
-    }
-    let _ = app.emit_to(UI_LABEL, "settings-state", next.clone());
-    Ok(next)
-}
-
-#[tauri::command]
-fn set_search_engine(
-    app: AppHandle,
-    engine: settings::SearchEngine,
-) -> Result<settings::AppSettings, String> {
-    update_settings(
-        app,
-        settings::SettingsPatch {
-            search_engine: Some(engine),
-            ..Default::default()
-        },
-    )
-}
-
-#[tauri::command]
-fn refresh_filters(app: AppHandle) -> Result<(), String> {
-    if app
-        .state::<FilterSyncBusy>()
-        .0
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        emit_filter_status(&app, true, "Already refreshing...");
-        return Ok(());
-    }
-    let (lists_dir, filter_dir) = match filter_dirs(&app) {
-        Ok(dirs) => dirs,
-        Err(err) => {
-            app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
-            return Err(err);
-        }
-    };
-    emit_filter_status(&app, true, "Refreshing filter lists...");
-    std::thread::spawn(move || {
-        match filter_lists::refresh_cache_force(&lists_dir, true) {
-            Ok(updated) => {
-                let count = updated.len();
-                apply_filter_lists(&app, &filter_dir, &updated);
-                emit_filter_status(&app, false, format!("Updated ({count} lists)"));
-            }
-            Err(err) => emit_filter_status(&app, false, format!("Refresh failed: {err}")),
-        }
-        app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
-    });
-    Ok(())
-}
-
-#[tauri::command]
-fn get_custom_filters(app: AppHandle) -> Result<String, String> {
-    let (lists_dir, _) = filter_dirs(&app)?;
-    Ok(filter_lists::read_custom_list(&lists_dir))
-}
-
-#[tauri::command]
-fn get_filter_lists_info(app: AppHandle) -> Result<Vec<filter_lists::FilterListInfo>, String> {
-    let (lists_dir, _) = filter_dirs(&app)?;
-    Ok(filter_lists::list_cached_info(&lists_dir))
-}
-
-#[tauri::command]
-fn clear_filter_cache(app: AppHandle) -> Result<(), String> {
-    let (lists_dir, filter_dir) = filter_dirs(&app)?;
-    let removed = filter_lists::clear_downloaded_cache(&lists_dir)?;
-    let manifest = filter_dir.join(MANIFEST_FILE);
-    if manifest.exists() {
-        let _ = std::fs::remove_file(&manifest);
-    }
-    let cached = filter_lists::read_cached(&lists_dir);
-    if !cached.is_empty() {
-        apply_filter_lists(&app, &filter_dir, &cached);
-    } else {
-        let defaults = default_filter_spec();
-        if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-            guard.specs = defaults.clone();
-            guard.pending_manifest.clear();
-        }
-        attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), None);
-    }
-    emit_filter_status(&app, false, format!("Cleared cache ({removed} lists)"));
-    Ok(())
-}
-
-#[tauri::command]
-fn save_custom_filters(app: AppHandle, content: String) -> Result<(), String> {
-    if app
-        .state::<FilterSyncBusy>()
-        .0
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        emit_filter_status(&app, true, "Filter sync busy, try again...");
-        return Ok(());
-    }
-    let (lists_dir, filter_dir) = match filter_dirs(&app) {
-        Ok(dirs) => dirs,
-        Err(err) => {
-            app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
-            return Err(err);
-        }
-    };
-    if let Err(err) = filter_lists::write_custom_list(&lists_dir, &content) {
-        app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
-        return Err(err);
-    }
-    emit_filter_status(&app, true, "Applying custom rules...");
-    std::thread::spawn(move || {
-        let cached = filter_lists::read_cached(&lists_dir);
-        if !cached.is_empty() {
-            apply_filter_lists(&app, &filter_dir, &cached);
-        } else {
-            let defaults = default_filter_spec();
-            if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-                guard.specs = defaults.clone();
-                guard.pending_manifest.clear();
-            }
-            attach_to_all_tabs(&app, &filter_dir, &defaults, HashMap::new(), None);
-        }
-        emit_filter_status(&app, false, "Custom rules saved and applied");
-        app.state::<FilterSyncBusy>().0.store(false, Ordering::Release);
-    });
-    Ok(())
-}
-
-#[tauri::command]
-fn get_tab_position(app: AppHandle) -> Result<settings::TabPosition, String> {
-    Ok(tab_position(&app))
-}
-
-#[tauri::command]
-fn set_tab_position(
-    app: AppHandle,
-    position: settings::TabPosition,
-) -> Result<settings::TabPosition, String> {
-    let updated = update_settings(
-        app,
-        settings::SettingsPatch {
-            tab_position: Some(position),
-            ..Default::default()
-        },
-    )?;
-    Ok(updated.tab_position)
-}
-
-#[tauri::command]
-fn set_ui_overlay(app: AppHandle, height: f64) -> Result<(), String> {
-    if let Ok(mut guard) = app.state::<UiOverlay>().0.lock() {
-        *guard = height.max(0.0);
-    }
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        sync_layout(&app, &window);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn get_downloads(app: AppHandle) -> Result<Vec<downloads::DownloadItem>, String> {
-    app.state::<DownloadsState>()
-        .0
-        .lock()
-        .map(|store| store.snapshot())
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn download_cancel(app: AppHandle, id: u64) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
-    {
-        let _ = app.run_on_main_thread(move || {
-            use webkit2gtk::DownloadExt;
-            if let Some(dl) = ACTIVE_DOWNLOADS.with(|map| map.borrow().get(&id).cloned()) {
-                dl.cancel();
-            }
-        });
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (app, id);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn downloads_open_dir(app: AppHandle) -> Result<(), String> {
-    let dir = downloads_dir(&app)?;
-    let _ = std::fs::create_dir_all(&dir);
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(dir)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn get_library_state(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
-    app.state::<LibraryState>()
-        .0
-        .lock()
-        .map(|store| store.snapshot())
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn get_suggestions(app: AppHandle, query: String) -> Result<Vec<storage::Suggestion>, String> {
-    app.state::<LibraryState>()
-        .0
-        .lock()
-        .map(|store| store.suggest(&query, 6))
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn bookmark_toggle(
-    app: AppHandle,
-    url: String,
-    title: String,
-) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.toggle_bookmark(&url, &title);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn bookmark_remove(app: AppHandle, url: String) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.remove_bookmark(&url);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn history_list(
-    app: AppHandle,
-    query: Option<String>,
-    limit: Option<usize>,
-) -> Result<Vec<storage::HistoryEntry>, String> {
-    app.state::<LibraryState>()
-        .0
-        .lock()
-        .map(|store| store.list_history(query.as_deref().unwrap_or(""), limit.unwrap_or(0)))
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn history_delete(app: AppHandle, url: String) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.delete_history(&url);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn bookmark_list(app: AppHandle) -> Result<Vec<storage::BookmarkEntry>, String> {
-    app.state::<LibraryState>()
-        .0
-        .lock()
-        .map(|store| store.list_bookmarks())
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn history_clear(app: AppHandle) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.clear_history();
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit_to(UI_LABEL, "library-state", snapshot.clone());
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn get_tabs_state(app: AppHandle) -> Result<tabs::TabsSnapshot, String> {
-    app.state::<TabsState>()
-        .0
-        .lock()
-        .map(|store| store.snapshot())
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<u64>) -> Result<u64, String> {
-    let window = app
-        .get_window(WINDOW_LABEL)
-        .ok_or_else(|| "window not found".to_string())?;
-    hide_all_tabs(&app, &window);
-
-    let new_id = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.create_in_folder(String::new(), folder_id).id)
-        .map_err(|e| e.to_string())?;
-    let has_url = url.as_deref().map(|raw| !raw.trim().is_empty()).unwrap_or(false);
-    if !has_url {
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            sync_layout(&app, &window);
-        }
-        emit_tabs_snapshot(&app);
-        return Ok(new_id);
-    }
-    if let Some(raw) = url {
-        navigate(app, raw)?;
-    }
-    Ok(new_id)
-}
-
-fn focus_address(app: &AppHandle) {
+pub(crate) fn focus_address(app: &AppHandle) {
     if let Some(ui) = app.get_webview(UI_LABEL) {
         let _ = ui.set_focus();
     }
     let _ = app.emit_to(UI_LABEL, "focus-address", ());
 }
 
-fn focus_find(app: &AppHandle) {
+pub(crate) fn focus_find(app: &AppHandle) {
     if active_tab_is_internal(app) {
         return;
     }
@@ -1794,220 +1107,6 @@ fn focus_find(app: &AppHandle) {
     let _ = app.emit_to(UI_LABEL, "focus-find", ());
 }
 
-#[tauri::command]
-fn tab_select_index(app: AppHandle, index: usize) -> Result<(), String> {
-    let next_id = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.select_by_index(index))
-        .map_err(|e| e.to_string())?;
-    let Some(id) = next_id else {
-        return Ok(());
-    };
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        show_only_active_tab(&app, &window, id);
-    }
-    emit_tabs_snapshot(&app);
-    Ok(())
-}
-
-#[tauri::command]
-fn zoom_adjust(app: AppHandle, delta: i8) -> Result<(), String> {
-    if active_tab_is_internal(&app) {
-        return Ok(());
-    }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(move |platform| {
-                use webkit2gtk::WebViewExt;
-                let view = platform.inner();
-                let next = if delta == 0 {
-                    1.0
-                } else {
-                    let current = view.zoom_level();
-                    (current + (delta as f64) * ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX)
-                };
-                view.set_zoom_level(next);
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (content, delta, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn find_in_page(app: AppHandle, query: String) -> Result<(), String> {
-    if active_tab_is_internal(&app) {
-        return Ok(());
-    }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(move |platform| {
-                use webkit2gtk::{FindControllerExt, FindOptions, WebViewExt};
-                if let Some(controller) = platform.inner().find_controller() {
-                    if query.is_empty() {
-                        controller.search_finish();
-                    } else {
-                        let opts = FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND;
-                        controller.search(&query, opts.bits(), 1000);
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (content, query);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn find_next(app: AppHandle) -> Result<(), String> {
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::{FindControllerExt, WebViewExt};
-                if let Some(controller) = platform.inner().find_controller() {
-                    controller.search_next();
-                }
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = content;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn find_previous(app: AppHandle) -> Result<(), String> {
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::{FindControllerExt, WebViewExt};
-                if let Some(controller) = platform.inner().find_controller() {
-                    controller.search_previous();
-                }
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = content;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn find_finish(app: AppHandle) -> Result<(), String> {
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::{FindControllerExt, WebViewExt};
-                if let Some(controller) = platform.inner().find_controller() {
-                    controller.search_finish();
-                }
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = content;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn stop_loading(app: AppHandle) -> Result<(), String> {
-    if active_tab_is_internal(&app) {
-        return Ok(());
-    }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::WebViewExt;
-                platform.inner().stop_loading();
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = content;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn tab_cycle(app: AppHandle, forward: bool) -> Result<(), String> {
-    let next_id = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.cycle(forward))
-        .map_err(|e| e.to_string())?;
-    let Some(id) = next_id else {
-        return Ok(());
-    };
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        show_only_active_tab(&app, &window, id);
-    }
-    emit_tabs_snapshot(&app);
-    Ok(())
-}
 
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2165,389 +1264,7 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
 #[cfg(not(target_os = "linux"))]
 fn attach_shortcuts(_window: &Window, _app: AppHandle) {}
 
-#[tauri::command]
-fn tab_switch(app: AppHandle, id: u64) -> Result<(), String> {
-    let switched = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.switch(id))
-        .map_err(|e| e.to_string())?;
-    if !switched {
-        return Ok(());
-    }
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        show_only_active_tab(&app, &window, id);
-    }
-    emit_tabs_snapshot(&app);
-    Ok(())
-}
 
-#[tauri::command]
-fn folder_create(app: AppHandle, name: String) -> Result<tabs::TabFolder, String> {
-    let folder = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.folder_create(name))
-        .map_err(|e| e.to_string())?;
-    emit_tabs_snapshot(&app);
-    Ok(folder)
-}
-
-#[tauri::command]
-fn folder_rename(app: AppHandle, id: u64, name: String) -> Result<(), String> {
-    let changed = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.folder_rename(id, name))
-        .map_err(|e| e.to_string())?;
-    if changed {
-        emit_tabs_snapshot(&app);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn folder_toggle(app: AppHandle, id: u64) -> Result<(), String> {
-    let changed = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.folder_toggle(id).is_some())
-        .map_err(|e| e.to_string())?;
-    if changed {
-        emit_tabs_snapshot(&app);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn folder_delete(app: AppHandle, id: u64) -> Result<(), String> {
-    let changed = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.folder_delete(id))
-        .map_err(|e| e.to_string())?;
-    if changed {
-        emit_tabs_snapshot(&app);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn tab_move_to_folder(
-    app: AppHandle,
-    tab_id: u64,
-    folder_id: Option<u64>,
-) -> Result<(), String> {
-    let changed = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.tab_move_to_folder(tab_id, folder_id))
-        .map_err(|e| e.to_string())?;
-    if changed {
-        emit_tabs_snapshot(&app);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn shortcut_add(
-    app: AppHandle,
-    title: String,
-    url: String,
-) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.add_shortcut(&title, &url)?;
-            Ok::<_, String>(store.snapshot())
-        })
-        .map_err(|e| e.to_string())??;
-    emit_library_snapshot(&app);
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn shortcut_remove(app: AppHandle, id: u64) -> Result<storage::LibrarySnapshot, String> {
-    let snapshot = app
-        .state::<LibraryState>()
-        .0
-        .lock()
-        .map(|mut store| {
-            store.remove_shortcut(id);
-            store.snapshot()
-        })
-        .map_err(|e| e.to_string())?;
-    emit_library_snapshot(&app);
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn tab_toggle_pin(app: AppHandle, id: u64) -> Result<(), String> {
-    app.state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.toggle_pin(id))
-        .map_err(|e| e.to_string())?;
-    emit_tabs_snapshot(&app);
-    Ok(())
-}
-
-#[tauri::command]
-fn tab_duplicate(app: AppHandle, id: u64) -> Result<(), String> {
-    let dup_info = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|store| store.get(id).map(|t| (t.url.clone(), t.folder_id)))
-        .map_err(|e| e.to_string())?;
-    let Some((url, folder_id)) = dup_info else {
-        return Ok(());
-    };
-    let target = if url.is_empty() { None } else { Some(url) };
-    let _ = tab_create(app, target, folder_id)?;
-    Ok(())
-}
-
-#[tauri::command]
-fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
-    let reopened = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.reopen_closed())
-        .map_err(|e| e.to_string())?;
-    let Some(tab) = reopened else {
-        return Ok(());
-    };
-    let url = tab.url.clone();
-    if !url.is_empty() {
-        navigate(app, url)?;
-    } else {
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            sync_layout(&app, &window);
-        }
-        emit_tabs_snapshot(&app);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
-    let is_pinned = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .ok()
-        .and_then(|store| store.get(id).map(|t| t.pinned))
-        .unwrap_or(false);
-    if is_pinned {
-        return Ok(());
-    }
-    let closed = app
-        .state::<TabsState>()
-        .0
-        .lock()
-        .map(|mut store| store.close(id))
-        .map_err(|e| e.to_string())?;
-    let Some(result) = closed else {
-        return Ok(());
-    };
-
-    if let Ok(mut guard) = app.state::<FilterState>().0.lock() {
-        guard.gate.clear_if_tab(id);
-    }
-
-    if result.closed_had_webview {
-        let label = tabs::TabStore::webview_label(id);
-        content_blocker::remove_webview(&label);
-        remove_native_webview(&label);
-        if let Some(webview) = app.get_webview(&label) {
-            let _ = webview.close();
-        }
-    }
-
-    if let Some(window) = app.get_window(WINDOW_LABEL) {
-        show_only_active_tab(&app, &window, result.active_tab_id);
-    }
-    emit_tabs_snapshot(&app);
-    Ok(())
-}
-
-#[tauri::command]
-fn navigate(app: AppHandle, url: String) -> Result<(), String> {
-    let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
-    if is_blank_url(&url) {
-        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
-            if let Some(tab) = store.get_mut(tab_id) {
-                tab.url.clear();
-                tab.title.clear();
-                tab.loading = false;
-                tab.can_go_back = false;
-                tab.can_go_forward = false;
-                tab.favicon = None;
-            }
-        }
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            hide_all_tabs(&app, &window);
-            sync_layout(&app, &window);
-        }
-        emit_tabs_snapshot(&app);
-        return Ok(());
-    }
-    if let Some(internal) = normalize_internal_url(&url) {
-        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
-            if let Some(tab) = store.get_mut(tab_id) {
-                tab.url = internal.to_string();
-                tab.title = internal_tab_title(internal).to_string();
-                tab.loading = false;
-                tab.can_go_back = false;
-                tab.can_go_forward = false;
-            }
-        }
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            sync_layout(&app, &window);
-        }
-        emit_tabs_snapshot(&app);
-        return Ok(());
-    }
-
-    let target = resolve_target_url(&url, search_engine(&app))
-        .ok_or_else(|| "invalid url".to_string())?;
-    let was_internal = active_tab_is_internal(&app);
-    let label = tabs::TabStore::webview_label(tab_id);
-
-    if let Some(content) = app.get_webview(&label) {
-        let deferred = if !is_initial_nav_released(&app) {
-            app.state::<FilterState>()
-                .0
-                .lock()
-                .map(|mut guard| guard.gate.queue_or_update(tab_id, target.clone()))
-                .unwrap_or(false)
-        } else {
-            false
-        };
-        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
-            if let Some(tab) = store.get_mut(tab_id) {
-                tab.url = target.to_string();
-                if was_internal {
-                    tab.title.clear();
-                }
-                tab.loading = true;
-            }
-        }
-        if was_internal {
-            if let Some(window) = app.get_window(WINDOW_LABEL) {
-                show_only_active_tab(&app, &window, tab_id);
-            }
-        }
-        emit_tabs_snapshot(&app);
-        if deferred {
-            return Ok(());
-        }
-        content.navigate(target).map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-
-    if was_internal {
-        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
-            if let Some(tab) = store.get_mut(tab_id) {
-                tab.url = target.to_string();
-                tab.title.clear();
-                tab.loading = true;
-            }
-        }
-        if let Some(window) = app.get_window(WINDOW_LABEL) {
-            sync_layout(&app, &window);
-        }
-    }
-    let window = app
-        .get_window(WINDOW_LABEL)
-        .ok_or_else(|| "window not found".to_string())?;
-    create_tab_webview(&app, &window, tab_id, target)
-}
-
-#[tauri::command]
-fn go_back(app: AppHandle) -> Result<(), String> {
-    if active_tab_is_internal(&app) {
-        return Ok(());
-    }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::WebViewExt;
-                platform.inner().go_back();
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        content
-            .eval("window.history.back()")
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn go_forward(app: AppHandle) -> Result<(), String> {
-    if active_tab_is_internal(&app) {
-        return Ok(());
-    }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    #[cfg(target_os = "linux")]
-    {
-        content
-            .with_webview(|platform| {
-                use webkit2gtk::WebViewExt;
-                platform.inner().go_forward();
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        content
-            .eval("window.history.forward()")
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn reload(app: AppHandle) -> Result<(), String> {
-    if active_tab_is_internal(&app) {
-        return Ok(());
-    }
-    let Some(tab_id) = active_tab_id(&app) else {
-        return Ok(());
-    };
-    let label = tabs::TabStore::webview_label(tab_id);
-    let Some(content) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    content.reload().map_err(|e| e.to_string())
-}
 
 pub fn run() {
     tauri::Builder::default()
@@ -2668,6 +1385,9 @@ pub fn run() {
                     }
                     WindowEvent::CloseRequested { .. } => {
                         persist_session(&app_handle, true);
+                        if let Ok(mut store) = app_handle.state::<LibraryState>().0.lock() {
+                            store.flush_history();
+                        }
                     }
                     _ => {}
                 }
@@ -2682,54 +1402,54 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_settings,
-            update_settings,
-            set_search_engine,
-            refresh_filters,
-            get_filter_lists_info,
-            clear_filter_cache,
-            get_custom_filters,
-            save_custom_filters,
-            get_tab_position,
-            set_tab_position,
-            set_ui_overlay,
-            get_downloads,
-            download_cancel,
-            downloads_open_dir,
-            get_library_state,
-            get_suggestions,
-            bookmark_toggle,
-            bookmark_remove,
-            history_list,
-            history_delete,
-            bookmark_list,
-            history_clear,
-            get_tabs_state,
-            tab_create,
-            tab_switch,
-            tab_cycle,
-            tab_select_index,
-            zoom_adjust,
-            find_in_page,
-            find_next,
-            find_previous,
-            find_finish,
-            stop_loading,
-            folder_create,
-            folder_rename,
-            folder_toggle,
-            folder_delete,
-            tab_move_to_folder,
-            shortcut_add,
-            shortcut_remove,
-            tab_toggle_pin,
-            tab_duplicate,
-            tab_reopen_closed,
-            tab_close,
-            navigate,
-            go_back,
-            go_forward,
-            reload
+            commands::get_settings,
+            commands::update_settings,
+            commands::set_search_engine,
+            commands::refresh_filters,
+            commands::get_filter_lists_info,
+            commands::clear_filter_cache,
+            commands::get_custom_filters,
+            commands::save_custom_filters,
+            commands::get_tab_position,
+            commands::set_tab_position,
+            commands::set_ui_overlay,
+            commands::get_downloads,
+            commands::download_cancel,
+            commands::downloads_open_dir,
+            commands::get_library_state,
+            commands::get_suggestions,
+            commands::bookmark_toggle,
+            commands::bookmark_remove,
+            commands::history_list,
+            commands::history_delete,
+            commands::bookmark_list,
+            commands::history_clear,
+            commands::get_tabs_state,
+            commands::tab_create,
+            commands::tab_switch,
+            commands::tab_cycle,
+            commands::tab_select_index,
+            commands::zoom_adjust,
+            commands::find_in_page,
+            commands::find_next,
+            commands::find_previous,
+            commands::find_finish,
+            commands::stop_loading,
+            commands::folder_create,
+            commands::folder_rename,
+            commands::folder_toggle,
+            commands::folder_delete,
+            commands::tab_move_to_folder,
+            commands::shortcut_add,
+            commands::shortcut_remove,
+            commands::tab_toggle_pin,
+            commands::tab_duplicate,
+            commands::tab_reopen_closed,
+            commands::tab_close,
+            commands::navigate,
+            commands::go_back,
+            commands::go_forward,
+            commands::reload,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -2737,11 +1457,8 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        compute_layout, is_blank_url, resolve_target_url, InitialNavGate, CHROME_TOP_HEIGHT,
-        SIDEBAR_WIDTH, TOOLBAR_HEIGHT,
-    };
-    use crate::settings::{SearchEngine, TabPosition};
+    use super::{is_blank_url, resolve_target_url, InitialNavGate};
+    use crate::settings::SearchEngine;
     use tauri::Url;
 
     #[test]
@@ -2755,34 +1472,7 @@ mod tests {
     }
 
     #[test]
-    fn computes_top_and_left_tab_layouts() {
-        let top = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, false);
-        assert_eq!(top.ui_width, 1200.0);
-        assert_eq!(top.ui_height, CHROME_TOP_HEIGHT);
-        assert_eq!(top.content_x, 0.0);
-        assert_eq!(top.content_y, CHROME_TOP_HEIGHT);
-        assert_eq!(top.content_width, 1200.0);
-        assert_eq!(top.content_height, 800.0 - CHROME_TOP_HEIGHT);
-
-        let left = compute_layout(1200.0, 800.0, TabPosition::Left, 200.0, false);
-        assert_eq!(left.ui_width, 1200.0);
-        assert_eq!(left.ui_height, 800.0);
-        assert_eq!(left.content_x, SIDEBAR_WIDTH);
-        assert_eq!(left.content_y, TOOLBAR_HEIGHT + 200.0);
-        assert_eq!(left.content_width, 1200.0 - SIDEBAR_WIDTH);
-        assert_eq!(left.content_height, 800.0 - TOOLBAR_HEIGHT - 200.0);
-
-        let internal = compute_layout(1200.0, 800.0, TabPosition::Top, 0.0, true);
-        assert_eq!(internal.ui_width, 1200.0);
-        assert_eq!(internal.ui_height, 800.0);
-        assert_eq!(internal.content_height, 0.0);
-
-        let tiny = compute_layout(0.0, 0.0, TabPosition::Left, 0.0, false);
-        assert!(tiny.content_x >= 0.0);
-        assert!(tiny.content_y >= 0.0);
-        assert!(tiny.content_width >= 0.0);
-        assert!(tiny.content_height >= 0.0);
-
+    fn detects_blank_urls() {
         assert!(is_blank_url(""));
         assert!(is_blank_url("  about:blank  "));
         assert!(is_blank_url("ABOUT:BLANK"));

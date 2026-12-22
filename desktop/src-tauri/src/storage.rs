@@ -1,14 +1,16 @@
 use std::collections::HashSet;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+
+use crate::persist;
 
 const MAX_HISTORY: usize = 2000;
 const HISTORY_FILE: &str = "history.json";
 const BOOKMARKS_FILE: &str = "bookmarks.json";
 const SHORTCUTS_FILE: &str = "shortcuts.json";
+const HISTORY_THROTTLE: Duration = Duration::from_secs(1);
 
 fn default_one() -> u32 {
     1
@@ -60,6 +62,8 @@ pub struct LibraryStore {
     history: Vec<HistoryEntry>,
     bookmarks: Vec<BookmarkEntry>,
     shortcuts: Vec<ShortcutEntry>,
+    history_dirty: bool,
+    history_last_saved: Option<Instant>,
 }
 
 impl Default for LibraryStore {
@@ -79,26 +83,6 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
-    let Ok(content) = fs::read_to_string(path) else {
-        return T::default();
-    };
-    serde_json::from_str(&content).unwrap_or_default()
-}
-
-fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let body = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })
-}
-
 impl LibraryStore {
     pub fn memory() -> Self {
         Self {
@@ -106,32 +90,55 @@ impl LibraryStore {
             history: Vec::new(),
             bookmarks: Vec::new(),
             shortcuts: Vec::new(),
+            history_dirty: false,
+            history_last_saved: None,
         }
     }
 
     pub fn load(dir: PathBuf) -> Self {
-        let history = read_json(&dir.join(HISTORY_FILE));
-        let bookmarks = read_json(&dir.join(BOOKMARKS_FILE));
-        let shortcuts = read_json(&dir.join(SHORTCUTS_FILE));
+        let history = persist::read_json_or_default(&dir.join(HISTORY_FILE));
+        let bookmarks = persist::read_json_or_default(&dir.join(BOOKMARKS_FILE));
+        let shortcuts = persist::read_json_or_default(&dir.join(SHORTCUTS_FILE));
         Self {
             dir: Some(dir),
             history,
             bookmarks,
             shortcuts,
+            history_dirty: false,
+            history_last_saved: None,
         }
     }
 
-    fn save_history(&self) {
+    fn save_history(&mut self) {
         if let Some(dir) = &self.dir {
-            if let Err(err) = write_json(&dir.join(HISTORY_FILE), &self.history) {
+            if let Err(err) = persist::write_json_atomic(&dir.join(HISTORY_FILE), &self.history) {
                 eprintln!("library history write error: {err}");
+                return;
             }
+        }
+        self.history_dirty = false;
+        self.history_last_saved = Some(Instant::now());
+    }
+
+    fn mark_history_dirty(&mut self) {
+        self.history_dirty = true;
+        let should_flush = self
+            .history_last_saved
+            .is_none_or(|last| last.elapsed() >= HISTORY_THROTTLE);
+        if should_flush {
+            self.save_history();
+        }
+    }
+
+    pub fn flush_history(&mut self) {
+        if self.history_dirty {
+            self.save_history();
         }
     }
 
     fn save_bookmarks(&self) {
         if let Some(dir) = &self.dir {
-            if let Err(err) = write_json(&dir.join(BOOKMARKS_FILE), &self.bookmarks) {
+            if let Err(err) = persist::write_json_atomic(&dir.join(BOOKMARKS_FILE), &self.bookmarks) {
                 eprintln!("library bookmarks write error: {err}");
             }
         }
@@ -139,7 +146,7 @@ impl LibraryStore {
 
     fn save_shortcuts(&self) {
         if let Some(dir) = &self.dir {
-            if let Err(err) = write_json(&dir.join(SHORTCUTS_FILE), &self.shortcuts) {
+            if let Err(err) = persist::write_json_atomic(&dir.join(SHORTCUTS_FILE), &self.shortcuts) {
                 eprintln!("library shortcuts write error: {err}");
             }
         }
@@ -234,7 +241,7 @@ impl LibraryStore {
             },
         );
         self.history.truncate(MAX_HISTORY);
-        self.save_history();
+        self.mark_history_dirty();
         true
     }
 
@@ -402,6 +409,7 @@ mod tests {
         assert!(suggestions[0].is_bookmark);
         assert_eq!(suggestions[0].title, "Example Site");
 
+        store.flush_history();
         let reloaded = LibraryStore::load(dir.clone());
         assert_eq!(reloaded.snapshot().history.len(), 2);
         assert_eq!(reloaded.snapshot().history[0].url, "https://docs.rs/");

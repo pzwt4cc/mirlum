@@ -1,5 +1,6 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+use crate::persist;
 
 use serde::{Deserialize, Serialize};
 
@@ -98,19 +99,6 @@ impl Default for SettingsStore {
     }
 }
 
-fn write_atomic(path: &Path, settings: &AppSettings) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let body = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })
-}
-
 impl SettingsStore {
     pub fn memory() -> Self {
         Self {
@@ -121,10 +109,7 @@ impl SettingsStore {
 
     pub fn load(dir: PathBuf) -> Self {
         let path = dir.join(SETTINGS_FILE);
-        let settings = fs::read_to_string(&path)
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default();
+        let settings = persist::read_json_or_default(&path);
         Self {
             path: Some(path),
             settings,
@@ -133,7 +118,7 @@ impl SettingsStore {
 
     fn save(&self) {
         if let Some(path) = &self.path {
-            if let Err(err) = write_atomic(path, &self.settings) {
+            if let Err(err) = persist::write_json_atomic(path, &self.settings) {
                 eprintln!("settings write error: {err}");
             }
         }

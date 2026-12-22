@@ -26,3 +26,8 @@ gobject-sys = "0.22.9"
 gtk = "0.19.0"
 webkit2gtk = { version = "3.1.0", features = ["v2_24"] }
 webkit2gtk-sys = { version = "3.1.0", features = ["v2_24"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

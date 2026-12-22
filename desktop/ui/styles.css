@@ -118,6 +118,11 @@ body {
     left: 220px;
 }
 
+.chrome[data-tab-position="left"] .find-bar {
+    top: 48px;
+    left: 220px;
+}
+
 .chrome[data-tab-position="left"] .library-panel,
 .chrome[data-tab-position="left"] .settings-panel {
     grid-column: 2;
@@ -318,6 +323,39 @@ body {
     opacity: 1;
 }
 
+.find-bar {
+    position: fixed;
+    top: 82px;
+    left: 0;
+    right: 0;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    height: 40px;
+    padding: 0 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.find-input {
+    width: 240px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    outline: none;
+}
+
+.find-input:focus {
+    border-color: var(--accent);
+}
+
 .suggestions {
     position: fixed;
     top: 82px;
@@ -334,6 +372,7 @@ body {
     max-height: calc(100% - 82px);
 }
 
+.find-bar[hidden],
 .suggestions[hidden],
 .library-panel[hidden],
 .settings-panel[hidden],

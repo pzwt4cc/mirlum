@@ -1174,6 +1174,16 @@ fn focus_address(app: &AppHandle) {
     let _ = app.emit_to(UI_LABEL, "focus-address", ());
 }
 
+fn focus_find(app: &AppHandle) {
+    if active_tab_is_internal(app) {
+        return;
+    }
+    if let Some(ui) = app.get_webview(UI_LABEL) {
+        let _ = ui.set_focus();
+    }
+    let _ = app.emit_to(UI_LABEL, "focus-find", ());
+}
+
 #[tauri::command]
 fn tab_select_index(app: AppHandle, index: usize) -> Result<(), String> {
     let next_id = app
@@ -1223,6 +1233,122 @@ fn zoom_adjust(app: AppHandle, delta: i8) -> Result<(), String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (content, delta, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn find_in_page(app: AppHandle, query: String) -> Result<(), String> {
+    if active_tab_is_internal(&app) {
+        return Ok(());
+    }
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    {
+        content
+            .with_webview(move |platform| {
+                use webkit2gtk::{FindControllerExt, FindOptions, WebViewExt};
+                if let Some(controller) = platform.inner().find_controller() {
+                    if query.is_empty() {
+                        controller.search_finish();
+                    } else {
+                        let opts = FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND;
+                        controller.search(&query, opts.bits(), 1000);
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (content, query);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn find_next(app: AppHandle) -> Result<(), String> {
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    {
+        content
+            .with_webview(|platform| {
+                use webkit2gtk::{FindControllerExt, WebViewExt};
+                if let Some(controller) = platform.inner().find_controller() {
+                    controller.search_next();
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = content;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn find_previous(app: AppHandle) -> Result<(), String> {
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    {
+        content
+            .with_webview(|platform| {
+                use webkit2gtk::{FindControllerExt, WebViewExt};
+                if let Some(controller) = platform.inner().find_controller() {
+                    controller.search_previous();
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = content;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn find_finish(app: AppHandle) -> Result<(), String> {
+    let Some(tab_id) = active_tab_id(&app) else {
+        return Ok(());
+    };
+    let label = tabs::TabStore::webview_label(tab_id);
+    let Some(content) = app.get_webview(&label) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    {
+        content
+            .with_webview(|platform| {
+                use webkit2gtk::{FindControllerExt, WebViewExt};
+                if let Some(controller) = platform.inner().find_controller() {
+                    controller.search_finish();
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = content;
     }
     Ok(())
 }
@@ -1281,6 +1407,7 @@ enum ShortcutAction {
     CycleTab(bool),
     SelectTab(usize),
     FocusAddress,
+    Find,
     Reload,
     GoBack,
     GoForward,
@@ -1333,6 +1460,7 @@ fn match_shortcut(key: gdk::keys::Key, state: gdk::ModifierType) -> Option<Short
             keys::t | keys::Cyrillic_ie => Some(ShortcutAction::NewTab),
             keys::w | keys::Cyrillic_tse => Some(ShortcutAction::CloseTab),
             keys::l | keys::Cyrillic_de => Some(ShortcutAction::FocusAddress),
+            keys::f | keys::Cyrillic_a => Some(ShortcutAction::Find),
             keys::r | keys::Cyrillic_ka => Some(ShortcutAction::Reload),
             _ => None,
         };
@@ -1384,6 +1512,7 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
                 let _ = tab_select_index(app_handle, index);
             }
             ShortcutAction::FocusAddress => focus_address(&app_handle),
+            ShortcutAction::Find => focus_find(&app_handle),
             ShortcutAction::Reload => {
                 let _ = reload(app_handle);
             }
@@ -1688,6 +1817,10 @@ pub fn run() {
             tab_cycle,
             tab_select_index,
             zoom_adjust,
+            find_in_page,
+            find_next,
+            find_previous,
+            find_finish,
             stop_loading,
             tab_close,
             navigate,
@@ -1770,6 +1903,8 @@ mod tests {
         );
         assert_eq!(match_shortcut(keys::w, ctrl_num), Some(ShortcutAction::CloseTab));
         assert_eq!(match_shortcut(keys::l, ctrl_num), Some(ShortcutAction::FocusAddress));
+        assert_eq!(match_shortcut(keys::f, ctrl_num), Some(ShortcutAction::Find));
+        assert_eq!(match_shortcut(keys::Cyrillic_a, ctrl_num), Some(ShortcutAction::Find));
         assert_eq!(match_shortcut(keys::r, ctrl_num), Some(ShortcutAction::Reload));
         assert_eq!(match_shortcut(keys::Tab, ctrl_num), Some(ShortcutAction::CycleTab(true)));
         assert_eq!(

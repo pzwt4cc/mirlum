@@ -6,6 +6,7 @@ const INTERNAL_BOOKMARKS = "mirlum://bookmarks";
 const INTERNAL_SETTINGS = "mirlum://settings";
 const SUGGESTION_ROW_HEIGHT = 42;
 const SUGGESTION_MAX_HEIGHT = 268;
+const FIND_BAR_HEIGHT = 40;
 
 const chrome = document.getElementById("chrome");
 const tabPositionBtn = document.getElementById("tab-position-btn");
@@ -19,6 +20,11 @@ const libraryBtn = document.getElementById("library-btn");
 const progressBar = document.getElementById("progress-bar");
 const tabList = document.getElementById("tab-list");
 const newTabBtn = document.getElementById("new-tab-btn");
+const findBar = document.getElementById("find-bar");
+const findInput = document.getElementById("find-input");
+const findPrevBtn = document.getElementById("find-prev-btn");
+const findNextBtn = document.getElementById("find-next-btn");
+const findCloseBtn = document.getElementById("find-close-btn");
 const suggestionsBox = document.getElementById("suggestions");
 const libraryPanel = document.getElementById("library-panel");
 const libraryTabBookmarks = document.getElementById("library-tab-bookmarks");
@@ -44,6 +50,7 @@ let activeTabTitle = "";
 let library = { history: [], bookmarks: [] };
 let activeInternalPage = "";
 let activeTabLoading = false;
+let findOpen = false;
 let escapeHandledAt = 0;
 let activeLibraryTab = "history";
 let suggestions = [];
@@ -127,11 +134,35 @@ function syncOverlayHeight() {
   if (suggestions.length > 0) {
     height = Math.min(SUGGESTION_MAX_HEIGHT, suggestions.length * SUGGESTION_ROW_HEIGHT + 12);
     suggestionsBox.style.height = `${height}px`;
+  } else if (findOpen) {
+    height = FIND_BAR_HEIGHT;
   }
   if (height !== lastOverlayHeight) {
     lastOverlayHeight = height;
     invoke("set_ui_overlay", { height }).catch(() => {});
   }
+}
+
+function openFindBar() {
+  if (internalPageForUrl(currentUrl) !== "") {
+    return;
+  }
+  hideSuggestions();
+  findOpen = true;
+  findBar.hidden = false;
+  syncOverlayHeight();
+  findInput.focus();
+  findInput.select();
+}
+
+function closeFindBar() {
+  if (!findOpen) {
+    return;
+  }
+  findOpen = false;
+  findBar.hidden = true;
+  invoke("find_finish").catch(() => {});
+  syncOverlayHeight();
 }
 
 function syncInternalPage(url) {
@@ -210,6 +241,9 @@ function renderTabs(snapshot) {
   }
   tabs = snapshot.tabs;
   const activeId = snapshot.active_tab_id;
+  if (activeTabId !== null && activeId !== activeTabId && findOpen) {
+    closeFindBar();
+  }
   activeTabId = activeId;
   tabList.replaceChildren();
 
@@ -473,6 +507,10 @@ function handleEscape() {
     hideSuggestions();
     return true;
   }
+  if (findOpen) {
+    closeFindBar();
+    return true;
+  }
   if (activeTabLoading) {
     invoke("stop_loading").catch(() => {});
     return true;
@@ -482,6 +520,10 @@ function handleEscape() {
 
 listen("focus-address", () => {
   focusAddress();
+});
+
+listen("focus-find", () => {
+  openFindBar();
 });
 
 listen("escape-pressed", () => {
@@ -517,6 +559,9 @@ document.addEventListener("keydown", (event) => {
   } else if (ctrl && !event.shiftKey && (key === "l" || key === "д")) {
     event.preventDefault();
     focusAddress();
+  } else if (ctrl && !event.shiftKey && (key === "f" || key === "а")) {
+    event.preventDefault();
+    openFindBar();
   } else if (ctrl && !event.shiftKey && (key === "r" || key === "к")) {
     event.preventDefault();
     setLoading(true);
@@ -618,6 +663,33 @@ libraryTabHistory.addEventListener("click", () => {
 
 librarySearch.addEventListener("input", () => {
   renderLibrary();
+});
+
+findInput.addEventListener("input", () => {
+  invoke("find_in_page", { query: findInput.value }).catch(() => {});
+});
+
+findInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    invoke(event.shiftKey ? "find_previous" : "find_next").catch(() => {});
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeFindBar();
+  }
+});
+
+findPrevBtn.addEventListener("click", () => {
+  invoke("find_previous").catch(() => {});
+});
+
+findNextBtn.addEventListener("click", () => {
+  invoke("find_next").catch(() => {});
+});
+
+findCloseBtn.addEventListener("click", () => {
+  closeFindBar();
 });
 
 historyClearBtn.addEventListener("click", () => {

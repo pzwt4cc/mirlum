@@ -123,7 +123,7 @@
   const tr = (key) => t(key, lang);
 
   $effect(() => {
-    if (pendingRenameFolderId !== null && tabPosition === "left") {
+    if (pendingRenameFolderId !== null) {
       const target = folders.find((f) => f.id === pendingRenameFolderId);
       if (target) {
         pendingRenameFolderId = null;
@@ -235,6 +235,10 @@
   }
 
   async function startFolderRename(folder) {
+    if (openFolderId === folder.id) {
+      openFolderId = null;
+      updateMenuState();
+    }
     renamingFolderId = folder.id;
     renameValue = folder.name;
     await tick();
@@ -338,29 +342,31 @@
   }
 
   function openFolderContextMenu(folder, event) {
+    event.preventDefault();
     event.stopPropagation();
+    if (openFolderId !== null && openFolderId !== folder.id) {
+      openFolderId = null;
+      updateMenuState();
+    }
     openContextMenu(
       event,
       [
         {
-          label: t("newTabInFolder", lang),
-          icon: "plus",
-          action: () => createNewTab(folder.id),
-        },
-        {
+          id: "ctx-folder-rename",
           label: t("renameFolder", lang),
           icon: "pencil",
           action: () => startFolderRename(folder),
         },
         { type: "separator" },
         {
+          id: "ctx-folder-delete",
           label: t("deleteFolder", lang),
           icon: "trash",
           danger: true,
           action: () => invoke("folder_delete", { id: folder.id }).catch(() => {}),
         },
       ],
-      { needsOverlay: false }
+      { needsOverlay: tabPosition === "top" }
     );
   }
 
@@ -381,7 +387,7 @@
   }
 
   function onDragStart(tab, event) {
-    if (tab.pinned || tabPosition !== "left") {
+    if (tab.pinned || customizing) {
       event.preventDefault();
       return;
     }
@@ -561,7 +567,7 @@
     tabindex="0"
     aria-selected={tab.id === activeTabId}
     title={tabLabel(tab, tabLabels)}
-    draggable={!tab.pinned && tabPosition === "left"}
+    draggable={!tab.pinned && !customizing}
     onclick={() => {
       if (tab.id !== activeTabId) invoke("tab_switch", { id: tab.id }).catch(() => {});
     }}
@@ -624,21 +630,67 @@
   </div>
 {/snippet}
 
+{#snippet folderRenameInput(folder)}
+  <input
+    class="folder-rename-input"
+    type="text"
+    maxlength="60"
+    bind:this={renameInputEl}
+    bind:value={renameValue}
+    onclick={(event) => event.stopPropagation()}
+    onkeydown={(event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        finishFolderRename(folder.id, true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finishFolderRename(folder.id, false);
+      }
+    }}
+    onblur={() => finishFolderRename(folder.id, true)}
+  />
+{/snippet}
+
 {#snippet topTabsAnchor()}
   <div id="folder-chips" class="folder-chips" aria-label={t("folders", lang)} hidden={folders.length === 0} bind:this={folderChipsEl}>
     {#each folders as folder (folder.id)}
-      <button
-        type="button"
-        class={["folder-chip", (tabsByFolder.get(folder.id) || []).some((tab) => tab.id === activeTabId) && "has-active", openFolderId === folder.id && "open"]}
+      <div
+        role="button"
+        tabindex="0"
+        class={["folder-chip", (tabsByFolder.get(folder.id) || []).some((tab) => tab.id === activeTabId) && "has-active", openFolderId === folder.id && "open", dragOverFolderId === folder.id && "drag-over"]}
         data-folder-id={folder.id}
-        onclick={(event) => toggleFolderChip(folder, event)}
+        title={folder.name}
+        onclick={(event) => {
+          if (renamingFolderId !== folder.id) toggleFolderChip(folder, event);
+        }}
+        onkeydown={(event) => {
+          if ((event.key === "Enter" || event.key === " ") && renamingFolderId !== folder.id) {
+            event.preventDefault();
+            toggleFolderChip(folder, event);
+          }
+        }}
+        ondragover={(event) => {
+          if (dragTabId === null) return;
+          event.preventDefault();
+          dragOverFolderId = folder.id;
+        }}
+        ondragleave={() => {
+          if (dragOverFolderId === folder.id) dragOverFolderId = null;
+        }}
+        ondrop={(event) => dropOnFolder(folder.id, event)}
+        oncontextmenu={(event) => {
+          if (renamingFolderId === folder.id) return;
+          openFolderContextMenu(folder, event);
+        }}
       >
-        <Icon name="folder" />
-        <span class="folder-chip-name">{folder.name}</span>
-        {#if (tabsByFolder.get(folder.id) || []).length > 0}
-          <span class="folder-chip-count">{(tabsByFolder.get(folder.id) || []).length}</span>
+        <Icon name={openFolderId === folder.id ? "folderOpen" : "folder"} />
+        {#if renamingFolderId === folder.id}
+          {@render folderRenameInput(folder)}
+        {:else}
+          <span class="folder-chip-name">{folder.name}</span>
         {/if}
-      </button>
+      </div>
     {/each}
   </div>
 
@@ -680,6 +732,7 @@
             class={["folder-header", dragOverFolderId === folder.id && "drag-over"]}
             role="button"
             tabindex="0"
+            title={folder.name}
             onclick={() => {
               if (renamingFolderId !== folder.id) {
                 invoke("folder_toggle", { id: folder.id }).catch(() => {});
@@ -705,81 +758,14 @@
               openFolderContextMenu(folder, event);
             }}
           >
-            <span class="folder-chevron">
-              <Icon name="chevronDown" />
-            </span>
             <span class="folder-icon">
               <Icon name={folder.collapsed ? "folder" : "folderOpen"} />
             </span>
             {#if renamingFolderId === folder.id}
-              <input
-                class="folder-rename-input"
-                type="text"
-                maxlength="60"
-                bind:this={renameInputEl}
-                bind:value={renameValue}
-                onclick={(event) => event.stopPropagation()}
-                onkeydown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    finishFolderRename(folder.id, true);
-                  } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    finishFolderRename(folder.id, false);
-                  }
-                }}
-                onblur={() => finishFolderRename(folder.id, true)}
-              />
+              {@render folderRenameInput(folder)}
             {:else}
-              <span
-                class="folder-name"
-                role="presentation"
-                ondblclick={(event) => {
-                  event.stopPropagation();
-                  startFolderRename(folder);
-                }}
-              >{folder.name}</span>
+              <span class="folder-name">{folder.name}</span>
             {/if}
-            <span class="folder-count">{(tabsByFolder.get(folder.id) || []).length}</span>
-            <div class="folder-actions">
-              <button
-                class="icon-btn folder-action-btn"
-                type="button"
-                title={t("newTabInFolder", lang)}
-                aria-label={t("newTabInFolder", lang)}
-                onclick={(event) => {
-                  event.stopPropagation();
-                  createNewTab(folder.id);
-                }}
-              >
-                <Icon name="plus" />
-              </button>
-              <button
-                class="icon-btn folder-action-btn"
-                type="button"
-                title={t("renameFolder", lang)}
-                aria-label={t("renameFolder", lang)}
-                onclick={(event) => {
-                  event.stopPropagation();
-                  startFolderRename(folder);
-                }}
-              >
-                <Icon name="pencil" />
-              </button>
-              <button
-                class="icon-btn folder-action-btn"
-                type="button"
-                title={t("deleteFolder", lang)}
-                aria-label={t("deleteFolder", lang)}
-                onclick={(event) => {
-                  event.stopPropagation();
-                  invoke("folder_delete", { id: folder.id }).catch(() => {});
-                }}
-              >
-                <Icon name="trash" />
-              </button>
-            </div>
           </div>
           <div class="folder-children">
             <div class="folder-children-inner">
@@ -1146,32 +1132,5 @@
         </button>
       </div>
     {/each}
-    <div class="ctx-divider"></div>
-    <button
-      class="ctx-item"
-      type="button"
-      role="menuitem"
-      onclick={() => {
-        const fid = openFolder.id;
-        hideMenus();
-        createNewTab(fid);
-      }}
-    >
-      <Icon name="plus" />
-      <span class="ctx-item-label">{t("newTabInFolder", lang)}</span>
-    </button>
-    <button
-      class="ctx-item"
-      type="button"
-      role="menuitem"
-      onclick={() => {
-        const fid = openFolder.id;
-        hideMenus();
-        invoke("folder_delete", { id: fid }).catch(() => {});
-      }}
-    >
-      <Icon name="trash" />
-      <span class="ctx-item-label">{t("deleteFolder", lang)}</span>
-    </button>
   </div>
 {/if}

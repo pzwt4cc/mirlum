@@ -139,17 +139,21 @@ svg * {
     width: 14px;
     height: 14px;
     color: var(--text-muted);
+    flex-shrink: 0;
 }
 
 .folder-chip-name {
+    flex: 1 1 0;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.folder-chip-count {
-    font-size: 11px;
-    color: var(--text-muted);
+.folder-chip .folder-rename-input {
+    width: 108px;
+    min-width: 72px;
+    height: 20px;
 }
 
 .folder-chip:hover,
@@ -163,6 +167,11 @@ svg * {
     background: var(--bg-active);
     border-color: var(--border-strong);
     color: var(--text-primary);
+}
+
+.folder-chip.drag-over {
+    background: var(--bg-active);
+    border-color: var(--border-focus);
 }
 
 .chrome[data-tab-position="left"] {
@@ -272,9 +281,9 @@ svg * {
 .folder-header {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     height: 30px;
-    padding: 0 4px 0 6px;
+    padding: 0 8px;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -294,26 +303,6 @@ svg * {
 .folder-header.drag-over {
     background: var(--bg-active);
     border-color: var(--border-focus);
-}
-
-.folder-chevron {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    color: var(--text-muted);
-    transform: rotate(0deg);
-    transition: transform var(--t-med) var(--ease);
-}
-
-.folder-chevron svg {
-    width: 14px;
-    height: 14px;
-}
-
-.folder-group.collapsed .folder-chevron {
-    transform: rotate(-90deg);
 }
 
 .folder-icon {
@@ -351,44 +340,6 @@ svg * {
     font-family: var(--font-ui);
     font-size: 12px;
     outline: none;
-}
-
-.folder-count {
-    font-size: 11px;
-    color: var(--text-muted);
-    flex-shrink: 0;
-    padding-right: 2px;
-    transition: opacity var(--t-fast) var(--ease);
-}
-
-.folder-actions {
-    display: flex;
-    align-items: center;
-    gap: 1px;
-    opacity: 0;
-    flex-shrink: 0;
-    transition: opacity var(--t-fast) var(--ease);
-}
-
-.folder-header:hover .folder-actions,
-.folder-header:focus-within .folder-actions {
-    opacity: 1;
-}
-
-.folder-header:hover .folder-count,
-.folder-header:focus-within .folder-count {
-    display: none;
-}
-
-.folder-action-btn {
-    width: 20px;
-    height: 20px;
-    border-radius: var(--radius-xs);
-}
-
-.folder-action-btn svg {
-    width: 14px;
-    height: 14px;
 }
 
 .folder-children {
@@ -1904,7 +1855,8 @@ svg * {
 .library-tab:focus-visible,
 .newtab-tile:focus-visible,
 .ctx-item:focus-visible,
-.folder-chip:focus-visible {
+.folder-chip:focus-visible,
+.folder-header:focus-visible {
     outline: none;
     border-color: var(--border-focus);
 }

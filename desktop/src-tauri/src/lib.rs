@@ -1,5 +1,6 @@
 pub mod adblock;
 pub mod content_blocker;
+pub mod downloads;
 pub mod filter_lists;
 pub mod settings;
 pub mod storage;
@@ -90,6 +91,9 @@ struct UiOverlay(Mutex<f64>);
 #[derive(Default)]
 struct FilterSyncBusy(AtomicBool);
 
+#[derive(Default)]
+struct DownloadsState(Mutex<downloads::DownloadStore>);
+
 #[derive(Clone, Serialize)]
 struct FilterStatus {
     busy: bool,
@@ -109,6 +113,7 @@ fn normalize_internal_url(raw: &str) -> Option<&'static str> {
         "mirlum://history" => Some("mirlum://history"),
         "mirlum://bookmarks" => Some("mirlum://bookmarks"),
         "mirlum://settings" => Some("mirlum://settings"),
+        "mirlum://downloads" => Some("mirlum://downloads"),
         _ => None,
     }
 }
@@ -122,6 +127,7 @@ fn internal_tab_title(url: &str) -> &'static str {
         "mirlum://history" => "History",
         "mirlum://bookmarks" => "Bookmarks",
         "mirlum://settings" => "Settings",
+        "mirlum://downloads" => "Downloads",
         _ => "Mirlum",
     }
 }
@@ -306,6 +312,141 @@ fn sync_layout(app: &AppHandle, window: &Window) {
             let _ = content.set_size(LogicalSize::new(layout.content_width, layout.content_height));
         }
     }
+}
+
+fn emit_downloads_snapshot(app: &AppHandle) {
+    let snapshot = app
+        .state::<DownloadsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| store.snapshot());
+    if let Some(snapshot) = snapshot {
+        let _ = app.emit_to(UI_LABEL, "downloads-state", snapshot);
+    }
+}
+
+fn downloads_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Ok(dir) = app.path().download_dir() {
+        return Ok(dir);
+    }
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("downloads"))
+}
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    static HOOKED_CONTEXTS: std::cell::RefCell<std::collections::HashSet<usize>> = Default::default();
+    static ACTIVE_DOWNLOADS: std::cell::RefCell<HashMap<u64, webkit2gtk::Download>> = Default::default();
+}
+
+#[cfg(target_os = "linux")]
+fn hook_context_downloads(app: AppHandle, context: &webkit2gtk::WebContext) {
+    use glib::object::ObjectType;
+    use webkit2gtk::{DownloadExt, URIResponseExt, WebContextExt};
+
+    let key = context.as_ptr() as usize;
+    let inserted = HOOKED_CONTEXTS.with(|set| set.borrow_mut().insert(key));
+    if !inserted {
+        return;
+    }
+    if context.favicon_database_directory().is_none() {
+        if let Ok(cache) = app.path().app_cache_dir() {
+            let fav_dir = cache.join("favicons");
+            let _ = std::fs::create_dir_all(&fav_dir);
+            context.set_favicon_database_directory(fav_dir.to_str());
+        }
+    }
+    context.connect_download_started(move |_ctx, download| {
+        let dl_app = app.clone();
+        let dl_id = std::rc::Rc::new(std::cell::Cell::new(0u64));
+        let id_for_decide = dl_id.clone();
+        let app_for_decide = dl_app.clone();
+        download.connect_decide_destination(move |dl, suggested| {
+            let Ok(dir) = downloads_dir(&app_for_decide) else {
+                return false;
+            };
+            let _ = std::fs::create_dir_all(&dir);
+            let dest = downloads::unique_destination(&dir, suggested);
+            let Some(file_url) = Url::from_file_path(&dest).ok() else {
+                return false;
+            };
+            let filename = dest
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("download")
+                .to_string();
+            dl.set_destination(file_url.as_str());
+            let path_str = dest.to_string_lossy().to_string();
+            let id = app_for_decide
+                .state::<DownloadsState>()
+                .0
+                .lock()
+                .map(|mut store| store.start(filename, path_str))
+                .unwrap_or(0);
+            id_for_decide.set(id);
+            if id != 0 {
+                ACTIVE_DOWNLOADS.with(|map| {
+                    map.borrow_mut().insert(id, dl.clone());
+                });
+                emit_downloads_snapshot(&app_for_decide);
+            }
+            true
+        });
+        let id_for_progress = dl_id.clone();
+        let app_for_progress = dl_app.clone();
+        download.connect_received_data(move |dl, _len| {
+            let id = id_for_progress.get();
+            if id == 0 {
+                return;
+            }
+            let total = dl.response().map(|r| r.content_length()).unwrap_or(0);
+            let progress = dl.estimated_progress();
+            let received = if total > 0 {
+                (total as f64 * progress) as u64
+            } else {
+                0
+            };
+            if let Ok(mut store) = app_for_progress.state::<DownloadsState>().0.lock() {
+                store.update_progress(id, received, total, progress);
+            }
+            emit_downloads_snapshot(&app_for_progress);
+        });
+        let id_for_done = dl_id.clone();
+        let app_for_done = dl_app.clone();
+        download.connect_finished(move |_dl| {
+            let id = id_for_done.get();
+            if id == 0 {
+                return;
+            }
+            ACTIVE_DOWNLOADS.with(|map| {
+                map.borrow_mut().remove(&id);
+            });
+            if let Ok(mut store) = app_for_done.state::<DownloadsState>().0.lock() {
+                store.set_status(id, "done");
+            }
+            emit_downloads_snapshot(&app_for_done);
+        });
+        let id_for_fail = dl_id;
+        let app_for_fail = dl_app;
+        download.connect_failed(move |_dl, err| {
+            let id = id_for_fail.get();
+            if id == 0 {
+                return;
+            }
+            ACTIVE_DOWNLOADS.with(|map| {
+                map.borrow_mut().remove(&id);
+            });
+            let status = if err.message().to_ascii_lowercase().contains("cancel") {
+                "canceled"
+            } else {
+                "failed"
+            };
+            if let Ok(mut store) = app_for_fail.state::<DownloadsState>().0.lock() {
+                store.set_status(id, status);
+            }
+            emit_downloads_snapshot(&app_for_fail);
+        });
+    });
 }
 
 fn emit_library_snapshot(app: &AppHandle) {
@@ -821,6 +962,40 @@ fn create_tab_webview(
             use webkit2gtk::{URIRequestExt, WebViewExt};
             let view = platform.inner();
             let app_for_create = create_app.clone();
+            use gtk::prelude::WidgetExt;
+            use webkit2gtk::{FaviconDatabaseExt, HitTestResultExt, WebContextExt};
+            if let Some(context) = view.context() {
+                hook_context_downloads(app_for_create.clone(), &context);
+            }
+            let app_for_fav = app_for_create.clone();
+            view.connect_favicon_notify(move |wv| {
+                let page_uri = wv.uri().map(|g| g.to_string()).unwrap_or_default();
+                let fav_uri = wv
+                    .context()
+                    .and_then(|ctx| ctx.favicon_database())
+                    .and_then(|db| db.favicon_uri(&page_uri))
+                    .map(|g| g.to_string());
+                if let Ok(mut store) = app_for_fav.state::<TabsState>().0.lock() {
+                    if let Some(tab) = store.get_mut(tab_id) {
+                        if tab.favicon != fav_uri {
+                            tab.favicon = fav_uri;
+                        } else {
+                            return;
+                        }
+                    }
+                }
+                emit_tabs_snapshot(&app_for_fav);
+            });
+            let app_for_hover = app_for_create.clone();
+            view.connect_mouse_target_changed(move |wv, hit, _mods| {
+                let uri = if hit.context_is_link() {
+                    hit.link_uri().map(|g| g.to_string())
+                } else {
+                    None
+                };
+                wv.set_tooltip_text(uri.as_deref());
+                let _ = app_for_hover.emit_to(UI_LABEL, "hover-url", uri.unwrap_or_default());
+            });
             view.connect_create(move |_wv, action| {
                 let uri = action
                     .request()
@@ -1052,6 +1227,47 @@ fn set_ui_overlay(app: AppHandle, height: f64) -> Result<(), String> {
     }
     if let Some(window) = app.get_window(WINDOW_LABEL) {
         sync_layout(&app, &window);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_downloads(app: AppHandle) -> Result<Vec<downloads::DownloadItem>, String> {
+    app.state::<DownloadsState>()
+        .0
+        .lock()
+        .map(|store| store.snapshot())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn download_cancel(app: AppHandle, id: u64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app.run_on_main_thread(move || {
+            use webkit2gtk::DownloadExt;
+            if let Some(dl) = ACTIVE_DOWNLOADS.with(|map| map.borrow().get(&id).cloned()) {
+                dl.cancel();
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, id);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn downloads_open_dir(app: AppHandle) -> Result<(), String> {
+    let dir = downloads_dir(&app)?;
+    let _ = std::fs::create_dir_all(&dir);
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -1846,6 +2062,7 @@ pub fn run() {
         .manage(LibraryState::default())
         .manage(UiOverlay::default())
         .manage(FilterSyncBusy::default())
+        .manage(DownloadsState::default())
         .setup(|app| {
             if let Ok(data_dir) = app.path().app_data_dir() {
                 if let Ok(mut guard) = app.state::<SettingsState>().0.lock() {
@@ -1899,6 +2116,9 @@ pub fn run() {
             get_tab_position,
             set_tab_position,
             set_ui_overlay,
+            get_downloads,
+            download_cancel,
+            downloads_open_dir,
             get_library_state,
             get_suggestions,
             bookmark_toggle,

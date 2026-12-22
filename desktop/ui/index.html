@@ -51,6 +51,13 @@
               <path d="M12 3.5l2.6 5.27 5.82.85-4.21 4.1.99 5.79L12 16.77l-5.2 2.74.99-5.79-4.21-4.1 5.82-.85z" />
             </svg>
           </button>
+          <button id="downloads-btn" class="icon-btn" type="button" aria-label="Downloads" title="Downloads" aria-expanded="false" aria-controls="downloads-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v12" />
+              <path d="M7 11l5 5 5-5" />
+              <path d="M5 20h14" />
+            </svg>
+          </button>
           <button id="library-btn" class="icon-btn" type="button" aria-label="History and bookmarks" title="History and bookmarks" aria-expanded="false" aria-controls="library-panel">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 6h16" />
@@ -116,6 +123,16 @@
         </div>
         <div id="library-list" class="library-list" role="list"></div>
         <p id="library-empty" class="library-empty" hidden></p>
+      </section>
+      <section id="downloads-panel" class="library-panel" aria-label="Downloads" hidden>
+        <div class="library-header">
+          <span class="settings-title">Downloads</span>
+          <div class="library-header-actions">
+            <button id="downloads-open-btn" class="text-btn" type="button">Open folder</button>
+          </div>
+        </div>
+        <div id="downloads-list" class="library-list" role="list"></div>
+        <p id="downloads-empty" class="library-empty" hidden>No downloads yet</p>
       </section>
       <section id="settings-panel" class="settings-panel" aria-label="Settings" hidden>
         <div class="library-header">

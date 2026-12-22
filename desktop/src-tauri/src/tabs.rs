@@ -10,6 +10,7 @@ pub struct TabInfo {
     pub can_go_forward: bool,
     pub has_webview: bool,
     pub pinned: bool,
+    pub favicon: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -64,6 +65,7 @@ impl TabStore {
             can_go_forward: false,
             has_webview: false,
             pinned: false,
+            favicon: None,
         }
     }
 

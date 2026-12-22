@@ -4,6 +4,7 @@ const { listen } = window.__TAURI__.event;
 const INTERNAL_HISTORY = "mirlum://history";
 const INTERNAL_BOOKMARKS = "mirlum://bookmarks";
 const INTERNAL_SETTINGS = "mirlum://settings";
+const INTERNAL_DOWNLOADS = "mirlum://downloads";
 const SUGGESTION_ROW_HEIGHT = 42;
 const SUGGESTION_MAX_HEIGHT = 268;
 const FIND_BAR_HEIGHT = 40;
@@ -17,6 +18,11 @@ const backBtn = document.getElementById("back-btn");
 const forwardBtn = document.getElementById("forward-btn");
 const reloadBtn = document.getElementById("reload-btn");
 const bookmarkBtn = document.getElementById("bookmark-btn");
+const downloadsBtn = document.getElementById("downloads-btn");
+const downloadsPanel = document.getElementById("downloads-panel");
+const downloadsOpenBtn = document.getElementById("downloads-open-btn");
+const downloadsList = document.getElementById("downloads-list");
+const downloadsEmpty = document.getElementById("downloads-empty");
 const libraryBtn = document.getElementById("library-btn");
 const progressBar = document.getElementById("progress-bar");
 const tabList = document.getElementById("tab-list");
@@ -57,6 +63,7 @@ let tabs = [];
 let activeTabId = null;
 let activeTabTitle = "";
 let library = { history: [], bookmarks: [] };
+let downloads = [];
 let activeInternalPage = "";
 let activeTabLoading = false;
 let findOpen = false;
@@ -75,7 +82,7 @@ function isHttpUrl(url) {
 
 function internalPageForUrl(url) {
   const normalized = (url || "").trim().replace(/\/+$/, "").toLowerCase();
-  if (normalized === INTERNAL_HISTORY || normalized === INTERNAL_BOOKMARKS || normalized === INTERNAL_SETTINGS) {
+  if (normalized === INTERNAL_HISTORY || normalized === INTERNAL_BOOKMARKS || normalized === INTERNAL_SETTINGS || normalized === INTERNAL_DOWNLOADS) {
     return normalized;
   }
   return "";
@@ -249,17 +256,24 @@ function syncInternalPage(url) {
 
   const isLibrary = nextPage === INTERNAL_HISTORY || nextPage === INTERNAL_BOOKMARKS;
   const isSettings = nextPage === INTERNAL_SETTINGS;
+  const isDownloads = nextPage === INTERNAL_DOWNLOADS;
 
   newtabPage.hidden = !isNewTab;
   libraryPanel.hidden = !isLibrary;
   settingsPanel.hidden = !isSettings;
+  downloadsPanel.hidden = !isDownloads;
   if (isNewTab) {
     renderNewTabGrid();
+  }
+  if (isDownloads) {
+    renderDownloads();
   }
   libraryBtn.classList.toggle("active", isLibrary);
   libraryBtn.setAttribute("aria-expanded", String(isLibrary));
   settingsBtn.classList.toggle("active", isSettings);
   settingsBtn.setAttribute("aria-expanded", String(isSettings));
+  downloadsBtn.classList.toggle("active", isDownloads);
+  downloadsBtn.setAttribute("aria-expanded", String(isDownloads));
 
   if (isLibrary) {
     activeLibraryTab = nextPage === INTERNAL_BOOKMARKS ? "bookmarks" : "history";
@@ -344,6 +358,19 @@ function renderTabs(snapshot) {
       const pinDot = document.createElement("span");
       pinDot.className = "tab-pin-dot";
       item.append(pinDot);
+    } else if (tab.favicon && isHttpUrl(tab.favicon)) {
+      const fav = document.createElement("img");
+      fav.className = "tab-favicon";
+      fav.alt = "";
+      fav.src = tab.favicon;
+      fav.addEventListener("error", () => {
+        fav.replaceWith(Object.assign(document.createElement("span"), { className: "tab-favicon-placeholder" }));
+      });
+      item.append(fav);
+    } else if (isHttpUrl(tab.url || "")) {
+      const placeholder = document.createElement("span");
+      placeholder.className = "tab-favicon-placeholder";
+      item.append(placeholder);
     }
 
     const titleSpan = document.createElement("span");
@@ -553,6 +580,58 @@ function renderLibrary() {
   }
 }
 
+function renderDownloads() {
+  const hasActive = downloads.some((d) => d.status === "downloading");
+  downloadsBtn.classList.toggle("has-badge", hasActive);
+  downloadsList.replaceChildren();
+  if (downloads.length === 0) {
+    downloadsEmpty.hidden = false;
+    return;
+  }
+  downloadsEmpty.hidden = true;
+  for (const dl of downloads) {
+    const row = document.createElement("div");
+    row.className = "library-row";
+    row.setAttribute("role", "listitem");
+    const text = document.createElement("div");
+    text.className = "entry-text";
+    const title = document.createElement("span");
+    title.className = "entry-title";
+    title.textContent = dl.filename;
+    const meta = document.createElement("span");
+    meta.className = "entry-url";
+    const pct = Math.round((dl.progress || 0) * 100);
+    meta.textContent = dl.status === "downloading" ? `${pct}%` : dl.status;
+    text.append(title, meta);
+    if (dl.status === "downloading") {
+      const bar = document.createElement("div");
+      bar.className = "download-progress";
+      const fill = document.createElement("div");
+      fill.className = "download-progress-fill";
+      fill.style.width = `${pct}%`;
+      bar.append(fill);
+      text.append(bar);
+    }
+    row.append(text);
+    if (dl.status === "downloading") {
+      const cancelBtn = document.createElement("button");
+      cancelBtn.className = "text-btn";
+      cancelBtn.type = "button";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.addEventListener("click", () => {
+        invoke("download_cancel", { id: dl.id }).catch(() => {});
+      });
+      row.append(cancelBtn);
+    }
+    downloadsList.append(row);
+  }
+}
+
+function applyDownloads(list) {
+  downloads = Array.isArray(list) ? list : [];
+  renderDownloads();
+}
+
 function applyLibraryState(snapshot) {
   if (!snapshot) {
     return;
@@ -608,6 +687,10 @@ listen("settings-state", ({ payload }) => {
 
 listen("filters-status", ({ payload }) => {
   applyFilterStatus(payload);
+});
+
+listen("downloads-state", ({ payload }) => {
+  applyDownloads(payload);
 });
 
 function handleEscape() {
@@ -733,6 +816,14 @@ bookmarkBtn.addEventListener("click", () => {
   invoke("bookmark_toggle", { url: currentUrl, title: activeTabTitle })
     .then(applyLibraryState)
     .catch(() => {});
+});
+
+downloadsBtn.addEventListener("click", () => {
+  openInternalTab(INTERNAL_DOWNLOADS);
+});
+
+downloadsOpenBtn.addEventListener("click", () => {
+  invoke("downloads_open_dir").catch(() => {});
 });
 
 libraryBtn.addEventListener("click", () => {
@@ -943,4 +1034,7 @@ invoke("get_settings")
   .catch(() => {});
 invoke("get_library_state")
   .then(applyLibraryState)
+  .catch(() => {});
+invoke("get_downloads")
+  .then(applyDownloads)
   .catch(() => {});

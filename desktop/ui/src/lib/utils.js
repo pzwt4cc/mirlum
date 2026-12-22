@@ -21,6 +21,7 @@ export const UI_SCALE_OPTIONS = [
   { value: 1, label: "100%" },
   { value: 1.1, label: "110%" },
   { value: 1.25, label: "125%" },
+  { value: 1.5, label: "150%" },
 ];
 
 export const PAGE_ZOOM_OPTIONS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3].map(

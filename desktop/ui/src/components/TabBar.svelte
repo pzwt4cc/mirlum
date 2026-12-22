@@ -401,6 +401,8 @@
     const items = (tabsByFolder.get(folder.id) || []).map((tab) => ({
       id: tab.id,
       label: tabLabel(tab, tabLabels),
+      url: tab.url || "",
+      favicon: tab.favicon || null,
       active: tab.id === activeTabId,
       unloaded: Boolean(tab.unloaded),
       close_tooltip: tab.url ? t("unloadTab", lang) : t("closeTab", lang),
@@ -1156,7 +1158,14 @@
     style:left={`${folderDropdownPos.x}px`}
     style:top={`${folderDropdownPos.y}px`}
   >
-    <div class="ctx-label">{openFolder.name}</div>
+    <div class="folder-dropdown-header">
+      <Icon name="folder" />
+      <span class="folder-dropdown-title">{openFolder.name}</span>
+      <span class="folder-dropdown-count">{openFolderTabs.length}</span>
+    </div>
+    {#if openFolderTabs.length > 0}
+      <div class="folder-dropdown-divider" role="separator"></div>
+    {/if}
     {#each openFolderTabs as tab (tab.id)}
       <div
         role="none"

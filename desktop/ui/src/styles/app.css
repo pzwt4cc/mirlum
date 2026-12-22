@@ -119,9 +119,9 @@ svg * {
 .folder-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     height: 28px;
-    padding: 0 9px;
+    padding: 0 10px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
@@ -131,7 +131,7 @@ svg * {
     line-height: 1;
     cursor: pointer;
     flex-shrink: 0;
-    max-width: 140px;
+    max-width: 150px;
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 
@@ -153,6 +153,7 @@ svg * {
 .folder-chip-sep {
     width: 1px;
     height: 12px;
+    margin: 0 2px;
     background: var(--border-strong);
     flex-shrink: 0;
 }
@@ -160,10 +161,10 @@ svg * {
 .folder-chip-tab {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 140px;
+    max-width: 150px;
     color: var(--text-secondary);
 }
 
@@ -200,7 +201,7 @@ svg * {
 }
 
 .folder-chip.has-active {
-    max-width: 280px;
+    max-width: 300px;
     background: var(--bg-active);
     border-color: var(--border-subtle);
     color: var(--text-primary);
@@ -484,32 +485,94 @@ svg * {
 }
 
 .folder-dropdown {
+    min-width: 240px;
+    max-width: 320px;
     padding: 6px;
+    border-radius: 10px;
     gap: 2px;
 }
 
-.folder-dropdown .ctx-label {
-    padding: 4px 10px 6px;
-    font-weight: 500;
+.folder-dropdown-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px 8px;
+    color: var(--text-primary);
+}
+
+.folder-dropdown-header svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.folder-dropdown-title {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.folder-dropdown-count {
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.folder-dropdown-divider {
+    height: 1px;
+    margin: 0 6px 4px;
+    background: var(--border-subtle);
 }
 
 .folder-dropdown-row {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding-right: 2px;
-    border-radius: var(--radius-sm);
+    gap: 8px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 6px;
+    transition: background-color var(--t-fast) var(--ease);
+}
+
+.folder-dropdown-row:hover {
+    background: var(--bg-surface-hover);
+}
+
+.folder-dropdown-row.active {
+    background: var(--bg-active);
+    box-shadow: inset 2px 0 0 var(--text-muted);
+}
+
+.folder-dropdown-open {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 32px;
+    padding: 0;
+    gap: 8px;
+    font-size: 13px;
+    background: transparent;
+}
+
+.folder-dropdown-open:hover:not(:disabled) {
+    background: transparent;
 }
 
 .folder-dropdown-row.active .folder-dropdown-open {
     color: var(--text-primary);
-    background: var(--bg-active);
 }
 
-.folder-dropdown-open {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 0 8px 0 10px;
+.folder-dropdown-row .tab-icon,
+.folder-dropdown-row .tab-favicon,
+.folder-dropdown-row .tab-monogram {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    flex-shrink: 0;
 }
 
 .folder-dropdown-close {
@@ -517,8 +580,8 @@ svg * {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-xs);
@@ -530,12 +593,12 @@ svg * {
 }
 
 .folder-dropdown-close svg {
-    width: 13px;
-    height: 13px;
+    width: 12px;
+    height: 12px;
 }
 
 .folder-dropdown-close:hover {
-    background: var(--accent-soft);
+    background: var(--bg-surface-hover);
     color: var(--text-primary);
     opacity: 1;
 }

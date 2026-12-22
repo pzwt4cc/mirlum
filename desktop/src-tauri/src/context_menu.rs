@@ -52,40 +52,77 @@ menu.mirlum-context-menu {
     min-height: 1px;
     margin: 4px 6px;
 }
-.mirlum-context-menu menuitem.mirlum-menu-header,
-.mirlum-context-menu menuitem.mirlum-menu-header:disabled,
-.mirlum-context-menu menuitem.mirlum-menu-header label,
-.mirlum-context-menu menuitem.mirlum-menu-header:disabled label {
-    color: #9a9a9a;
+menu.mirlum-folder-menu {
+    min-width: 240px;
+    border-radius: 10px;
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+}
+menu.mirlum-folder-menu separator {
+    background-color: rgba(255, 255, 255, 0.08);
+    min-height: 1px;
+    margin: 0 6px 4px;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled {
+    padding: 6px 10px 8px;
+    margin: 0;
+    min-height: 18px;
+    background-color: transparent;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header .mirlum-folder-header-title,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-header-title {
+    color: #e4e4e4;
+    font-size: 12px;
+    font-weight: 600;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header .mirlum-folder-header-count,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-header-count {
+    color: #828282;
     font-size: 11px;
     font-weight: 500;
-    padding: 4px 10px 4px;
-    min-height: 16px;
 }
-.mirlum-context-menu menuitem.mirlum-folder-item {
-    padding: 5px 8px 5px 10px;
-    min-height: 22px;
-}
-.mirlum-context-menu menuitem.mirlum-folder-item.is-active {
-    background-color: #2c2c2c;
-    color: #f0f0f0;
-}
-.mirlum-context-menu menuitem.mirlum-folder-item.is-active:hover {
-    background-color: #343434;
-    color: #f0f0f0;
-}
-.mirlum-context-menu menuitem.mirlum-folder-item.is-unloaded label {
-    color: #8a8a8a;
-}
-.mirlum-context-menu .mirlum-folder-dot {
-    color: #b8b8b8;
-    font-size: 11px;
-    min-width: 10px;
-}
-.mirlum-context-menu .mirlum-folder-close {
-    color: #7d7d7d;
+menu.mirlum-folder-menu menuitem.mirlum-folder-item {
+    padding: 0 10px;
+    margin: 1px 0;
+    min-height: 32px;
+    border-radius: 6px;
     font-size: 13px;
-    padding: 0 2px;
+    color: #d6d6d6;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item label {
+    font-size: 13px;
+    color: inherit;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item:hover {
+    background-color: #262626;
+    color: #f0f0f0;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item.is-active {
+    background-color: #2d2d2d;
+    color: #f2f2f2;
+    box-shadow: inset 2px 0 0 #b8b8b8;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item.is-active:hover {
+    background-color: #353535;
+    color: #ffffff;
+}
+menu.mirlum-folder-menu .mirlum-folder-row.is-unloaded {
+    opacity: 0.52;
+}
+menu.mirlum-folder-menu .mirlum-folder-favicon {
+    border-radius: 3px;
+}
+menu.mirlum-folder-menu .mirlum-folder-close-btn {
+    border-radius: 4px;
+    background-color: transparent;
+    padding: 2px;
+    opacity: 0.7;
+}
+menu.mirlum-folder-menu .mirlum-folder-close-btn.is-close-hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    opacity: 1;
 }
 "#;
 
@@ -135,40 +172,77 @@ menu.mirlum-context-menu {
     min-height: 1px;
     margin: 4px 6px;
 }
-.mirlum-context-menu menuitem.mirlum-menu-header,
-.mirlum-context-menu menuitem.mirlum-menu-header:disabled,
-.mirlum-context-menu menuitem.mirlum-menu-header label,
-.mirlum-context-menu menuitem.mirlum-menu-header:disabled label {
-    color: #666666;
+menu.mirlum-folder-menu {
+    min-width: 240px;
+    border-radius: 10px;
+    padding: 6px;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.14);
+}
+menu.mirlum-folder-menu separator {
+    background-color: rgba(0, 0, 0, 0.08);
+    min-height: 1px;
+    margin: 0 6px 4px;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled {
+    padding: 6px 10px 8px;
+    margin: 0;
+    min-height: 18px;
+    background-color: transparent;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header .mirlum-folder-header-title,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-header-title {
+    color: #1e1e1e;
+    font-size: 12px;
+    font-weight: 600;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header .mirlum-folder-header-count,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-header-count {
+    color: #6e6e6e;
     font-size: 11px;
     font-weight: 500;
-    padding: 4px 10px 4px;
-    min-height: 16px;
 }
-.mirlum-context-menu menuitem.mirlum-folder-item {
-    padding: 5px 8px 5px 10px;
-    min-height: 22px;
-}
-.mirlum-context-menu menuitem.mirlum-folder-item.is-active {
-    background-color: #e0e0dc;
-    color: #141414;
-}
-.mirlum-context-menu menuitem.mirlum-folder-item.is-active:hover {
-    background-color: #d6d6d2;
-    color: #141414;
-}
-.mirlum-context-menu menuitem.mirlum-folder-item.is-unloaded label {
-    color: #7a7a7a;
-}
-.mirlum-context-menu .mirlum-folder-dot {
-    color: #4a4a4a;
-    font-size: 11px;
-    min-width: 10px;
-}
-.mirlum-context-menu .mirlum-folder-close {
-    color: #7a7a7a;
+menu.mirlum-folder-menu menuitem.mirlum-folder-item {
+    padding: 0 10px;
+    margin: 1px 0;
+    min-height: 32px;
+    border-radius: 6px;
     font-size: 13px;
-    padding: 0 2px;
+    color: #2c2c2c;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item label {
+    font-size: 13px;
+    color: inherit;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item:hover {
+    background-color: #eaeae6;
+    color: #141414;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item.is-active {
+    background-color: #e2e2de;
+    color: #141414;
+    box-shadow: inset 2px 0 0 #4a4a4a;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item.is-active:hover {
+    background-color: #d8d8d4;
+    color: #111111;
+}
+menu.mirlum-folder-menu .mirlum-folder-row.is-unloaded {
+    opacity: 0.52;
+}
+menu.mirlum-folder-menu .mirlum-folder-favicon {
+    border-radius: 3px;
+}
+menu.mirlum-folder-menu .mirlum-folder-close-btn {
+    border-radius: 4px;
+    background-color: transparent;
+    padding: 2px;
+    opacity: 0.65;
+}
+menu.mirlum-folder-menu .mirlum-folder-close-btn.is-close-hover {
+    background-color: rgba(0, 0, 0, 0.1);
+    opacity: 1;
 }
 "#;
 
@@ -427,9 +501,127 @@ pub(crate) fn close_active_menu() {
 pub(crate) struct FolderPopupItem {
     pub id: u64,
     pub label: String,
+    pub url: String,
+    pub favicon: Option<String>,
     pub active: bool,
     pub unloaded: bool,
     pub close_tooltip: String,
+}
+
+#[cfg(target_os = "linux")]
+static FAVICON_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "linux")]
+fn favicon_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>> {
+    FAVICON_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(target_os = "linux")]
+fn svg_pixbuf(body: &str, color: &str, size: i32) -> Option<gdk::gdk_pixbuf::Pixbuf> {
+    use gdk::gdk_pixbuf::prelude::PixbufLoaderExt;
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
+    );
+    let loader = gdk::gdk_pixbuf::PixbufLoader::new();
+    loader.set_size(size, size);
+    loader.write(svg.as_bytes()).ok()?;
+    loader.close().ok()?;
+    loader.pixbuf()
+}
+
+#[cfg(target_os = "linux")]
+fn fallback_icon_body(url: &str) -> &'static str {
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("mirlum://settings") {
+        r#"<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>"#
+    } else if lower.starts_with("mirlum://history") {
+        r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#
+    } else if lower.starts_with("mirlum://bookmarks") {
+        r#"<path d="M12 3.5l2.6 5.27 5.82.85-4.21 4.1.99 5.79L12 16.77l-5.2 2.74.99-5.79-4.21-4.1 5.82-.85z"/>"#
+    } else if lower.starts_with("mirlum://downloads") {
+        r#"<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>"#
+    } else if lower.starts_with("http://") || lower.starts_with("https://") {
+        r#"<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>"#
+    } else {
+        r#"<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36Z"/>"#
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn decode_favicon_pixbuf(bytes: &[u8], size: i32) -> Option<gdk::gdk_pixbuf::Pixbuf> {
+    use gdk::gdk_pixbuf::prelude::PixbufLoaderExt;
+    let loader = gdk::gdk_pixbuf::PixbufLoader::new();
+    loader.set_size(size, size);
+    loader.write(bytes).ok()?;
+    loader.close().ok()?;
+    let pb = loader.pixbuf()?;
+    if pb.width() == size && pb.height() == size {
+        Some(pb)
+    } else {
+        pb.scale_simple(size, size, gdk::gdk_pixbuf::InterpType::Bilinear)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn load_cached_or_fetch_favicon(url: String, image: gtk::Image) {
+    use gtk::prelude::ImageExt;
+    if let Ok(cache) = favicon_cache().lock() {
+        if let Some(bytes) = cache.get(&url) {
+            if let Some(pb) = decode_favicon_pixbuf(bytes, 16) {
+                image.set_from_pixbuf(Some(&pb));
+            }
+            return;
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let agent = ureq::AgentBuilder::new()
+            .timeout(std::time::Duration::from_secs(3))
+            .build();
+        let Ok(resp) = agent.get(&url).call() else {
+            return;
+        };
+        let mut bytes = Vec::new();
+        if resp.into_reader().take(262_144).read_to_end(&mut bytes).is_err() || bytes.is_empty() {
+            return;
+        }
+        if let Ok(mut cache) = favicon_cache().lock() {
+            if cache.len() > 256 {
+                cache.clear();
+            }
+            cache.insert(url, bytes.clone());
+        }
+        let _ = tx.send(bytes);
+    });
+    let img_weak = glib::object::ObjectExt::downgrade(&image);
+    glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        let Some(img) = img_weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        match rx.try_recv() {
+            Ok(bytes) => {
+                if let Some(pb) = decode_favicon_pixbuf(&bytes, 16) {
+                    img.set_from_pixbuf(Some(&pb));
+                }
+                glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_favicon_url(entry: &FolderPopupItem) -> Option<String> {
+    if let Some(fav) = entry.favicon.as_deref() {
+        if fav.starts_with("http://") || fav.starts_with("https://") {
+            return Some(fav.to_string());
+        }
+    }
+    None
 }
 
 #[cfg(target_os = "linux")]
@@ -444,8 +636,8 @@ pub(crate) fn show_folder_popup(
     height: f64,
 ) -> bool {
     use gtk::prelude::{
-        BoxExt, ContainerExt, GtkMenuExt, GtkMenuItemExt, LabelExt, MenuShellExt,
-        StyleContextExt, WidgetExt,
+        BoxExt, ContainerExt, GtkMenuExt, GtkMenuItemExt, ImageExt, LabelExt, MenuShellExt,
+        StyleContextExt, WidgetExt, WidgetExtManual,
     };
     use tauri::Emitter;
 
@@ -459,11 +651,41 @@ pub(crate) fn show_folder_popup(
         apply_theme(theme);
         close_active_menu();
 
-        let menu = build_menu(&ui_view);
+        let (muted_color, close_color) = match theme {
+            Theme::Dark => ("#9a9a9a", "#8f8f8f"),
+            Theme::Light => ("#666666", "#6a6a6a"),
+        };
 
-        let header = gtk::MenuItem::with_label(&folder_name);
+        let menu = build_menu(&ui_view);
+        menu.style_context().add_class("mirlum-folder-menu");
+        menu.set_reserve_toggle_size(false);
+        menu.set_size_request(248, -1);
+
+        let header = gtk::MenuItem::new();
         header.set_sensitive(false);
         header.style_context().add_class("mirlum-menu-header");
+        let header_box = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+        let folder_icon = gtk::Image::new();
+        if let Some(pb) = svg_pixbuf(
+            r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#,
+            muted_color,
+            14,
+        ) {
+            folder_icon.set_from_pixbuf(Some(&pb));
+        }
+        let header_title = gtk::Label::new(Some(&folder_name));
+        header_title.style_context().add_class("mirlum-folder-header-title");
+        header_title.set_xalign(0.0);
+        header_title.set_hexpand(true);
+        header_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        header_title.set_max_width_chars(26);
+        let count_text = items.len().to_string();
+        let header_count = gtk::Label::new(Some(&count_text));
+        header_count.style_context().add_class("mirlum-folder-header-count");
+        header_box.pack_start(&folder_icon, false, false, 0);
+        header_box.pack_start(&header_title, true, true, 0);
+        header_box.pack_end(&header_count, false, false, 0);
+        header.add(&header_box);
         menu.append(&header);
 
         if !items.is_empty() {
@@ -476,25 +698,67 @@ pub(crate) fn show_folder_popup(
             if entry.active {
                 item.style_context().add_class("is-active");
             }
-            if entry.unloaded {
-                item.style_context().add_class("is-unloaded");
-            }
+
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let dot = gtk::Label::new(Some(if entry.active { "•" } else { "" }));
-            dot.style_context().add_class("mirlum-folder-dot");
-            dot.set_width_chars(1);
+            row.style_context().add_class("mirlum-folder-row");
+            if entry.unloaded {
+                row.style_context().add_class("is-unloaded");
+            }
+
+            let icon = gtk::Image::new();
+            icon.style_context().add_class("mirlum-folder-favicon");
+            icon.set_size_request(16, 16);
+            if let Some(pb) = svg_pixbuf(fallback_icon_body(&entry.url), muted_color, 16) {
+                icon.set_from_pixbuf(Some(&pb));
+            }
+            if let Some(fav_url) = resolve_favicon_url(&entry) {
+                load_cached_or_fetch_favicon(fav_url, icon.clone());
+            }
+
             let label = gtk::Label::new(Some(&entry.label));
             label.set_xalign(0.0);
             label.set_hexpand(true);
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            label.set_max_width_chars(30);
-            let close = gtk::Label::new(Some("×"));
-            close.style_context().add_class("mirlum-folder-close");
-            row.pack_start(&dot, false, false, 0);
+            label.set_max_width_chars(28);
+
+            let close_btn = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            close_btn.style_context().add_class("mirlum-folder-close-btn");
+            close_btn.set_size_request(20, 20);
+            close_btn.set_valign(gtk::Align::Center);
+            let close_icon = gtk::Image::new();
+            if let Some(pb) = svg_pixbuf(
+                r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
+                close_color,
+                12,
+            ) {
+                close_icon.set_from_pixbuf(Some(&pb));
+            }
+            close_btn.set_center_widget(Some(&close_icon));
+
+            row.pack_start(&icon, false, false, 0);
             row.pack_start(&label, true, true, 0);
-            row.pack_end(&close, false, false, 0);
+            row.pack_end(&close_btn, false, false, 0);
             item.add(&row);
             item.set_tooltip_text(Some(&entry.close_tooltip));
+            item.add_events(gdk::EventMask::POINTER_MOTION_MASK);
+
+            let close_hover = close_btn.clone();
+            item.connect_motion_notify_event(move |widget, event| {
+                let alloc = widget.allocation();
+                let on_close = event.position().0 >= alloc.width() as f64 - 30.0;
+                let ctx = close_hover.style_context();
+                if on_close {
+                    ctx.add_class("is-close-hover");
+                } else {
+                    ctx.remove_class("is-close-hover");
+                }
+                glib::Propagation::Proceed
+            });
+
+            let close_deselect = close_btn;
+            item.connect_deselect(move |_| {
+                close_deselect.style_context().remove_class("is-close-hover");
+            });
 
             let tab_id = entry.id;
             let app_switch = app_for_menu.clone();
@@ -510,7 +774,7 @@ pub(crate) fn show_folder_popup(
             item.connect_button_release_event(move |widget, event| {
                 let btn = event.button();
                 let alloc = widget.allocation();
-                let on_close = btn == 1 && event.position().0 >= alloc.width() as f64 - 28.0;
+                let on_close = btn == 1 && event.position().0 >= alloc.width() as f64 - 30.0;
                 if btn == 2 || on_close {
                     let next_app = app_close.clone();
                     glib::idle_add_local_once(move || {

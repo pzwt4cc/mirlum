@@ -723,24 +723,31 @@ pub(crate) fn show_folder_popup(
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
             label.set_max_width_chars(28);
 
-            let close_btn = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            close_btn.style_context().add_class("mirlum-folder-close-btn");
-            close_btn.set_size_request(26, 26);
-            close_btn.set_valign(gtk::Align::Center);
-            let close_icon = gtk::Image::new();
-            if let Some(pb) = svg_pixbuf(
-                r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
-                close_color,
-                13,
-            ) {
-                close_icon.set_from_pixbuf(Some(&pb));
-            }
-            close_btn.set_center_widget(Some(&close_icon));
-            close_btn.set_tooltip_text(Some(&entry.close_tooltip));
+            let close_btn = if !entry.unloaded {
+                let btn = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                btn.style_context().add_class("mirlum-folder-close-btn");
+                btn.set_size_request(26, 26);
+                btn.set_valign(gtk::Align::Center);
+                let close_icon = gtk::Image::new();
+                if let Some(pb) = svg_pixbuf(
+                    r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
+                    close_color,
+                    13,
+                ) {
+                    close_icon.set_from_pixbuf(Some(&pb));
+                }
+                btn.set_center_widget(Some(&close_icon));
+                btn.set_tooltip_text(Some(&entry.close_tooltip));
+                Some(btn)
+            } else {
+                None
+            };
 
             row.pack_start(&icon, false, false, 0);
             row.pack_start(&label, true, true, 0);
-            row.pack_end(&close_btn, false, false, 0);
+            if let Some(ref btn) = close_btn {
+                row.pack_end(btn, false, false, 0);
+            }
             item.add(&row);
             item.add_events(gdk::EventMask::POINTER_MOTION_MASK);
 
@@ -769,19 +776,23 @@ pub(crate) fn show_folder_popup(
                 if let Some(win) = widget.window() {
                     win.set_cursor(cursor_motion.as_ref());
                 }
-                let on_close = hit_test_close(widget, &close_hover, event.position());
-                let ctx = close_hover.style_context();
-                if on_close {
-                    ctx.add_class("is-close-hover");
-                } else {
-                    ctx.remove_class("is-close-hover");
+                if let Some(ref btn) = close_hover {
+                    let on_close = hit_test_close(widget, btn, event.position());
+                    let ctx = btn.style_context();
+                    if on_close {
+                        ctx.add_class("is-close-hover");
+                    } else {
+                        ctx.remove_class("is-close-hover");
+                    }
                 }
                 glib::Propagation::Proceed
             });
 
             let close_deselect = close_btn.clone();
             item.connect_deselect(move |widget| {
-                close_deselect.style_context().remove_class("is-close-hover");
+                if let Some(ref btn) = close_deselect {
+                    btn.style_context().remove_class("is-close-hover");
+                }
                 if let Some(win) = widget.window() {
                     win.set_cursor(None);
                 }
@@ -796,22 +807,23 @@ pub(crate) fn show_folder_popup(
                 });
             });
 
-            let app_close = app_for_menu.clone();
-            let menu_close = menu.clone();
-            let close_hit = close_btn;
-            item.connect_button_release_event(move |widget, event| {
-                let btn = event.button();
-                let on_close = btn == 1 && hit_test_close(widget, &close_hit, event.position());
-                if btn == 2 || on_close {
-                    let next_app = app_close.clone();
-                    glib::idle_add_local_once(move || {
-                        let _ = crate::commands::tab_close(next_app, tab_id);
-                    });
-                    menu_close.popdown();
-                    return glib::Propagation::Stop;
-                }
-                glib::Propagation::Proceed
-            });
+            if let Some(close_hit) = close_btn {
+                let app_close = app_for_menu.clone();
+                let menu_close = menu.clone();
+                item.connect_button_release_event(move |widget, event| {
+                    let btn = event.button();
+                    let on_close = btn == 1 && hit_test_close(widget, &close_hit, event.position());
+                    if btn == 2 || on_close {
+                        let next_app = app_close.clone();
+                        glib::idle_add_local_once(move || {
+                            let _ = crate::commands::tab_close(next_app, tab_id);
+                        });
+                        menu_close.popdown();
+                        return glib::Propagation::Stop;
+                    }
+                    glib::Propagation::Proceed
+                });
+            }
 
             menu.append(&item);
         }

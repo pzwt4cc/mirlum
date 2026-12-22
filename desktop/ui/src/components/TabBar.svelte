@@ -618,16 +618,16 @@
     title={tabLabel(tab, tabLabels)}
     draggable={!tab.pinned && !customizing}
     onclick={() => {
-      if (tab.id !== activeTabId) invoke("tab_switch", { id: tab.id }).catch(() => {});
+      if (tab.id !== activeTabId || tab.unloaded) invoke("tab_switch", { id: tab.id }).catch(() => {});
     }}
     onkeydown={(event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        if (tab.id !== activeTabId) invoke("tab_switch", { id: tab.id }).catch(() => {});
+        if (tab.id !== activeTabId || tab.unloaded) invoke("tab_switch", { id: tab.id }).catch(() => {});
       }
     }}
     onauxclick={(event) => {
-      if (event.button === 1 && !tab.pinned) {
+      if (event.button === 1 && !tab.pinned && !(tab.folder_id !== null && tab.unloaded)) {
         event.preventDefault();
         invoke("tab_close", { id: tab.id }).catch(() => {});
       }
@@ -662,7 +662,7 @@
       {/if}
     </span>
     <span class="tab-title">{tabLabel(tab, tabLabels)}</span>
-    {#if !tab.pinned}
+    {#if !tab.pinned && !(tab.folder_id !== null && tab.unloaded)}
       <button
         class="tab-close"
         type="button"
@@ -1187,18 +1187,20 @@
           <span class="tab-icon">{@render tabBadge(tab)}</span>
           <span class="ctx-item-label">{tabLabel(tab, tabLabels)}</span>
         </button>
-        <button
-          class="folder-dropdown-close"
-          type="button"
-          title={tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
-          aria-label={tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
-          onclick={(event) => {
-            event.stopPropagation();
-            invoke("tab_close", { id: tab.id }).catch(() => {});
-          }}
-        >
-          <Icon name="close" />
-        </button>
+        {#if !tab.unloaded}
+          <button
+            class="folder-dropdown-close"
+            type="button"
+            title={tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
+            aria-label={tab.url ? t("unloadTab", lang) : t("closeTab", lang)}
+            onclick={(event) => {
+              event.stopPropagation();
+              invoke("tab_close", { id: tab.id }).catch(() => {});
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        {/if}
       </div>
     {/each}
   </div>

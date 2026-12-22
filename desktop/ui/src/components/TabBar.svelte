@@ -1,6 +1,7 @@
 <script>
   import { tick } from "svelte";
   import Icon from "./Icon.svelte";
+  import WindowControls from "./WindowControls.svelte";
   import { invoke } from "../lib/api.js";
   import {
     INTERNAL_BOOKMARKS,
@@ -294,8 +295,8 @@
 {/snippet}
 
 <nav class="tab-bar" aria-label="Tabs">
-  <div class="sidebar-header">
-    <span class="sidebar-brand">Mirlum</span>
+  <div class="sidebar-header" data-tauri-drag-region>
+    <span class="sidebar-brand" data-tauri-drag-region>Mirlum</span>
     <div class="sidebar-actions">
       <button id="sidebar-new-folder-btn" class="icon-btn" type="button" aria-label="New folder" title="New folder" onclick={createNewFolder}>
         <Icon name="folderPlus" />
@@ -473,6 +474,11 @@
   <button id="new-tab-btn" class="icon-btn new-tab-btn" type="button" aria-label="New tab" title="New tab" onclick={() => createNewTab()}>
     <Icon name="plus" />
   </button>
+
+  {#if tabPosition === "top"}
+    <div class="titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
+    <WindowControls />
+  {/if}
 </nav>
 
 {#if contextMenuTab}

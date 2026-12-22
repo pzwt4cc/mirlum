@@ -11,11 +11,67 @@ use crate::{
     content_blocker, create_tab_webview, default_filter_spec, downloads, downloads_dir,
     emit_filter_status, emit_library_snapshot, emit_tabs_snapshot,
     filter_dirs, filter_lists, hide_all_tabs, internal_tab_title, is_blank_url,
-    is_initial_nav_released, normalize_internal_url, resolve_target_url, search_engine, settings,
+    is_initial_nav_released, normalize_internal_url, persist_zoom, resolve_target_url, saved_zoom,
+    search_engine, settings,
     show_only_active_tab, step_zoom, storage, tab_position, tabs, DownloadsState,
     FilterState, FilterSyncBusy, LibraryState, SettingsState, TabsState, UiOverlay, MANIFEST_FILE,
     UI_LABEL, WINDOW_LABEL,
 };
+
+const TILING_WMS: &[&str] = &[
+    "hyprland", "sway", "i3", "bspwm", "awesome", "dwm", "river", "niri",
+];
+const FULL_CONTROL_DES: &[&str] = &[
+    "gnome", "kde", "plasma", "xfce", "cinnamon", "mate", "budgie", "lxqt", "cosmic",
+];
+
+fn detect_window_controls_mode(is_windows: bool, envs: &[(&str, &str)]) -> &'static str {
+    if is_windows {
+        return "full";
+    }
+    let has_socket = envs.iter().any(|(k, v)| {
+        matches!(*k, "HYPRLAND_INSTANCE_SIGNATURE" | "SWAYSOCK" | "I3SOCK") && !v.trim().is_empty()
+    });
+    if has_socket {
+        return "close-only";
+    }
+    for (k, v) in envs {
+        if !matches!(*k, "XDG_CURRENT_DESKTOP" | "DESKTOP_SESSION") {
+            continue;
+        }
+        for token in v.split(|c: char| matches!(c, ':' | ';' | '/' | ',') || c.is_whitespace()) {
+            let lower = token.trim().to_ascii_lowercase();
+            if lower.is_empty() {
+                continue;
+            }
+            if TILING_WMS.iter().any(|wm| lower == *wm) {
+                return "close-only";
+            }
+            if FULL_CONTROL_DES.iter().any(|de| lower.contains(de)) {
+                return "full";
+            }
+        }
+    }
+    "full"
+}
+
+#[tauri::command]
+pub(crate) fn get_window_controls_mode() -> &'static str {
+    let is_windows = cfg!(target_os = "windows");
+    let keys = [
+        "HYPRLAND_INSTANCE_SIGNATURE",
+        "SWAYSOCK",
+        "I3SOCK",
+        "XDG_CURRENT_DESKTOP",
+        "DESKTOP_SESSION",
+    ];
+    let owned: Vec<(&str, String)> = keys
+        .iter()
+        .filter_map(|&k| std::env::var(k).ok().map(|v| (k, v)))
+        .collect();
+    let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    detect_window_controls_mode(is_windows, &refs)
+}
 
 #[tauri::command]
 pub(crate) fn get_settings(app: AppHandle) -> Result<settings::AppSettings, String> {
@@ -394,6 +450,12 @@ pub(crate) fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<
         .map_err(|e| e.to_string())?;
     let has_url = url.as_deref().map(|raw| !raw.trim().is_empty()).unwrap_or(false);
     if !has_url {
+        let next_zoom = saved_zoom(&app, "");
+        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+            if let Some(tab) = store.get_mut(new_id) {
+                tab.zoom = next_zoom;
+            }
+        }
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }
@@ -428,22 +490,23 @@ pub(crate) fn tab_select_index(app: AppHandle, index: usize) -> Result<(), Strin
 #[tauri::command]
 pub(crate) fn tab_set_zoom(app: AppHandle, tab_id: u64, factor: f64) -> Result<f64, String> {
     let clamped = clamp_zoom(factor);
-    let updated = app
+    let tab_url = app
         .state::<TabsState>()
         .0
         .lock()
         .map(|mut store| {
             if let Some(tab) = store.get_mut(tab_id) {
                 tab.zoom = clamped;
-                true
+                Some(tab.url.clone())
             } else {
-                false
+                None
             }
         })
         .map_err(|e| e.to_string())?;
-    if !updated {
+    let Some(tab_url) = tab_url else {
         return Err("tab not found".to_string());
-    }
+    };
+    persist_zoom(&app, &tab_url, clamped);
     let label = tabs::TabStore::webview_label(tab_id);
     if let Some(content) = app.get_webview(&label) {
         apply_webview_zoom(&content, clamped);
@@ -803,6 +866,12 @@ pub(crate) fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
     if !url.is_empty() {
         navigate(app, url)?;
     } else {
+        let next_zoom = saved_zoom(&app, "");
+        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+            if let Some(t) = store.get_mut(tab.id) {
+                t.zoom = next_zoom;
+            }
+        }
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }
@@ -857,6 +926,7 @@ pub(crate) fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
 pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
     let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
     if is_blank_url(&url) {
+        let next_zoom = saved_zoom(&app, "");
         if let Ok(mut store) = app.state::<TabsState>().0.lock() {
             if let Some(tab) = store.get_mut(tab_id) {
                 tab.url.clear();
@@ -865,6 +935,7 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
                 tab.can_go_back = false;
                 tab.can_go_forward = false;
                 tab.favicon = None;
+                tab.zoom = next_zoom;
             }
         }
         if let Some(window) = app.get_window(WINDOW_LABEL) {
@@ -875,6 +946,7 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
         return Ok(());
     }
     if let Some(internal) = normalize_internal_url(&url) {
+        let next_zoom = saved_zoom(&app, internal);
         if let Ok(mut store) = app.state::<TabsState>().0.lock() {
             if let Some(tab) = store.get_mut(tab_id) {
                 tab.url = internal.to_string();
@@ -882,6 +954,7 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
                 tab.loading = false;
                 tab.can_go_back = false;
                 tab.can_go_forward = false;
+                tab.zoom = next_zoom;
             }
         }
         if let Some(window) = app.get_window(WINDOW_LABEL) {
@@ -893,6 +966,7 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
 
     let target = resolve_target_url(&url, search_engine(&app))
         .ok_or_else(|| "invalid url".to_string())?;
+    let next_zoom = saved_zoom(&app, target.as_str());
     let was_internal = active_tab_is_internal(&app);
     let label = tabs::TabStore::webview_label(tab_id);
 
@@ -913,8 +987,10 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
                     tab.title.clear();
                 }
                 tab.loading = true;
+                tab.zoom = next_zoom;
             }
         }
+        apply_webview_zoom(&content, next_zoom);
         if was_internal {
             if let Some(window) = app.get_window(WINDOW_LABEL) {
                 show_only_active_tab(&app, &window, tab_id);
@@ -928,14 +1004,17 @@ pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
         return Ok(());
     }
 
-    if was_internal {
-        if let Ok(mut store) = app.state::<TabsState>().0.lock() {
-            if let Some(tab) = store.get_mut(tab_id) {
+    if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+        if let Some(tab) = store.get_mut(tab_id) {
+            tab.zoom = next_zoom;
+            if was_internal {
                 tab.url = target.to_string();
                 tab.title.clear();
                 tab.loading = true;
             }
         }
+    }
+    if was_internal {
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }
@@ -1019,4 +1098,57 @@ pub(crate) fn reload(app: AppHandle) -> Result<(), String> {
         return Ok(());
     };
     content.reload().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect_window_controls_mode;
+
+    #[test]
+    fn detects_window_controls_mode_across_platforms_and_wms() {
+        assert_eq!(
+            detect_window_controls_mode(true, &[("HYPRLAND_INSTANCE_SIGNATURE", "abc")]),
+            "full"
+        );
+        assert_eq!(
+            detect_window_controls_mode(false, &[("HYPRLAND_INSTANCE_SIGNATURE", "abc")]),
+            "close-only"
+        );
+        assert_eq!(
+            detect_window_controls_mode(false, &[("SWAYSOCK", "/run/sway.sock")]),
+            "close-only"
+        );
+        assert_eq!(
+            detect_window_controls_mode(false, &[("I3SOCK", "/run/i3.sock")]),
+            "close-only"
+        );
+        assert_eq!(
+            detect_window_controls_mode(false, &[("SWAYSOCK", "   ")]),
+            "full"
+        );
+
+        for wm in ["Hyprland", "sway:wlroots", "i3", "bspwm", "awesome", "dwm", "river", "niri"] {
+            assert_eq!(
+                detect_window_controls_mode(false, &[("XDG_CURRENT_DESKTOP", wm)]),
+                "close-only",
+                "expected close-only for XDG_CURRENT_DESKTOP={wm}"
+            );
+            assert_eq!(
+                detect_window_controls_mode(false, &[("DESKTOP_SESSION", wm)]),
+                "close-only",
+                "expected close-only for DESKTOP_SESSION={wm}"
+            );
+        }
+
+        for de in ["ubuntu:GNOME", "KDE", "plasma", "XFCE", "X-Cinnamon", "MATE", "Budgie:GNOME", "LXQt", "COSMIC"] {
+            assert_eq!(
+                detect_window_controls_mode(false, &[("XDG_CURRENT_DESKTOP", de)]),
+                "full",
+                "expected full for XDG_CURRENT_DESKTOP={de}"
+            );
+        }
+
+        assert_eq!(detect_window_controls_mode(false, &[]), "full");
+        assert_eq!(detect_window_controls_mode(false, &[("XDG_CURRENT_DESKTOP", "unknown")]), "full");
+    }
 }

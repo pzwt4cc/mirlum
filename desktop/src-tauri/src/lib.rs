@@ -8,6 +8,7 @@ pub mod persist;
 pub mod settings;
 pub mod storage;
 pub mod tabs;
+pub mod zoom;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -121,6 +122,9 @@ pub(crate) struct SettingsState(pub(crate) Mutex<settings::SettingsStore>);
 pub(crate) struct LibraryState(pub(crate) Mutex<storage::LibraryStore>);
 
 #[derive(Default)]
+pub(crate) struct ZoomState(pub(crate) Mutex<zoom::ZoomStore>);
+
+#[derive(Default)]
 pub(crate) struct UiOverlay(pub(crate) Mutex<f64>);
 
 #[derive(Default)]
@@ -214,6 +218,64 @@ fn persist_session(app: &AppHandle, force: bool) {
 pub(crate) fn is_blank_url(url: &str) -> bool {
     let trimmed = url.trim();
     trimmed.is_empty() || trimmed.eq_ignore_ascii_case("about:blank")
+}
+
+pub(crate) fn saved_zoom(app: &AppHandle, url: &str) -> f64 {
+    app.state::<ZoomState>()
+        .0
+        .lock()
+        .map(|store| store.get(url))
+        .unwrap_or(1.0)
+}
+
+pub(crate) fn persist_zoom(app: &AppHandle, url: &str, factor: f64) {
+    let gen = app
+        .state::<ZoomState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|mut store| store.set(url, factor));
+    let Some(gen) = gen else {
+        return;
+    };
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(zoom::ZOOM_SAVE_DEBOUNCE);
+        if let Ok(mut store) = app_handle.state::<ZoomState>().0.lock() {
+            store.flush_if_gen(gen);
+        }
+    });
+}
+
+fn apply_saved_zooms(app: &AppHandle) {
+    let urls: Vec<(u64, String)> = app
+        .state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| {
+            store
+                .snapshot()
+                .tabs
+                .into_iter()
+                .map(|t| (t.id, t.url))
+                .collect()
+        })
+        .unwrap_or_default();
+    let updates: Vec<(u64, f64)> = app
+        .state::<ZoomState>()
+        .0
+        .lock()
+        .ok()
+        .map(|store| urls.into_iter().map(|(id, url)| (id, store.get(&url))).collect())
+        .unwrap_or_default();
+    if let Ok(mut store) = app.state::<TabsState>().0.lock() {
+        for (id, zoom) in updates {
+            if let Some(tab) = store.get_mut(id) {
+                tab.zoom = zoom;
+            }
+        }
+    }
 }
 
 pub(crate) fn active_tab_is_internal(app: &AppHandle) -> bool {
@@ -497,6 +559,7 @@ fn record_finished_visit(app: &AppHandle, url: &str, title: &str) {
 }
 
 fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
+    let target_zoom = saved_zoom(app, &url);
     let label = tabs::TabStore::webview_label(tab_id);
     #[cfg(target_os = "linux")]
     if let Some(content) = app.get_webview(&label) {
@@ -508,14 +571,25 @@ fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
             let can_go_back = view.can_go_back();
             let can_go_forward = view.can_go_forward();
             let mut visit_title = String::new();
+            let mut sync_zoom = false;
             if let Ok(mut store) = app_handle.state::<TabsState>().0.lock() {
                 if let Some(tab) = store.get_mut(tab_id) {
+                    let key_changed = zoom::zoom_key(&tab.url) != zoom::zoom_key(&next_url);
                     tab.url = next_url.clone();
                     tab.loading = loading;
                     tab.can_go_back = can_go_back;
                     tab.can_go_forward = can_go_forward;
+                    if key_changed || (!loading && (tab.zoom - target_zoom).abs() > 1e-4) {
+                        tab.zoom = target_zoom;
+                        sync_zoom = true;
+                    } else if !loading {
+                        sync_zoom = true;
+                    }
                     visit_title = tab.title.clone();
                 }
+            }
+            if sync_zoom && (view.zoom_level() - target_zoom).abs() > 1e-4 {
+                view.set_zoom_level(target_zoom);
             }
             if !loading {
                 record_finished_visit(&app_handle, &next_url, &visit_title);
@@ -530,8 +604,12 @@ fn update_tab_nav(app: &AppHandle, tab_id: u64, url: String, loading: bool) {
     let mut visit_title = String::new();
     if let Ok(mut store) = app.state::<TabsState>().0.lock() {
         if let Some(tab) = store.get_mut(tab_id) {
+            let key_changed = zoom::zoom_key(&tab.url) != zoom::zoom_key(&url);
             tab.url = url.clone();
             tab.loading = loading;
+            if key_changed || (!loading && (tab.zoom - target_zoom).abs() > 1e-4) {
+                tab.zoom = target_zoom;
+            }
             visit_title = tab.title.clone();
         }
     }
@@ -1366,6 +1444,7 @@ pub fn run() {
         .manage(TabsState::default())
         .manage(SettingsState::default())
         .manage(LibraryState::default())
+        .manage(ZoomState::default())
         .manage(UiOverlay::default())
         .manage(FilterSyncBusy::default())
         .manage(SessionState::default())
@@ -1383,6 +1462,9 @@ pub fn run() {
                 };
                 if let Ok(mut guard) = app.state::<LibraryState>().0.lock() {
                     *guard = storage::LibraryStore::load(data_dir.clone());
+                }
+                if let Ok(mut guard) = app.state::<ZoomState>().0.lock() {
+                    *guard = zoom::ZoomStore::load(data_dir.join(zoom::ZOOM_FILE));
                 }
                 let folders_path = data_dir.join(FOLDERS_FILE);
                 if let Ok(mut guard) = app.state::<TabsState>().0.lock() {
@@ -1412,6 +1494,7 @@ pub fn run() {
                         }
                     }
                 }
+                apply_saved_zooms(app.handle());
                 if let Ok(mut guard) = app.state::<SessionState>().0.lock() {
                     guard.path = Some(session_path);
                 }
@@ -1432,6 +1515,7 @@ pub fn run() {
             }
             let window = WindowBuilder::new(app, WINDOW_LABEL)
                 .title("Mirlum")
+                .decorations(false)
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(640.0, 420.0)
                 .background_color(BG_COLOR)
@@ -1459,11 +1543,17 @@ pub fn run() {
 
             let win = window.clone();
             let app_handle = app.handle().clone();
+            let last_maximized = AtomicBool::new(window.is_maximized().unwrap_or(false));
             window.on_window_event(move |event| {
                 match event {
                     WindowEvent::Resized(size) => {
                         let logical = size.to_logical::<f64>(normalize_scale(&win));
                         sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
+                        if let Ok(is_max) = win.is_maximized() {
+                            if last_maximized.swap(is_max, std::sync::atomic::Ordering::AcqRel) != is_max {
+                                let _ = app_handle.emit_to(UI_LABEL, "window-maximized", is_max);
+                            }
+                        }
                     }
                     WindowEvent::ScaleFactorChanged {
                         scale_factor,
@@ -1477,11 +1567,19 @@ pub fn run() {
                         };
                         let logical = new_inner_size.to_logical::<f64>(scale);
                         sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
+                        if let Ok(is_max) = win.is_maximized() {
+                            if last_maximized.swap(is_max, std::sync::atomic::Ordering::AcqRel) != is_max {
+                                let _ = app_handle.emit_to(UI_LABEL, "window-maximized", is_max);
+                            }
+                        }
                     }
                     WindowEvent::CloseRequested { .. } => {
                         persist_session(&app_handle, true);
                         if let Ok(mut store) = app_handle.state::<LibraryState>().0.lock() {
                             store.flush_history();
+                        }
+                        if let Ok(mut store) = app_handle.state::<ZoomState>().0.lock() {
+                            store.flush();
                         }
                     }
                     _ => {}
@@ -1497,6 +1595,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_window_controls_mode,
             commands::get_settings,
             commands::update_settings,
             commands::set_search_engine,

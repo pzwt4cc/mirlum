@@ -1,6 +1,7 @@
 <script>
   import { onMount, untrack } from "svelte";
   import Icon from "./Icon.svelte";
+  import WindowControls from "./WindowControls.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
   import {
@@ -144,7 +145,7 @@
   }
 </script>
 
-<header class="toolbar">
+<header class="toolbar" data-tauri-drag-region={isLeft ? "" : undefined}>
   <div class="nav-controls">
     <button id="back-btn" class="icon-btn" type="button" aria-label="Back" title="Back" disabled={isInternal || !nav.can_go_back} onclick={() => invoke("go_back").catch(() => {})}>
       <Icon name="chevronLeft" />
@@ -357,6 +358,10 @@
       <Icon name="settings" />
     </button>
   </div>
+
+  {#if isLeft}
+    <WindowControls />
+  {/if}
 
   <div class="progress-track" aria-hidden="true">
     <div id="progress-bar" class="progress-bar" class:active={nav.loading}></div>

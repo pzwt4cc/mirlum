@@ -970,8 +970,18 @@ pub(crate) fn show_downloads_popup(
     y: f64,
     width: f64,
     theme: Option<String>,
+    popup_gen: Option<u64>,
 ) -> bool {
-    crate::native_popup::show_downloads_popup(&app, items, labels, x, y, width, theme)
+    crate::native_popup::show_downloads_popup(
+        &app,
+        items,
+        labels,
+        x,
+        y,
+        width,
+        theme,
+        popup_gen.unwrap_or(0),
+    )
 }
 
 #[tauri::command]
@@ -988,8 +998,18 @@ pub(crate) fn show_history_popup(
     y: f64,
     width: f64,
     theme: Option<String>,
+    popup_gen: Option<u64>,
 ) -> bool {
-    crate::native_popup::show_history_popup(&app, items, labels, x, y, width, theme)
+    crate::native_popup::show_history_popup(
+        &app,
+        items,
+        labels,
+        x,
+        y,
+        width,
+        theme,
+        popup_gen.unwrap_or(0),
+    )
 }
 
 #[tauri::command]
@@ -1006,8 +1026,18 @@ pub(crate) fn show_zoom_popup(
     y: f64,
     width: f64,
     theme: Option<String>,
+    popup_gen: Option<u64>,
 ) -> bool {
-    crate::native_popup::show_zoom_popup(&app, zoom_percent, labels, x, y, width, theme)
+    crate::native_popup::show_zoom_popup(
+        &app,
+        zoom_percent,
+        labels,
+        x,
+        y,
+        width,
+        theme,
+        popup_gen.unwrap_or(0),
+    )
 }
 
 #[tauri::command]

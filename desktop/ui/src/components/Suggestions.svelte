@@ -14,6 +14,7 @@
     SUGGESTION_ROW_HEIGHT,
     entryTitle,
     resolveHeaderBottom,
+    resolveToolbarBottom,
     tabLabel,
   } from "../lib/utils.js";
 
@@ -71,7 +72,7 @@
 
   function resolvePopupGeometry() {
     const rect = anchorEl?.getBoundingClientRect() || null;
-    const y = rect ? Math.round(rect.bottom + ANCHOR_GAP) : resolveHeaderBottom() + POPUP_GAP;
+    const y = rect ? Math.round(rect.bottom + ANCHOR_GAP) : resolveToolbarBottom() + POPUP_GAP;
     if (compact) {
       const leftBound = isLeft ? 228 + 12 : 12;
       const rightBound = window.innerWidth - 12;
@@ -115,7 +116,9 @@
     })
       .then((ok) => {
         if (gen !== nativeGen) {
-          if (ok) invoke("hide_suggestions_popup").catch(() => {});
+          if (ok && (!visible || items.length === 0)) {
+            invoke("hide_suggestions_popup").catch(() => {});
+          }
           return;
         }
         nativePending = false;
@@ -175,7 +178,7 @@
       let nextHeight = 0;
       if (isOverlay) {
         const rect = anchorEl?.getBoundingClientRect() || null;
-        overlayTop = rect ? Math.round(rect.bottom + ANCHOR_GAP) : resolveHeaderBottom() + POPUP_GAP;
+        overlayTop = rect ? Math.round(rect.bottom + ANCHOR_GAP) : resolveToolbarBottom() + POPUP_GAP;
         if (!compact && rect) {
           overlayLeft = Math.round(rect.left);
           overlayWidth = Math.round(rect.width);

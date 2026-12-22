@@ -18,7 +18,7 @@
     isBlankUrl,
     isHttpUrl,
     isZoomModified,
-    resolveHeaderBottom,
+    resolveToolbarBottom,
   } from "../lib/utils.js";
 
   const NATIVE_CLOSE_GUARD_MS = 180;
@@ -80,6 +80,7 @@
   let nativeZoomPending = false;
   let nativeZoomGen = 0;
   let lastZoomCloseAt = 0;
+  let lastZoomSync = null;
   let zoomFlash = $state(false);
   let prevTabId = null;
   let prevZoom = null;
@@ -112,7 +113,7 @@
   }
 
   function resolveZoomGeometry() {
-    const y = resolveHeaderBottom() + POPUP_GAP;
+    const y = resolveToolbarBottom() + POPUP_GAP;
     const wrapRect = addressWrapEl?.getBoundingClientRect();
     const minLeft = isLeft ? 236 : 8;
     const maxLeft = Math.max(minLeft, window.innerWidth - ZOOM_POPUP_WIDTH - 8);
@@ -137,6 +138,7 @@
     const { x, y, width } = resolveZoomGeometry();
     const gen = ++nativeZoomGen;
     nativeZoomPending = true;
+    lastZoomSync = { zoomPercent, theme, lang };
     invoke("show_zoom_popup", {
       zoomPercent,
       labels: {
@@ -148,10 +150,13 @@
       y,
       width,
       theme,
+      popupGen: gen,
     })
       .then((ok) => {
         if (gen !== nativeZoomGen) {
-          if (ok) invoke("hide_zoom_popup").catch(() => {});
+          if (ok && (!zoomPopupOpen || customizing)) {
+            invoke("hide_zoom_popup").catch(() => {});
+          }
           return;
         }
         nativeZoomPending = false;
@@ -195,6 +200,7 @@
       return;
     }
     zoomPopupOpen = false;
+    lastZoomSync = null;
     if (nativeZoomSupported !== false) {
       hideNativeZoomPopup();
       onZoomPopupChange(false, 0);
@@ -230,9 +236,17 @@
 
   $effect(() => {
     if (itemKey !== "urlbar" || !zoomPopupOpen || nativeZoomSupported !== true) return;
-    const _pct = zoomPercent;
-    const _theme = theme;
-    const _lang = lang;
+    const curPct = zoomPercent;
+    const curTheme = theme;
+    const curLang = lang;
+    if (
+      lastZoomSync &&
+      lastZoomSync.zoomPercent === curPct &&
+      lastZoomSync.theme === curTheme &&
+      lastZoomSync.lang === curLang
+    ) {
+      return;
+    }
     untrack(() => showNativeZoomPopup());
   });
 
@@ -275,11 +289,13 @@
         else if (payload.action === "in") onZoomStep(1);
         else if (payload.action === "reset") onResetZoom();
       });
-      sub("zoom-popup-closed", () => {
+      sub("zoom-popup-closed", ({ payload }) => {
+        if (typeof payload === "number" && payload !== nativeZoomGen) return;
         if (!nativeZoomVisible && !zoomPopupOpen) return;
         if (nativeZoomVisible) lastZoomCloseAt = Date.now();
         nativeZoomVisible = false;
         nativeZoomPending = false;
+        lastZoomSync = null;
         if (zoomPopupOpen) {
           zoomPopupOpen = false;
           onZoomPopupChange(false, 0);

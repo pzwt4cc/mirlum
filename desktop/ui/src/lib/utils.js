@@ -592,12 +592,8 @@ export function tabLabel(tab, labels = null) {
   return labels?.newTab || "New Tab";
 }
 
-export function resolveHeaderBottom() {
+export function resolveToolbarBottom() {
   const chromeEl = document.getElementById("chrome");
-  if (chromeEl?.dataset.bookmarksBar === "true") {
-    const bookmarksEl = document.querySelector(".bookmarks-bar");
-    if (bookmarksEl) return Math.round(bookmarksEl.getBoundingClientRect().bottom);
-  }
   const isLeft = chromeEl?.dataset.tabPosition === "left";
   const toolbarEl = document.querySelector(".toolbar");
   if (toolbarEl && (isLeft || !toolbarEl.classList.contains("collapsed"))) {
@@ -606,4 +602,13 @@ export function resolveHeaderBottom() {
   const tabBarEl = document.querySelector(".tab-bar");
   if (tabBarEl) return Math.round(tabBarEl.getBoundingClientRect().bottom);
   return 0;
+}
+
+export function resolveHeaderBottom() {
+  const chromeEl = document.getElementById("chrome");
+  if (chromeEl?.dataset.bookmarksBar === "true") {
+    const bookmarksEl = document.querySelector(".bookmarks-bar");
+    if (bookmarksEl) return Math.round(bookmarksEl.getBoundingClientRect().bottom);
+  }
+  return resolveToolbarBottom();
 }

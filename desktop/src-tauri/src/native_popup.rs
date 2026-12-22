@@ -15,6 +15,11 @@ pub(crate) const POPOVER_TAIL_OFFSET: i32 = 10;
 pub(crate) const POPOVER_CHROME_X: i32 = 14;
 const DOWNLOADS_MAX_HEIGHT: i32 = 280;
 const HISTORY_MAX_HEIGHT: i32 = 260;
+const SPURIOUS_CLOSE_GUARD_MS: u128 = 120;
+
+fn should_reshow_spurious_close(expected_open: bool, reshown: bool, elapsed_ms: u128) -> bool {
+    expected_open && !reshown && elapsed_ms < SPURIOUS_CLOSE_GUARD_MS
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub(crate) struct DownloadsPopupItem {
@@ -597,32 +602,91 @@ fn make_icon_button(icon_name: &str, tooltip: &str) -> gtk::Button {
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Clone)]
+struct PopupLifecycle {
+    expected_open: std::rc::Rc<std::cell::Cell<bool>>,
+    reshown: std::rc::Rc<std::cell::Cell<bool>>,
+    popup_gen: std::rc::Rc<std::cell::Cell<u64>>,
+    opened_at: std::rc::Rc<std::cell::Cell<std::time::Instant>>,
+}
+
+#[cfg(target_os = "linux")]
+impl PopupLifecycle {
+    fn new() -> Self {
+        Self {
+            expected_open: std::rc::Rc::new(std::cell::Cell::new(false)),
+            reshown: std::rc::Rc::new(std::cell::Cell::new(false)),
+            popup_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
+            opened_at: std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now())),
+        }
+    }
+
+    fn mark_open(&self, gen: u64, freshly_shown: bool) {
+        self.popup_gen.set(gen);
+        self.expected_open.set(true);
+        if freshly_shown {
+            self.reshown.set(false);
+            self.opened_at.set(std::time::Instant::now());
+        }
+    }
+
+    fn hide_popover(&self, popover: &gtk::Popover) {
+        use gtk::prelude::WidgetExt;
+        self.expected_open.set(false);
+        if popover.is_visible() {
+            popover.hide();
+        }
+    }
+
+    fn attach_closed(&self, popover: &gtk::Popover, app: AppHandle, event: &'static str) {
+        use gtk::prelude::{PopoverExt, WidgetExt};
+        let life = self.clone();
+        popover.connect_closed(move |pop| {
+            let gen = life.popup_gen.get();
+            if should_reshow_spurious_close(
+                life.expected_open.get(),
+                life.reshown.get(),
+                life.opened_at.get().elapsed().as_millis(),
+            ) {
+                life.reshown.set(true);
+                let retry_pop = pop.clone();
+                let retry_life = life.clone();
+                glib::idle_add_local_once(move || {
+                    if retry_life.expected_open.get()
+                        && retry_life.popup_gen.get() == gen
+                        && !retry_pop.is_visible()
+                    {
+                        retry_pop.show();
+                    }
+                });
+                return;
+            }
+            life.expected_open.set(false);
+            let _ = app.emit_to(UI_LABEL, event, gen);
+        });
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn hide_toolbar_popups_except(keep: &'static str) {
-    use gtk::prelude::{PopoverExt, WidgetExt};
     if keep != "downloads" {
         DOWNLOADS_STATE.with(|s| {
             if let Some(st) = s.borrow().as_ref() {
-                if st.popover.is_visible() {
-                    st.popover.popdown();
-                }
+                st.lifecycle.hide_popover(&st.popover);
             }
         });
     }
     if keep != "history" {
         HISTORY_STATE.with(|s| {
             if let Some(st) = s.borrow().as_ref() {
-                if st.popover.is_visible() {
-                    st.popover.popdown();
-                }
+                st.lifecycle.hide_popover(&st.popover);
             }
         });
     }
     if keep != "zoom" {
         ZOOM_STATE.with(|s| {
             if let Some(st) = s.borrow().as_ref() {
-                if st.popover.is_visible() {
-                    st.popover.popdown();
-                }
+                st.lifecycle.hide_popover(&st.popover);
             }
         });
     }
@@ -649,6 +713,7 @@ struct DownloadsPopupState {
     items: Vec<DownloadsPopupItem>,
     labels: DownloadsPopupLabels,
     last_rect: (i32, i32, i32),
+    lifecycle: PopupLifecycle,
 }
 
 #[cfg(target_os = "linux")]
@@ -764,6 +829,7 @@ pub(crate) fn show_downloads_popup(
     y: f64,
     width: f64,
     theme: Option<String>,
+    popup_gen: u64,
 ) -> bool {
     use gtk::prelude::{
         BoxExt, ButtonExt, Cast, ContainerExt, LabelExt, ListBoxExt, ListBoxRowExt, PopoverExt,
@@ -844,10 +910,12 @@ pub(crate) fn show_downloads_popup(
                     .style_context()
                     .add_class("mirlum-popup-link-btn");
                 bind_pointer_hover(&show_all_btn, None);
+                let lifecycle = PopupLifecycle::new();
                 let emit_all = app_for_ui.clone();
                 let pop_for_all = popover.clone();
+                let life_for_all = lifecycle.clone();
                 show_all_btn.connect_clicked(move |_| {
-                    pop_for_all.popdown();
+                    life_for_all.hide_popover(&pop_for_all);
                     let _ = emit_all.emit_to(
                         UI_LABEL,
                         "downloads-popup-action",
@@ -859,10 +927,7 @@ pub(crate) fn show_downloads_popup(
                 });
                 card.pack_start(&show_all_btn, false, false, 0);
 
-                let emit_closed = app_for_ui.clone();
-                popover.connect_closed(move |_| {
-                    let _ = emit_closed.emit_to(UI_LABEL, "downloads-popup-closed", ());
-                });
+                lifecycle.attach_closed(&popover, app_for_ui.clone(), "downloads-popup-closed");
 
                 *guard = Some(DownloadsPopupState {
                     popover,
@@ -876,6 +941,7 @@ pub(crate) fn show_downloads_popup(
                     items: Vec::new(),
                     labels: labels.clone(),
                     last_rect: (0, 0, 0),
+                    lifecycle,
                 });
             }
 
@@ -923,9 +989,11 @@ pub(crate) fn show_downloads_popup(
                 state.card.set_size_request(inner_w, -1);
                 state.last_rect = rect_tuple;
             }
-            if !state.popover.is_visible() {
+            let was_visible = state.popover.is_visible();
+            state.lifecycle.mark_open(popup_gen, !was_visible);
+            if !was_visible {
                 state.card.show_all();
-                state.popover.popup();
+                state.popover.show();
             }
         });
     });
@@ -941,19 +1009,17 @@ pub(crate) fn show_downloads_popup(
     _y: f64,
     _width: f64,
     _theme: Option<String>,
+    _popup_gen: u64,
 ) -> bool {
     false
 }
 
 #[cfg(target_os = "linux")]
 pub(crate) fn hide_downloads_popup(app: &AppHandle) {
-    use gtk::prelude::{PopoverExt, WidgetExt};
     let _ = app.run_on_main_thread(|| {
         DOWNLOADS_STATE.with(|s| {
             if let Some(st) = s.borrow().as_ref() {
-                if st.popover.is_visible() {
-                    st.popover.popdown();
-                }
+                st.lifecycle.hide_popover(&st.popover);
             }
         });
     });
@@ -974,12 +1040,14 @@ struct HistoryPopupState {
     all_items: std::rc::Rc<std::cell::RefCell<Vec<HistoryPopupItem>>>,
     labels: std::rc::Rc<std::cell::RefCell<HistoryPopupLabels>>,
     last_rect: (i32, i32, i32),
+    lifecycle: PopupLifecycle,
 }
 
 #[cfg(target_os = "linux")]
 fn populate_history_rows(
     app: &AppHandle,
     popover: &gtk::Popover,
+    lifecycle: &PopupLifecycle,
     listbox: &gtk::ListBox,
     rows: &mut Vec<gtk::ListBoxRow>,
     all_items: &[HistoryPopupItem],
@@ -987,7 +1055,7 @@ fn populate_history_rows(
     query: &str,
 ) {
     use gtk::prelude::{
-        BoxExt, ContainerExt, EventBoxExt, LabelExt, ListBoxRowExt, PopoverExt, StyleContextExt,
+        BoxExt, ContainerExt, EventBoxExt, LabelExt, ListBoxRowExt, StyleContextExt,
         WidgetExt, WidgetExtManual,
     };
 
@@ -1068,6 +1136,7 @@ fn populate_history_rows(
 
             let emit_app = app.clone();
             let pop_close = popover.clone();
+            let life_close = lifecycle.clone();
             let pick_url = entry.url.clone();
             eb.connect_button_press_event(move |_, ev| {
                 if ev.event_type() != gdk::EventType::ButtonPress || ev.button() != 1 {
@@ -1078,7 +1147,7 @@ fn populate_history_rows(
                     || mods.contains(gdk::ModifierType::META_MASK);
                 let next_app = emit_app.clone();
                 let next_url = pick_url.clone();
-                pop_close.popdown();
+                life_close.hide_popover(&pop_close);
                 glib::idle_add_local_once(move || {
                     let _ = next_app.emit_to(
                         UI_LABEL,
@@ -1108,6 +1177,7 @@ pub(crate) fn show_history_popup(
     y: f64,
     width: f64,
     theme: Option<String>,
+    popup_gen: u64,
 ) -> bool {
     use gtk::prelude::{
         BoxExt, ButtonExt, Cast, ContainerExt, EntryExt, ListBoxExt, PopoverExt,
@@ -1169,10 +1239,12 @@ pub(crate) fn show_history_popup(
                     .style_context()
                     .add_class("mirlum-popup-link-btn");
                 bind_pointer_hover(&open_all_btn, None);
+                let lifecycle = PopupLifecycle::new();
                 let emit_all = app_for_ui.clone();
                 let pop_all = popover.clone();
+                let life_all = lifecycle.clone();
                 open_all_btn.connect_clicked(move |_| {
-                    pop_all.popdown();
+                    life_all.hide_popover(&pop_all);
                     let _ = emit_all.emit_to(UI_LABEL, "history-popup-open-all", ());
                 });
                 card.pack_start(&open_all_btn, false, false, 0);
@@ -1185,39 +1257,39 @@ pub(crate) fn show_history_popup(
                 let labels_for_search = shared_labels.clone();
                 let app_for_search = app_for_ui.clone();
                 let pop_for_search = popover.clone();
+                let life_for_search = lifecycle.clone();
                 let lb_for_search = listbox.clone();
                 search.connect_search_changed(move |entry| {
                     let q = entry.text();
                     HISTORY_STATE.with(|s| {
                         if let Ok(mut guard) = s.try_borrow_mut() {
-                        if let Some(st) = guard.as_mut() {
-                            populate_history_rows(
-                                &app_for_search,
-                                &pop_for_search,
-                                &lb_for_search,
-                                &mut st.rows,
-                                &items_for_search.borrow(),
-                                &labels_for_search.borrow(),
-                                q.as_str(),
-                            );
-                        }
+                            if let Some(st) = guard.as_mut() {
+                                populate_history_rows(
+                                    &app_for_search,
+                                    &pop_for_search,
+                                    &life_for_search,
+                                    &lb_for_search,
+                                    &mut st.rows,
+                                    &items_for_search.borrow(),
+                                    &labels_for_search.borrow(),
+                                    q.as_str(),
+                                );
+                            }
                         }
                     });
                 });
 
                 let pop_for_key = popover.clone();
+                let life_for_key = lifecycle.clone();
                 search.connect_key_press_event(move |_, ev| {
                     if ev.keyval() == gdk::keys::constants::Escape {
-                        pop_for_key.popdown();
+                        life_for_key.hide_popover(&pop_for_key);
                         return glib::Propagation::Stop;
                     }
                     glib::Propagation::Proceed
                 });
 
-                let emit_closed = app_for_ui.clone();
-                popover.connect_closed(move |_| {
-                    let _ = emit_closed.emit_to(UI_LABEL, "history-popup-closed", ());
-                });
+                lifecycle.attach_closed(&popover, app_for_ui.clone(), "history-popup-closed");
 
                 *guard = Some(HistoryPopupState {
                     popover,
@@ -1230,6 +1302,7 @@ pub(crate) fn show_history_popup(
                     all_items,
                     labels: shared_labels,
                     last_rect: (0, 0, 0),
+                    lifecycle,
                 });
             }
 
@@ -1254,6 +1327,7 @@ pub(crate) fn show_history_popup(
             populate_history_rows(
                 &app_for_ui,
                 &state.popover,
+                &state.lifecycle,
                 &state.listbox,
                 &mut state.rows,
                 &state.all_items.borrow(),
@@ -1268,9 +1342,10 @@ pub(crate) fn show_history_popup(
                 state.card.set_size_request(inner_w, -1);
                 state.last_rect = rect_tuple;
             }
+            state.lifecycle.mark_open(popup_gen, !was_visible);
             if !was_visible {
                 state.card.show_all();
-                state.popover.popup();
+                state.popover.show();
                 just_opened = true;
             }
         });
@@ -1295,19 +1370,17 @@ pub(crate) fn show_history_popup(
     _y: f64,
     _width: f64,
     _theme: Option<String>,
+    _popup_gen: u64,
 ) -> bool {
     false
 }
 
 #[cfg(target_os = "linux")]
 pub(crate) fn hide_history_popup(app: &AppHandle) {
-    use gtk::prelude::{PopoverExt, WidgetExt};
     let _ = app.run_on_main_thread(|| {
         HISTORY_STATE.with(|s| {
             if let Some(st) = s.borrow().as_ref() {
-                if st.popover.is_visible() {
-                    st.popover.popdown();
-                }
+                st.lifecycle.hide_popover(&st.popover);
             }
         });
     });
@@ -1324,6 +1397,7 @@ struct ZoomPopupState {
     reset_btn: gtk::Button,
     in_btn: gtk::Button,
     last_rect: (i32, i32, i32),
+    lifecycle: PopupLifecycle,
 }
 
 #[cfg(target_os = "linux")]
@@ -1335,6 +1409,7 @@ pub(crate) fn show_zoom_popup(
     y: f64,
     width: f64,
     theme: Option<String>,
+    popup_gen: u64,
 ) -> bool {
     use gtk::prelude::{BoxExt, ButtonExt, Cast, PopoverExt, StyleContextExt, WidgetExt};
 
@@ -1408,10 +1483,8 @@ pub(crate) fn show_zoom_popup(
                 hbox.pack_start(&in_btn, false, false, 0);
                 card.pack_start(&hbox, false, false, 0);
 
-                let emit_closed = app_for_ui.clone();
-                popover.connect_closed(move |_| {
-                    let _ = emit_closed.emit_to(UI_LABEL, "zoom-popup-closed", ());
-                });
+                let lifecycle = PopupLifecycle::new();
+                lifecycle.attach_closed(&popover, app_for_ui.clone(), "zoom-popup-closed");
 
                 *guard = Some(ZoomPopupState {
                     popover,
@@ -1420,6 +1493,7 @@ pub(crate) fn show_zoom_popup(
                     reset_btn,
                     in_btn,
                     last_rect: (0, 0, 0),
+                    lifecycle,
                 });
             }
 
@@ -1435,9 +1509,11 @@ pub(crate) fn show_zoom_popup(
             if state.last_rect != rect_tuple {
                 state.last_rect = rect_tuple;
             }
-            if !state.popover.is_visible() {
+            let was_visible = state.popover.is_visible();
+            state.lifecycle.mark_open(popup_gen, !was_visible);
+            if !was_visible {
                 state.card.show_all();
-                state.popover.popup();
+                state.popover.show();
             }
         });
     });
@@ -1453,19 +1529,17 @@ pub(crate) fn show_zoom_popup(
     _y: f64,
     _width: f64,
     _theme: Option<String>,
+    _popup_gen: u64,
 ) -> bool {
     false
 }
 
 #[cfg(target_os = "linux")]
 pub(crate) fn hide_zoom_popup(app: &AppHandle) {
-    use gtk::prelude::{PopoverExt, WidgetExt};
     let _ = app.run_on_main_thread(|| {
         ZOOM_STATE.with(|s| {
             if let Some(st) = s.borrow().as_ref() {
-                if st.popover.is_visible() {
-                    st.popover.popdown();
-                }
+                st.lifecycle.hide_popover(&st.popover);
             }
         });
     });
@@ -1476,7 +1550,19 @@ pub(crate) fn hide_zoom_popup(_app: &AppHandle) {}
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_popup_rect, POPOVER_TAIL_OFFSET};
+    use super::{
+        clamp_popup_rect, should_reshow_spurious_close, POPOVER_TAIL_OFFSET,
+        SPURIOUS_CLOSE_GUARD_MS,
+    };
+
+    #[test]
+    fn reshow_guard_only_allows_single_spurious_close_within_window() {
+        assert!(should_reshow_spurious_close(true, false, 0));
+        assert!(should_reshow_spurious_close(true, false, SPURIOUS_CLOSE_GUARD_MS - 1));
+        assert!(!should_reshow_spurious_close(true, false, SPURIOUS_CLOSE_GUARD_MS));
+        assert!(!should_reshow_spurious_close(true, true, 10));
+        assert!(!should_reshow_spurious_close(false, false, 10));
+    }
 
     #[test]
     fn clamps_popup_rect_within_window_and_offsets_tail() {

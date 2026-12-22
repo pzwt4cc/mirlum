@@ -330,6 +330,7 @@ export interface IpcCommandMap {
       y: number;
       width: number;
       theme?: Theme;
+      popupGen?: number;
     };
     result: boolean;
   };
@@ -342,6 +343,7 @@ export interface IpcCommandMap {
       y: number;
       width: number;
       theme?: Theme;
+      popupGen?: number;
     };
     result: boolean;
   };
@@ -354,6 +356,7 @@ export interface IpcCommandMap {
       y: number;
       width: number;
       theme?: Theme;
+      popupGen?: number;
     };
     result: boolean;
   };
@@ -397,12 +400,12 @@ export interface IpcEventMap {
   "context-menu-closed": void;
   "folder-menu-closed": number;
   "downloads-popup-action": { action: "open_folder" | "open" | "reveal" | "cancel" | "show_all"; id?: number };
-  "downloads-popup-closed": void;
+  "downloads-popup-closed": number;
   "history-popup-pick": { url: string; new_tab: boolean };
   "history-popup-open-all": void;
-  "history-popup-closed": void;
+  "history-popup-closed": number;
   "zoom-popup-action": { action: "out" | "reset" | "in" };
-  "zoom-popup-closed": void;
+  "zoom-popup-closed": number;
   "find-count": FindCountPayload;
   "hover-url": string;
   "focus-address": void;

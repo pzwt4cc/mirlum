@@ -29,7 +29,7 @@
     moveChromeItem,
     removeChromeItem,
     resolveChromeTarget,
-    resolveHeaderBottom,
+    resolveToolbarBottom,
     tbDrag,
   } from "../lib/utils.js";
 
@@ -102,11 +102,13 @@
   let nativeHistoryGen = 0;
   let lastHistoryCloseAt = 0;
   let lastHistoryRect = null;
+  let lastHistorySync = null;
   let nativeDownloadsVisible = false;
   let nativeDownloadsPending = false;
   let nativeDownloadsGen = 0;
   let lastDownloadsCloseAt = 0;
   let lastDownloadsRect = null;
+  let lastDownloadsSync = null;
   let customizeBarEl = $state(null);
   let dragFromIndex = $state(null);
   let dragPaletteKey = $state(null);
@@ -262,6 +264,7 @@
     const y = historyPopupTop;
     const gen = ++nativeHistoryGen;
     nativeHistoryPending = true;
+    lastHistorySync = { history, theme, lang };
     invoke("show_history_popup", {
       items: buildNativeHistoryItems(),
       labels: buildNativeHistoryLabels(),
@@ -269,10 +272,13 @@
       y,
       width: HISTORY_POPUP_WIDTH,
       theme,
+      popupGen: gen,
     })
       .then((ok) => {
         if (gen !== nativeHistoryGen) {
-          if (ok) invoke("hide_history_popup").catch(() => {});
+          if (ok && (!historyPopupOpen || customizing)) {
+            invoke("hide_history_popup").catch(() => {});
+          }
           return;
         }
         nativeHistoryPending = false;
@@ -311,6 +317,7 @@
     const y = downloadsPopupTop;
     const gen = ++nativeDownloadsGen;
     nativeDownloadsPending = true;
+    lastDownloadsSync = { downloads, theme, lang };
     invoke("show_downloads_popup", {
       items: buildNativeDownloadItems(),
       labels: buildNativeDownloadLabels(),
@@ -318,10 +325,13 @@
       y,
       width: DOWNLOADS_POPUP_WIDTH,
       theme,
+      popupGen: gen,
     })
       .then((ok) => {
         if (gen !== nativeDownloadsGen) {
-          if (ok) invoke("hide_downloads_popup").catch(() => {});
+          if (ok && (!downloadsPopupOpen || customizing)) {
+            invoke("hide_downloads_popup").catch(() => {});
+          }
           return;
         }
         nativeDownloadsPending = false;
@@ -360,6 +370,7 @@
       }
     } else {
       lastHistoryRect = null;
+      lastHistorySync = null;
       if (nativeHistorySupported !== false) {
         hideNativeHistoryPopup();
         onHistoryPopupChange(false, 0);
@@ -381,6 +392,7 @@
       }
     } else {
       lastDownloadsRect = null;
+      lastDownloadsSync = null;
       if (nativeDownloadsSupported !== false) {
         hideNativeDownloadsPopup();
         onDownloadsPopupChange(false, 0);
@@ -391,7 +403,7 @@
   }
 
   function resolvePopupTop() {
-    return resolveHeaderBottom() + POPUP_GAP;
+    return resolveToolbarBottom() + POPUP_GAP;
   }
 
   function resolvePopupLeft(rect, width) {
@@ -626,10 +638,18 @@
   $effect(() => {
     if (!historyPopupOpen) return;
     const _count = historyPopupItems.length;
-    const _theme = theme;
-    const _lang = lang;
-    const _hist = history;
+    const curTheme = theme;
+    const curLang = lang;
+    const curHist = history;
     if (nativeHistorySupported === true) {
+      if (
+        lastHistorySync &&
+        lastHistorySync.history === curHist &&
+        lastHistorySync.theme === curTheme &&
+        lastHistorySync.lang === curLang
+      ) {
+        return;
+      }
       untrack(() => {
         if (lastHistoryRect) historyPopupLeft = resolvePopupLeft(lastHistoryRect, HISTORY_POPUP_WIDTH);
         historyPopupTop = resolvePopupTop();
@@ -647,10 +667,18 @@
 
   $effect(() => {
     if (!downloadsPopupOpen) return;
-    const _list = downloads;
-    const _theme = theme;
-    const _lang = lang;
+    const curList = downloads;
+    const curTheme = theme;
+    const curLang = lang;
     if (nativeDownloadsSupported === true) {
+      if (
+        lastDownloadsSync &&
+        lastDownloadsSync.downloads === curList &&
+        lastDownloadsSync.theme === curTheme &&
+        lastDownloadsSync.lang === curLang
+      ) {
+        return;
+      }
       untrack(() => {
         if (lastDownloadsRect) downloadsPopupLeft = resolvePopupLeft(lastDownloadsRect, DOWNLOADS_POPUP_WIDTH);
         downloadsPopupTop = resolvePopupTop();
@@ -712,12 +740,14 @@
       }
     });
 
-    sub("downloads-popup-closed", () => {
+    sub("downloads-popup-closed", ({ payload }) => {
+      if (typeof payload === "number" && payload !== nativeDownloadsGen) return;
       if (!nativeDownloadsVisible && !downloadsPopupOpen) return;
       if (nativeDownloadsVisible) lastDownloadsCloseAt = Date.now();
       nativeDownloadsVisible = false;
       nativeDownloadsPending = false;
       lastDownloadsRect = null;
+      lastDownloadsSync = null;
       if (downloadsPopupOpen) {
         downloadsPopupOpen = false;
         onDownloadsPopupChange(false, 0);
@@ -735,12 +765,14 @@
       onOpenInternal(INTERNAL_HISTORY);
     });
 
-    sub("history-popup-closed", () => {
+    sub("history-popup-closed", ({ payload }) => {
+      if (typeof payload === "number" && payload !== nativeHistoryGen) return;
       if (!nativeHistoryVisible && !historyPopupOpen) return;
       if (nativeHistoryVisible) lastHistoryCloseAt = Date.now();
       nativeHistoryVisible = false;
       nativeHistoryPending = false;
       lastHistoryRect = null;
+      lastHistorySync = null;
       if (historyPopupOpen) {
         historyPopupOpen = false;
         onHistoryPopupChange(false, 0);

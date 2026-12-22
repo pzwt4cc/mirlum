@@ -1281,6 +1281,7 @@
 
   <SettingsModal
     visible={isSettings}
+    {incognito}
     zoom={pageZoom}
     {settings}
     {filterStatus}

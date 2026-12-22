@@ -1476,6 +1476,214 @@ pub(crate) async fn clipboard_write_text(_app: AppHandle, _text: String) -> Resu
     Err("unsupported".to_string())
 }
 
+#[tauri::command]
+pub(crate) async fn import_detect_browsers(
+) -> Result<Vec<crate::import_export::DetectedBrowserProfile>, String> {
+    tauri::async_runtime::spawn_blocking(crate::import_export::detect_browser_profiles)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn import_bookmarks_from_file(
+    app: AppHandle,
+    path: Option<String>,
+) -> Result<crate::import_export::BookmarkImportResult, String> {
+    let target_path = match path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let app_pick = app.clone();
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                crate::import_export::pick_file_dialog(
+                    &app_pick,
+                    "Import Bookmarks".to_string(),
+                    "Bookmarks (HTML, JSON)".to_string(),
+                    vec!["*.html".to_string(), "*.htm".to_string(), "*.json".to_string()],
+                    None,
+                )
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            match picked {
+                Some(p) => p,
+                None => {
+                    return Ok(crate::import_export::BookmarkImportResult {
+                        added: 0,
+                        skipped: 0,
+                        canceled: true,
+                    });
+                }
+            }
+        }
+    };
+
+    let items = tauri::async_runtime::spawn_blocking(move || {
+        let raw = crate::import_export::read_import_file(&target_path)?;
+        crate::import_export::parse_bookmarks_auto(&raw)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let (added, skipped) = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .import_bookmarks(items.into_iter().map(|b| (b.url, b.title)));
+
+    if added > 0 {
+        crate::emit_library_snapshot(&app);
+    }
+    Ok(crate::import_export::BookmarkImportResult {
+        added,
+        skipped,
+        canceled: false,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn import_bookmarks_from_browser(
+    app: AppHandle,
+    profile_id: String,
+) -> Result<crate::import_export::BookmarkImportResult, String> {
+    let items = tauri::async_runtime::spawn_blocking(move || {
+        crate::import_export::load_browser_bookmarks(&profile_id)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let (added, skipped) = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .import_bookmarks(items.into_iter().map(|b| (b.url, b.title)));
+
+    if added > 0 {
+        crate::emit_library_snapshot(&app);
+    }
+    Ok(crate::import_export::BookmarkImportResult {
+        added,
+        skipped,
+        canceled: false,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn export_bookmarks_html(
+    app: AppHandle,
+    path: Option<String>,
+) -> Result<crate::import_export::BookmarkExportResult, String> {
+    let bookmarks = app
+        .state::<LibraryState>()
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .list_bookmarks();
+
+    let target_path = match path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let app_pick = app.clone();
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                crate::import_export::pick_file_dialog(
+                    &app_pick,
+                    "Export Bookmarks".to_string(),
+                    "HTML Bookmarks".to_string(),
+                    vec!["*.html".to_string(), "*.htm".to_string()],
+                    Some("mirlum-bookmarks.html".to_string()),
+                )
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            match picked {
+                Some(p) => p,
+                None => {
+                    return Ok(crate::import_export::BookmarkExportResult {
+                        exported: 0,
+                        path: String::new(),
+                        canceled: true,
+                    });
+                }
+            }
+        }
+    };
+
+    let exported = bookmarks.len();
+    let path_display = target_path.to_string_lossy().to_string();
+    let html = crate::import_export::export_bookmarks_to_html(&bookmarks);
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&target_path, html))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+
+    Ok(crate::import_export::BookmarkExportResult {
+        exported,
+        path: path_display,
+        canceled: false,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn import_cookies_from_file(
+    app: AppHandle,
+    path: Option<String>,
+) -> Result<crate::import_export::CookieImportResult, String> {
+    if crate::is_incognito(&app) {
+        return Err("Cookie import is disabled in incognito mode".to_string());
+    }
+    let target_path = match path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let app_pick = app.clone();
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                crate::import_export::pick_file_dialog(
+                    &app_pick,
+                    "Import Cookies".to_string(),
+                    "Cookies (TXT, JSON)".to_string(),
+                    vec!["*.txt".to_string(), "*.json".to_string()],
+                    None,
+                )
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            match picked {
+                Some(p) => p,
+                None => {
+                    return Ok(crate::import_export::CookieImportResult {
+                        imported: 0,
+                        skipped: 0,
+                        failed: 0,
+                        canceled: true,
+                    });
+                }
+            }
+        }
+    };
+
+    let now = crate::import_export::now_unix_i64();
+    let (cookies, skipped) = tauri::async_runtime::spawn_blocking(move || {
+        let raw = crate::import_export::read_import_file(&target_path)?;
+        crate::import_export::parse_cookies_auto(&raw, now)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let app_apply = app.clone();
+    let (imported, failed) = tauri::async_runtime::spawn_blocking(move || {
+        crate::import_export::apply_cookies_webkit(&app_apply, cookies)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    Ok(crate::import_export::CookieImportResult {
+        imported,
+        skipped,
+        failed,
+        canceled: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::detect_window_controls_mode;

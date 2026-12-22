@@ -142,7 +142,12 @@
     padding: 0 2px;
     min-height: 18px;
     font-size: 13.5px;
+    line-height: 1.35;
     color: var(--text-muted);
+}
+
+.settings-data-status.is-error {
+    color: var(--text-primary);
 }
 
 .settings-section-title {
@@ -532,4 +537,13 @@
     display: flex;
     align-items: center;
     gap: 6px;
+}
+
+.settings-item-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-shrink: 0;
 }

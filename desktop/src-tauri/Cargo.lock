@@ -1735,6 +1735,7 @@ dependencies = [
  "gtk",
  "serde",
  "serde_json",
+ "soup3",
  "tauri",
  "tauri-build",
  "ureq",

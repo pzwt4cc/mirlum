@@ -99,6 +99,34 @@ export interface Suggestion {
   is_bookmark: boolean;
 }
 
+export interface DetectedBrowserProfile {
+  id: string;
+  browser: string;
+  profile: string;
+  bookmarks_path: string | null;
+  has_bookmarks: boolean;
+  has_cookies: boolean;
+}
+
+export interface BookmarkImportResult {
+  added: number;
+  skipped: number;
+  canceled: boolean;
+}
+
+export interface BookmarkExportResult {
+  exported: number;
+  path: string;
+  canceled: boolean;
+}
+
+export interface CookieImportResult {
+  imported: number;
+  skipped: number;
+  failed: number;
+  canceled: boolean;
+}
+
 export interface LibrarySnapshot {
   history: HistoryEntry[];
   bookmarks: BookmarkEntry[];
@@ -264,6 +292,26 @@ export interface IpcCommandMap {
   bookmark_list: { args: Record<string, never>; result: BookmarkEntry[] };
   history_clear: { args: Record<string, never>; result: LibrarySnapshot };
   history_clear_today: { args: Record<string, never>; result: LibrarySnapshot };
+  import_detect_browsers: {
+    args: Record<string, never>;
+    result: DetectedBrowserProfile[];
+  };
+  import_bookmarks_from_file: {
+    args: { path?: string | null };
+    result: BookmarkImportResult;
+  };
+  import_bookmarks_from_browser: {
+    args: { profileId: string };
+    result: BookmarkImportResult;
+  };
+  export_bookmarks_html: {
+    args: { path?: string | null };
+    result: BookmarkExportResult;
+  };
+  import_cookies_from_file: {
+    args: { path?: string | null };
+    result: CookieImportResult;
+  };
   get_tabs_state: { args: Record<string, never>; result: TabsSnapshot };
   tab_create: {
     args: { url?: string | null; folder_id?: number | null };

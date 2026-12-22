@@ -16,6 +16,7 @@
 
   let {
     visible = false,
+    incognito = false,
     zoom = 1,
     settings = {
       tab_position: "top",
@@ -61,6 +62,18 @@
   let activeCategory = $state("startup");
   let engineDropdown = $state(null);
   let langDropdown = $state(null);
+  let browserDropdown = $state(null);
+  let detectedBrowsers = $state([]);
+  let selectedBrowserId = $state("");
+  let importBusy = $state(false);
+  let importStatus = $state("");
+  let importStatusError = $state(false);
+  let browserOptions = $derived(
+    detectedBrowsers.map((item) => ({
+      value: item.id,
+      label: `${item.browser} (${item.profile})`,
+    }))
+  );
   let homePageValue = $state("");
   let homePageFocused = $state(false);
   let customFilters = $state("");
@@ -79,6 +92,7 @@
   $effect(() => {
     if (visible && !wasVisible) {
       loadFilterListsInfo();
+      loadDetectedBrowsers();
       invoke("get_custom_filters")
         .then((text) => {
           customFilters = typeof text === "string" ? text : "";
@@ -88,6 +102,7 @@
     if (!visible && wasVisible) {
       engineDropdown?.close();
       langDropdown?.close();
+      browserDropdown?.close();
       confirmHistory = false;
       confirmFilters = false;
     }
@@ -110,10 +125,108 @@
       .catch(() => {});
   }
 
+  function loadDetectedBrowsers() {
+    invoke("import_detect_browsers")
+      .then((list) => {
+        const items = Array.isArray(list) ? list : [];
+        detectedBrowsers = items;
+        if (!items.some((item) => item.id === selectedBrowserId)) {
+          selectedBrowserId = items[0]?.id || "";
+        }
+      })
+      .catch(() => {
+        detectedBrowsers = [];
+        selectedBrowserId = "";
+      });
+  }
+
+  function setImportResult(message, isError = false) {
+    importStatus = message;
+    importStatusError = isError;
+  }
+
+  function formatBookmarksStatus(res) {
+    return t("importBookmarksStatus", lang)
+      .replace("{added}", String(res?.added ?? 0))
+      .replace("{skipped}", String(res?.skipped ?? 0));
+  }
+
+  async function handleImportBookmarks() {
+    if (importBusy) return;
+    importBusy = true;
+    try {
+      const res = await invoke("import_bookmarks_from_file", {});
+      if (!res?.canceled) {
+        setImportResult(formatBookmarksStatus(res), false);
+      }
+    } catch (err) {
+      setImportResult(t("importError", lang).replace("{error}", String(err)), true);
+    } finally {
+      importBusy = false;
+    }
+  }
+
+  async function handleExportBookmarks() {
+    if (importBusy) return;
+    importBusy = true;
+    try {
+      const res = await invoke("export_bookmarks_html", {});
+      if (!res?.canceled) {
+        setImportResult(
+          t("exportBookmarksStatus", lang).replace("{count}", String(res?.exported ?? 0)),
+          false
+        );
+      }
+    } catch (err) {
+      setImportResult(t("importError", lang).replace("{error}", String(err)), true);
+    } finally {
+      importBusy = false;
+    }
+  }
+
+  async function handleImportFromBrowser() {
+    if (importBusy || !selectedBrowserId) return;
+    importBusy = true;
+    try {
+      const res = await invoke("import_bookmarks_from_browser", {
+        profileId: selectedBrowserId,
+      });
+      if (!res?.canceled) {
+        setImportResult(formatBookmarksStatus(res), false);
+      }
+    } catch (err) {
+      setImportResult(t("importError", lang).replace("{error}", String(err)), true);
+    } finally {
+      importBusy = false;
+    }
+  }
+
+  async function handleImportCookies() {
+    if (importBusy || incognito) return;
+    importBusy = true;
+    try {
+      const res = await invoke("import_cookies_from_file", {});
+      if (!res?.canceled) {
+        const failed = res?.failed ?? 0;
+        const template = failed > 0 ? t("importCookiesStatusFailed", lang) : t("importCookiesStatus", lang);
+        const msg = template
+          .replace("{imported}", String(res?.imported ?? 0))
+          .replace("{skipped}", String(res?.skipped ?? 0))
+          .replace("{failed}", String(failed));
+        setImportResult(msg, failed > 0 && (res?.imported ?? 0) === 0);
+      }
+    } catch (err) {
+      setImportResult(t("importError", lang).replace("{error}", String(err)), true);
+    } finally {
+      importBusy = false;
+    }
+  }
+
   function setCategory(id) {
     activeCategory = id;
     engineDropdown?.close();
     langDropdown?.close();
+    browserDropdown?.close();
     confirmHistory = false;
     confirmFilters = false;
   }
@@ -131,6 +244,10 @@
       engineDropdown.close();
       return true;
     }
+    if (browserDropdown?.isOpen()) {
+      browserDropdown.close();
+      return true;
+    }
     if (confirmHistory || confirmFilters) {
       confirmHistory = false;
       confirmFilters = false;
@@ -145,6 +262,9 @@
     }
     if (engineDropdown?.isOpen() && !engineDropdown.contains(target)) {
       engineDropdown.close();
+    }
+    if (browserDropdown?.isOpen() && !browserDropdown.contains(target)) {
+      browserDropdown.close();
     }
   }
 </script>
@@ -652,6 +772,82 @@
               />
             </div>
           </div>
+        </div>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupImportData", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("importBookmarks", lang)}</span>
+                <span class="settings-item-desc">{t("importBookmarksDesc", lang)}</span>
+              </div>
+              <div class="settings-item-actions">
+                <button
+                  id="settings-import-bookmarks-btn"
+                  class="text-btn"
+                  type="button"
+                  disabled={importBusy}
+                  onclick={handleImportBookmarks}
+                >{t("importBookmarksBtn", lang)}</button>
+                <button
+                  id="settings-export-bookmarks-btn"
+                  class="text-btn"
+                  type="button"
+                  disabled={importBusy}
+                  onclick={handleExportBookmarks}
+                >{t("exportBookmarksBtn", lang)}</button>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <span class="settings-item-label">{t("importCookies", lang)}</span>
+                <span class="settings-item-desc">{t(incognito ? "importCookiesIncognitoDesc" : "importCookiesDesc", lang)}</span>
+              </div>
+              <button
+                id="settings-import-cookies-btn"
+                class="text-btn"
+                type="button"
+                disabled={importBusy || incognito}
+                onclick={handleImportCookies}
+              >{t("importCookiesBtn", lang)}</button>
+            </div>
+
+            {#if browserOptions.length > 0}
+              <div class="settings-item">
+                <div class="settings-item-meta">
+                  <span id="import-browser-label" class="settings-item-label">{t("importFromBrowser", lang)}</span>
+                  <span class="settings-item-desc">{t("importFromBrowserDesc", lang)}</span>
+                </div>
+                <div class="settings-item-actions">
+                  <Dropdown
+                    id="import-browser-select"
+                    triggerId="import-browser-trigger"
+                    valueId="import-browser-value"
+                    menuId="import-browser-menu"
+                    labelId="import-browser-label"
+                    options={browserOptions}
+                    value={selectedBrowserId}
+                    bind:this={browserDropdown}
+                    onChange={(next) => (selectedBrowserId = next)}
+                  />
+                  <button
+                    id="settings-import-browser-btn"
+                    class="text-btn primary-btn"
+                    type="button"
+                    disabled={importBusy || !selectedBrowserId}
+                    onclick={handleImportFromBrowser}
+                  >{t("importBtn", lang)}</button>
+                </div>
+              </div>
+            {/if}
+          </div>
+          <p
+            id="import-status"
+            class={["settings-data-status", importStatusError && "is-error"]}
+            aria-live="polite"
+          >{importStatus}</p>
         </div>
 
         <div class="settings-group">

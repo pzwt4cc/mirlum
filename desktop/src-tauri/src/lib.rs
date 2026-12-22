@@ -4,6 +4,7 @@ pub mod context_menu;
 pub mod downloads;
 pub mod commands;
 pub mod filter_lists;
+pub mod import_export;
 pub mod layout;
 pub mod persist;
 pub mod settings;
@@ -1963,6 +1964,11 @@ pub fn run() {
             commands::bookmark_list,
             commands::history_clear,
             commands::history_clear_today,
+            commands::import_detect_browsers,
+            commands::import_bookmarks_from_file,
+            commands::import_bookmarks_from_browser,
+            commands::export_bookmarks_html,
+            commands::import_cookies_from_file,
             commands::get_tabs_state,
             commands::tab_create,
             commands::tab_switch,

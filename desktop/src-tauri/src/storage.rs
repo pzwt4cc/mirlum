@@ -508,6 +508,41 @@ impl LibraryStore {
         false
     }
 
+    pub fn import_bookmarks<I>(&mut self, items: I) -> (usize, usize)
+    where
+        I: IntoIterator<Item = (String, String)>,
+    {
+        let mut seen: HashSet<String> = self.bookmarks.iter().map(|b| b.url.clone()).collect();
+        let mut next_id = self.bookmarks.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+        let now = now_secs();
+        let mut added = 0usize;
+        let mut skipped = 0usize;
+
+        for (raw_url, raw_title) in items {
+            let trimmed = raw_url.trim();
+            if !is_http_url(trimmed) {
+                skipped += 1;
+                continue;
+            }
+            if !seen.insert(trimmed.to_string()) {
+                skipped += 1;
+                continue;
+            }
+            self.bookmarks.push(BookmarkEntry {
+                id: next_id,
+                url: trimmed.to_string(),
+                title: raw_title.trim().to_string(),
+                created_at: now,
+            });
+            next_id += 1;
+            added += 1;
+        }
+        if added > 0 {
+            self.save_bookmarks();
+        }
+        (added, skipped)
+    }
+
     pub fn suggest(&self, query: &str, limit: usize) -> Vec<Suggestion> {
         let needle = query.trim().to_ascii_lowercase();
         if needle.is_empty() || limit == 0 {
@@ -571,6 +606,21 @@ mod tests {
     use super::LibraryStore;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn imports_bookmarks_deduplicating_existing_and_invalid_urls() {
+        let mut store = LibraryStore::memory();
+        assert!(store.toggle_bookmark("https://existing.test/", "Existing"));
+        let (added, skipped) = store.import_bookmarks(vec![
+            ("https://existing.test/".to_string(), "Dup".to_string()),
+            ("https://new-one.test/".to_string(), "New One".to_string()),
+            ("https://new-one.test/".to_string(), "Batch Dup".to_string()),
+            ("javascript:alert(1)".to_string(), "Bad".to_string()),
+        ]);
+        assert_eq!(added, 1);
+        assert_eq!(skipped, 3);
+        assert_eq!(store.list_bookmarks().len(), 2);
+    }
 
     #[test]
     fn persists_history_bookmarks_and_deduplicates_suggestions() {

@@ -1,25 +1,9 @@
 import { invoke, listen } from "./api.js";
-
-type ContextMenuItem =
-  | {
-      type?: "item";
-      id?: string;
-      label: string;
-      icon?: string;
-      disabled?: boolean;
-      checked?: boolean;
-      danger?: boolean;
-      action: () => void | Promise<void>;
-    }
-  | {
-      type: "separator";
-    };
-
-interface ContextMenuOptions {
-  preserveFocus?: boolean;
-  needsOverlay?: boolean;
-  overlayHeight?: number;
-}
+import type {
+  ContextMenuItem,
+  ContextMenuOptions,
+  NativeContextMenuEntry,
+} from "./types.js";
 
 export const contextMenuState = $state({
   open: false,
@@ -37,7 +21,7 @@ const nativeActions = new Map<number, () => void | Promise<void>>();
 function ensureNativeListeners() {
   if (nativeListenersReady) return;
   nativeListenersReady = true;
-  listen("context-menu-action", (event: { payload: number }) => {
+  listen("context-menu-action", (event) => {
     const fn = nativeActions.get(event.payload);
     nativeActions.clear();
     nativeMenuOpen = false;
@@ -104,7 +88,7 @@ export function openContextMenu(
   }
   ensureNativeListeners();
   nativeActions.clear();
-  const payload = items.map((item, idx) => {
+  const payload: NativeContextMenuEntry[] = items.map((item, idx) => {
     if (item.type === "separator") return { kind: "separator" };
     nativeActions.set(idx, item.action);
     return {
@@ -118,7 +102,7 @@ export function openContextMenu(
     };
   });
   invoke("show_context_menu", { items: payload, x, y })
-    .then((handled: boolean) => {
+    .then((handled) => {
       if (handled) {
         contextMenuState.open = false;
         contextMenuState.items = [];

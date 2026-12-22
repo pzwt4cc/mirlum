@@ -33,7 +33,7 @@
 
   let overlayHeight = $derived(
     visible && items.length > 0
-      ? Math.min(SUGGESTION_MAX_HEIGHT, items.length * SUGGESTION_ROW_HEIGHT + 30)
+      ? Math.min(SUGGESTION_MAX_HEIGHT, items.length * SUGGESTION_ROW_HEIGHT + 38)
       : 0
   );
 

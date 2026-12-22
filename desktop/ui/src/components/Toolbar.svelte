@@ -149,6 +149,27 @@
     onDownloadsPopupChange(open);
   }
 
+  const POPUP_GAP = 8;
+
+  function resolvePopupTop(zone) {
+    if (zone === "tab-bar") {
+      const barEl = document.querySelector(".tab-bar");
+      if (barEl && !isLeft) return Math.round(barEl.getBoundingClientRect().bottom + POPUP_GAP);
+      return 36 + POPUP_GAP;
+    }
+    if (toolbarEl && !isCollapsed) {
+      return Math.round(toolbarEl.getBoundingClientRect().bottom + POPUP_GAP);
+    }
+    return (isLeft ? 44 : isCollapsed ? 36 : 80) + POPUP_GAP;
+  }
+
+  function resolvePopupLeft(rect, width) {
+    const minLeft = isLeft ? 236 : 8;
+    const maxLeft = Math.max(minLeft, window.innerWidth - (width + 8));
+    const rawLeft = rect ? rect.right - width : maxLeft;
+    return Math.round(Math.max(minLeft, Math.min(rawLeft, maxLeft)));
+  }
+
   export async function toggleHistoryPopup(rect = null, zone = "toolbar") {
     if (historyPopupOpen) {
       setHistoryPopupOpen(false);
@@ -158,10 +179,8 @@
     urlbarItemRef?.hideSuggestions();
     urlbarItemRef?.closeZoomPopup();
     closeContextMenu();
-    const minLeft = isLeft ? 236 : 8;
-    const rawLeft = rect ? rect.right - 300 : window.innerWidth - 308;
-    historyPopupLeft = Math.max(minLeft, Math.min(rawLeft, window.innerWidth - 308));
-    historyPopupTop = rect ? Math.round(rect.bottom + 4) : zone === "tab-bar" ? 40 : isLeft ? 46 : isCollapsed ? 40 : 82;
+    historyPopupLeft = resolvePopupLeft(rect, 300);
+    historyPopupTop = resolvePopupTop(zone);
     historyQuery = "";
     setHistoryPopupOpen(true);
     await tick();
@@ -177,11 +196,8 @@
     urlbarItemRef?.hideSuggestions();
     urlbarItemRef?.closeZoomPopup();
     closeContextMenu();
-    const minLeft = isLeft ? 236 : 8;
-    const width = 320;
-    const rawLeft = rect ? rect.right - width : window.innerWidth - (width + 8);
-    downloadsPopupLeft = Math.max(minLeft, Math.min(rawLeft, window.innerWidth - (width + 8)));
-    downloadsPopupTop = rect ? Math.round(rect.bottom + 4) : zone === "tab-bar" ? 40 : isLeft ? 46 : isCollapsed ? 40 : 82;
+    downloadsPopupLeft = resolvePopupLeft(rect, 320);
+    downloadsPopupTop = resolvePopupTop(zone);
     setDownloadsPopupOpen(true);
   }
 

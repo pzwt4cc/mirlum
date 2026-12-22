@@ -999,7 +999,7 @@ svg * {
 
 .zoom-popup {
     position: absolute;
-    top: calc(100% + 10px);
+    top: calc(100% + 20px);
     right: -6px;
     display: inline-flex;
     align-items: center;
@@ -1010,6 +1010,10 @@ svg * {
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
     z-index: 35;
+}
+
+.tab-bar .zoom-popup {
+    top: calc(100% + 16px);
 }
 
 .zoom-popup-btn,
@@ -1155,7 +1159,7 @@ svg * {
 
 .suggestions {
     position: absolute;
-    top: calc(100% + 8px);
+    top: calc(100% + 13px);
     left: 0;
     right: 0;
     width: 100%;
@@ -1166,6 +1170,10 @@ svg * {
     padding: 0;
     background: transparent;
     overflow: visible;
+}
+
+.tab-bar .address-wrap > .suggestions {
+    top: calc(100% + 9px);
 }
 
 .chrome[data-suggestions-mode="compact"] .toolbar .address-wrap > .suggestions {
@@ -1855,7 +1863,7 @@ svg * {
 
 .custom-select-menu {
     position: absolute;
-    top: calc(100% + 4px);
+    top: calc(100% + 6px);
     left: 0;
     right: 0;
     z-index: 40;

@@ -4,13 +4,13 @@ export const INTERNAL_SETTINGS = "mirlum://settings";
 export const INTERNAL_DOWNLOADS = "mirlum://downloads";
 
 export const SUGGESTION_ROW_HEIGHT = 40;
-export const SUGGESTION_MAX_HEIGHT = 300;
+export const SUGGESTION_MAX_HEIGHT = 308;
 export const FIND_BAR_HEIGHT = 44;
 export const MENU_OVERLAY_HEIGHT = 220;
-export const ZOOM_POPUP_OVERLAY_HEIGHT = 56;
+export const ZOOM_POPUP_OVERLAY_HEIGHT = 68;
 export const CUSTOMIZE_OVERLAY_HEIGHT = 132;
-export const HISTORY_POPUP_OVERLAY_HEIGHT = 348;
-export const DOWNLOADS_POPUP_OVERLAY_HEIGHT = 368;
+export const HISTORY_POPUP_OVERLAY_HEIGHT = 360;
+export const DOWNLOADS_POPUP_OVERLAY_HEIGHT = 380;
 const MAX_LAYOUT_SPACERS = 8;
 
 export const DEFAULT_TAB_BAR_LAYOUT = ["tabs", "new-tab"];

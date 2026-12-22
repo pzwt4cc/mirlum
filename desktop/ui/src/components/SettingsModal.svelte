@@ -28,6 +28,7 @@
       history_open_mode: "tab",
       new_tab_shortcuts_mode: "mixed",
       new_tab_shortcuts_limit: 8,
+      smooth_scrolling: true,
     },
     filterStatus = { busy: false, message: "" },
     dataStatus = "",
@@ -403,6 +404,25 @@
                   onclick={() => onUpdateSetting({ history_open_mode: "popup" })}
                 >{t("historyModePopup", lang)}</button>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">{t("groupScrolling", lang)}</h3>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-meta">
+                <label class="settings-item-label" for="smooth-scrolling-toggle">{t("smoothScrolling", lang)}</label>
+                <span class="settings-item-desc">{t("smoothScrollingDesc", lang)}</span>
+              </div>
+              <input
+                id="smooth-scrolling-toggle"
+                class="toggle-switch"
+                type="checkbox"
+                checked={settings.smooth_scrolling !== false}
+                onchange={(event) => onUpdateSetting({ smooth_scrolling: event.currentTarget.checked })}
+              />
             </div>
           </div>
         </div>

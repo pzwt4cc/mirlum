@@ -429,6 +429,14 @@ where
     })
 }
 
+fn deserialize_smooth_scrolling<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(true))
+}
+
 fn default_true() -> bool {
     true
 }
@@ -478,6 +486,11 @@ pub struct AppSettings {
         deserialize_with = "deserialize_new_tab_shortcuts_limit"
     )]
     pub new_tab_shortcuts_limit: u32,
+    #[serde(
+        default = "default_true",
+        deserialize_with = "deserialize_smooth_scrolling"
+    )]
+    pub smooth_scrolling: bool,
 }
 
 impl Default for AppSettings {
@@ -500,6 +513,7 @@ impl Default for AppSettings {
             history_open_mode: HistoryOpenMode::Tab,
             new_tab_shortcuts_mode: NewTabShortcutsMode::Mixed,
             new_tab_shortcuts_limit: DEFAULT_NEW_TAB_SHORTCUTS_LIMIT,
+            smooth_scrolling: true,
         }
     }
 }
@@ -527,6 +541,7 @@ pub struct SettingsPatch {
     pub history_open_mode: Option<HistoryOpenMode>,
     pub new_tab_shortcuts_mode: Option<NewTabShortcutsMode>,
     pub new_tab_shortcuts_limit: Option<u32>,
+    pub smooth_scrolling: Option<bool>,
 }
 
 fn deserialize_opt_layout<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -685,6 +700,9 @@ impl SettingsStore {
         if let Some(limit) = patch.new_tab_shortcuts_limit {
             self.settings.new_tab_shortcuts_limit = clamp_new_tab_shortcuts_limit(limit);
         }
+        if let Some(enabled) = patch.smooth_scrolling {
+            self.settings.smooth_scrolling = enabled;
+        }
         self.save();
         self.settings.clone()
     }
@@ -747,6 +765,7 @@ mod tests {
             history_open_mode: Some(HistoryOpenMode::Popup),
             new_tab_shortcuts_mode: Some(NewTabShortcutsMode::Custom),
             new_tab_shortcuts_limit: Some(12),
+            smooth_scrolling: Some(false),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -768,6 +787,7 @@ mod tests {
         assert_eq!(got.history_open_mode, HistoryOpenMode::Popup);
         assert_eq!(got.new_tab_shortcuts_mode, NewTabShortcutsMode::Custom);
         assert_eq!(got.new_tab_shortcuts_limit, 12);
+        assert!(!got.smooth_scrolling);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -802,6 +822,7 @@ mod tests {
         assert_eq!(loaded.history_open_mode, HistoryOpenMode::Tab);
         assert_eq!(loaded.new_tab_shortcuts_mode, NewTabShortcutsMode::Mixed);
         assert_eq!(loaded.new_tab_shortcuts_limit, 8);
+        assert!(loaded.smooth_scrolling);
 
         let legacy_newtab = r#"{
             "toolbar_layout": ["back", "urlbar", "new-tab"]
@@ -1061,6 +1082,29 @@ mod tests {
         });
         assert_eq!(cleaned.startup_mode, StartupMode::Clean);
         assert!(!cleaned.restore_session);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_smooth_scrolling_default_and_persistence() {
+        let dir = temp_dir("settings-smooth-scroll");
+
+        fs::write(dir.join("settings.json"), "{}").unwrap();
+        assert!(SettingsStore::load(dir.clone()).get().smooth_scrolling);
+
+        fs::write(dir.join("settings.json"), r#"{"smooth_scrolling": "invalid"}"#).unwrap();
+        assert!(SettingsStore::load(dir.clone()).get().smooth_scrolling);
+
+        fs::write(dir.join("settings.json"), r#"{"smooth_scrolling": false}"#).unwrap();
+        assert!(!SettingsStore::load(dir.clone()).get().smooth_scrolling);
+
+        let mut store = SettingsStore::load(dir.clone());
+        assert!(store.update(SettingsPatch {
+            smooth_scrolling: Some(true),
+            ..Default::default()
+        }).smooth_scrolling);
+        assert!(SettingsStore::load(dir.clone()).get().smooth_scrolling);
 
         let _ = fs::remove_dir_all(&dir);
     }

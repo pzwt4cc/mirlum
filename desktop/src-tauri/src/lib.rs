@@ -1049,6 +1049,33 @@ pub(crate) fn show_only_active_tab(app: &AppHandle, window: &Window, active_id: 
     }
 }
 
+#[cfg(target_os = "linux")]
+fn apply_webview_smooth_scrolling(view: &webkit2gtk::WebView, enabled: bool) {
+    if let Some(settings) = webkit2gtk::WebViewExt::settings(view) {
+        webkit2gtk::SettingsExt::set_enable_smooth_scrolling(&settings, enabled);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn apply_smooth_scrolling(app: &AppHandle, enabled: bool) {
+    if let Some(ui) = app.get_webview(UI_LABEL) {
+        let _ = ui.with_webview(move |platform| {
+            apply_webview_smooth_scrolling(&platform.inner(), enabled);
+        });
+    }
+    for id in existing_tab_ids(app) {
+        let label = tabs::TabStore::webview_label(id);
+        if let Some(content) = app.get_webview(&label) {
+            let _ = content.with_webview(move |platform| {
+                apply_webview_smooth_scrolling(&platform.inner(), enabled);
+            });
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn apply_smooth_scrolling(_app: &AppHandle, _enabled: bool) {}
+
 pub(crate) fn hide_all_tabs(app: &AppHandle, window: &Window) {
     for id in existing_tab_ids(app) {
         let label = tabs::TabStore::webview_label(id);
@@ -1145,6 +1172,13 @@ pub(crate) fn create_tab_webview(
             if let Some(settings) = webkit2gtk::WebViewExt::settings(&view) {
                 webkit2gtk::SettingsExt::set_enable_developer_extras(&settings, true);
             }
+            let smooth = app_for_create
+                .state::<SettingsState>()
+                .0
+                .lock()
+                .map(|store| store.get().smooth_scrolling)
+                .unwrap_or(true);
+            apply_webview_smooth_scrolling(&view, smooth);
             if let Some(find_ctrl) = view.find_controller() {
                 use webkit2gtk::FindControllerExt;
                 let count_app = app_for_create.clone();
@@ -1630,12 +1664,15 @@ pub fn run() {
                 .build()?;
 
             let layout = logical_layout(app.handle(), &window);
-            let initial_theme = app
+            let (initial_theme, initial_smooth_scroll) = app
                 .state::<SettingsState>()
                 .0
                 .lock()
-                .map(|store| store.get().theme)
-                .unwrap_or(settings::Theme::Dark);
+                .map(|store| {
+                    let s = store.get();
+                    (s.theme, s.smooth_scrolling)
+                })
+                .unwrap_or((settings::Theme::Dark, true));
             let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
                 .background_color(theme_bg_color(initial_theme));
 
@@ -1645,11 +1682,12 @@ pub fn run() {
                 LogicalSize::new(layout.ui_width, layout.ui_height),
             )?;
             #[cfg(target_os = "linux")]
-            let _ = ui_webview.with_webview(|platform| {
+            let _ = ui_webview.with_webview(move |platform| {
                 let view = platform.inner();
                 if let Some(settings) = webkit2gtk::WebViewExt::settings(&view) {
                     webkit2gtk::SettingsExt::set_enable_developer_extras(&settings, true);
                 }
+                apply_webview_smooth_scrolling(&view, initial_smooth_scroll);
                 cache_native_webview(UI_LABEL.to_string(), view);
             });
 

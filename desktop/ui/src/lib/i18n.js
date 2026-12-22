@@ -198,6 +198,9 @@ const DICT = {
     deleteFromFolder: "Delete from folder",
     newTabShortcutsDesc: "Choose which tiles appear on New Tab and how many slots to show",
     newTabLimitDesc: "Maximum number of shortcut tiles displayed on New Tab",
+    groupScrolling: "Scrolling",
+    smoothScrolling: "Smooth scrolling",
+    smoothScrollingDesc: "Use native WebKitGTK smooth scrolling on web pages and interface lists",
   },
   ru: {
     newTab: "Новая вкладка",
@@ -392,6 +395,9 @@ const DICT = {
     deleteFromFolder: "Удалить из папки",
     newTabShortcutsDesc: "Источник плиток на странице новой вкладки",
     newTabLimitDesc: "Максимальное количество плиток на новой вкладке",
+    groupScrolling: "Прокрутка",
+    smoothScrolling: "Плавная прокрутка",
+    smoothScrollingDesc: "Штатная плавная прокрутка WebKitGTK на веб-страницах и в списках интерфейса",
   },
   uk: {
     newTab: "Нова вкладка",
@@ -586,6 +592,9 @@ const DICT = {
     deleteFromFolder: "Видалити з теки",
     newTabShortcutsDesc: "Джерело плиток на сторінці нової вкладки",
     newTabLimitDesc: "Максимальна кількість плиток на новій вкладці",
+    groupScrolling: "Прокручування",
+    smoothScrolling: "Плавне прокручування",
+    smoothScrollingDesc: "Штатне плавне прокручування WebKitGTK на веб-сторінках і у списках інтерфейсу",
   },
 };
 

@@ -30,6 +30,7 @@ export const settingsStore = writable({
   history_open_mode: "tab",
   new_tab_shortcuts_mode: "mixed",
   new_tab_shortcuts_limit: 8,
+  smooth_scrolling: true,
 });
 export const libraryStore = writable({
   history: [],

@@ -3036,3 +3036,12 @@ svg * {
     width: 100%;
     justify-content: center;
 }
+
+:root[data-smooth-scroll="on"] .settings-content,
+:root[data-smooth-scroll="on"] .chrome[data-tab-position="left"] .tab-list,
+:root[data-smooth-scroll="on"] .library-list,
+:root[data-smooth-scroll="on"] .history-popup-list,
+:root[data-smooth-scroll="on"] .newtab-main,
+:root[data-smooth-scroll="on"] .newtab-drawer-body {
+    scroll-behavior: smooth;
+}

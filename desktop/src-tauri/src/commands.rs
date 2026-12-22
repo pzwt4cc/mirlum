@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::ACTIVE_DOWNLOADS;
 use crate::layout::{apply_webview_zoom, apply_window_bg, remove_native_webview, sync_layout};
 use crate::{
-    active_tab_id, active_tab_is_internal, apply_filter_lists, attach_to_all_tabs, clamp_zoom,
+    active_tab_id, active_tab_is_internal, apply_filter_lists, apply_smooth_scrolling, attach_to_all_tabs, clamp_zoom,
     content_blocker, create_tab_webview, default_filter_spec, downloads, downloads_dir,
     emit_filter_status, emit_library_snapshot, emit_tabs_snapshot,
     filter_dirs, filter_lists, hide_all_tabs, internal_tab_title, is_blank_url,
@@ -87,6 +87,7 @@ pub(crate) fn update_settings(
     let layout_changed = patch.toolbar_layout.is_some() || patch.tab_bar_layout.is_some() || patch.tab_bar_right_layout.is_some();
     let adblock_changed = patch.adblock_enabled.is_some();
     let theme_changed = patch.theme.is_some();
+    let smooth_changed = patch.smooth_scrolling.is_some();
     let next = app
         .state::<SettingsState>()
         .0
@@ -99,6 +100,9 @@ pub(crate) fn update_settings(
         }
         #[cfg(target_os = "linux")]
         crate::context_menu::apply_theme(next.theme);
+    }
+    if smooth_changed {
+        apply_smooth_scrolling(&app, next.smooth_scrolling);
     }
     if pos_changed || layout_changed {
         if let Some(window) = app.get_window(WINDOW_LABEL) {

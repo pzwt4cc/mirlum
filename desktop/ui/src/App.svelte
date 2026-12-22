@@ -120,6 +120,7 @@
   $effect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = lang;
+    document.documentElement.dataset.smoothScroll = settings.smooth_scrolling !== false ? "on" : "off";
   });
 
   $effect(() => {

@@ -4,7 +4,7 @@
   import ChromeItem from "./ChromeItem.svelte";
   import WindowControls from "./WindowControls.svelte";
   import { invoke, listen } from "../lib/api.js";
-  import { t } from "../lib/i18n.js";
+  import { t } from "../lib/i18n";
   import { fly } from "svelte/transition";
   import { createOverlayHold, easeOutExpo, motionDuration, popover } from "../lib/motion.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";

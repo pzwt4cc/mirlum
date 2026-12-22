@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { invoke, listen } from "../lib/api.js";
-  import { t } from "../lib/i18n.js";
+  import { t } from "../lib/i18n";
   import { createOverlayHold, popover } from "../lib/motion.js";
   import {
     ANCHOR_GAP,

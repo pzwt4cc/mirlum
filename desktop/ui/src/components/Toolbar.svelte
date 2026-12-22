@@ -5,7 +5,7 @@
   import WindowControls from "./WindowControls.svelte";
   import DownloadsPopup from "./DownloadsPopup.svelte";
   import { invoke, listen } from "../lib/api.js";
-  import { t } from "../lib/i18n.js";
+  import { t } from "../lib/i18n";
   import { fade } from "svelte/transition";
   import { motionDuration, popover } from "../lib/motion.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";

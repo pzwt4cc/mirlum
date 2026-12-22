@@ -3,7 +3,7 @@
   import { fade } from "svelte/transition";
   import Icon from "./Icon.svelte";
   import { isContextMenuOpen, openContextMenu } from "../lib/contextMenu.svelte.js";
-  import { t } from "../lib/i18n.js";
+  import { t } from "../lib/i18n";
   import { easeOutExpo, motionDuration, pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
   import { entryTitle, isHttpUrl, monogramChar } from "../lib/utils.js";
   import type { BookmarkEntry, Language, Tab } from "../lib/types.js";

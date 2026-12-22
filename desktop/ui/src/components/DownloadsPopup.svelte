@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import { invoke } from "../lib/api.js";
-  import { t } from "../lib/i18n.js";
+  import { t, type I18nKey } from "../lib/i18n";
   import { flip } from "svelte/animate";
   import { fade } from "svelte/transition";
   import { easeOutExpo, motionDuration, popover } from "../lib/motion.js";
@@ -35,7 +35,7 @@
   let recentDownloads = $derived(downloads.slice(0, 8));
 
   function statusLine(dl: DownloadItem): string {
-    return formatDownloadStatus(dl, (key: string) => t(key, lang));
+    return formatDownloadStatus(dl, (key: I18nKey) => t(key, lang));
   }
 </script>
 

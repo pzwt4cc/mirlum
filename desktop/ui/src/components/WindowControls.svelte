@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import { listen } from "../lib/api.js";
-  import { t } from "../lib/i18n.js";
+  import { t } from "../lib/i18n";
 
   let { mode = "full", lang = "en" } = $props();
   let maximized = $state(false);

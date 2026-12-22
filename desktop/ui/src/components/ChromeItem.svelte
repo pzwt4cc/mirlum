@@ -4,7 +4,7 @@
   import Suggestions from "./Suggestions.svelte";
   import { invoke, listen } from "../lib/api.js";
   import { isContextMenuOpen } from "../lib/contextMenu.svelte.ts";
-  import { t } from "../lib/i18n.js";
+  import { t } from "../lib/i18n";
   import { fade } from "svelte/transition";
   import { motionDuration, popover } from "../lib/motion.js";
   import {

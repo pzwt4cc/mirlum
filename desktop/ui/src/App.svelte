@@ -12,7 +12,7 @@
   import ContextMenu from "./components/ContextMenu.svelte";
   import { closeContextMenu, contextMenuState, openContextMenu } from "./lib/contextMenu.svelte.ts";
   import { invoke, listen } from "./lib/api.js";
-  import { normalizeLang, t } from "./lib/i18n.js";
+  import { normalizeLang, t } from "./lib/i18n";
   import {
     activeTabIdStore,
     dataStatusStore,

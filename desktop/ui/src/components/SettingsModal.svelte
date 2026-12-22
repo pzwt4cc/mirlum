@@ -4,7 +4,7 @@
   import { motionDuration, pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
   import Dropdown from "./Dropdown.svelte";
   import { invoke } from "../lib/api.js";
-  import { LANGUAGES, t } from "../lib/i18n.js";
+  import { LANGUAGES, t } from "../lib/i18n";
   import {
     NEWTAB_SHORTCUTS_PRESETS,
     SEARCH_ENGINES,

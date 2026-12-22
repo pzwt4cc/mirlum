@@ -6,7 +6,7 @@
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
-  import { t } from "../lib/i18n.js";
+  import { t } from "../lib/i18n";
   import { isContextMenuOpen, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     NEWTAB_SHORTCUTS_PRESETS,

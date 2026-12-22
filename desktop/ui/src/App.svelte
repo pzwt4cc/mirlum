@@ -28,7 +28,6 @@
     CUSTOMIZE_OVERLAY_HEIGHT,
     HISTORY_POPUP_OVERLAY_HEIGHT,
     INPUT_MENU_OVERLAY_HEIGHT,
-    TOOLBAR_EDIT_MENU_OVERLAY_HEIGHT,
     TOOLBAR_MENU_OVERLAY_HEIGHT,
     ZOOM_POPUP_OVERLAY_HEIGHT,
     entryTitle,
@@ -55,6 +54,7 @@
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
   let toolbarMenuOpen = $state(false);
+  let toolbarMenuHeight = 0;
   let historyPopupOpen = $state(false);
   let customizingToolbar = $state(false);
   let inputCtxMenu = $state(null);
@@ -126,10 +126,10 @@
       height = HISTORY_POPUP_OVERLAY_HEIGHT;
     } else if (customizingToolbar) {
       height = toolbarMenuOpen
-        ? Math.max(CUSTOMIZE_OVERLAY_HEIGHT, TOOLBAR_EDIT_MENU_OVERLAY_HEIGHT)
+        ? Math.max(CUSTOMIZE_OVERLAY_HEIGHT, toolbarMenuHeight)
         : CUSTOMIZE_OVERLAY_HEIGHT;
     } else if (toolbarMenuOpen) {
-      height = TOOLBAR_MENU_OVERLAY_HEIGHT;
+      height = Math.max(TOOLBAR_MENU_OVERLAY_HEIGHT, toolbarMenuHeight);
     } else if (menuOpen && settings.tab_position === "top") {
       height = MENU_OVERLAY_HEIGHT;
     } else if (zoomPopupOpen) {
@@ -646,8 +646,9 @@
       suggestOverlayHeight = st.height;
       syncOverlayHeight();
     }}
-    onToolbarMenuChange={(open) => {
+    onToolbarMenuChange={(open, h = 0) => {
       toolbarMenuOpen = open;
+      toolbarMenuHeight = open ? h : 0;
       syncOverlayHeight();
     }}
     onCustomizeStart={() => {

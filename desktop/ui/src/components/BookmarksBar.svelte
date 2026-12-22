@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { flip } from "svelte/animate";
   import { fade } from "svelte/transition";
   import Icon from "./Icon.svelte";
   import { isContextMenuOpen, openContextMenu } from "../lib/contextMenu.svelte.js";
@@ -18,7 +17,7 @@
     canBookmarkCurrent?: boolean;
     onOpenUrl?: (url: string, inNewTab?: boolean) => void;
     onAddCurrentBookmark?: () => void;
-    onRenameBookmark?: (url: string, title: string) => void;
+    onRenameBookmark?: (url: string, title: string) => Promise<unknown> | void;
     onRemoveBookmark?: (url: string) => void;
   }
 
@@ -39,6 +38,17 @@
   let renamingUrl = $state<string | null>(null);
   let renameValue = $state("");
   let renameInputEl = $state<HTMLInputElement | null>(null);
+  let pendingTitles = $state<Record<string, string>>({});
+
+  function flipTranslate(_node: Element, { from, to }: { from: DOMRect; to: DOMRect }) {
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    return {
+      duration: Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 ? 0 : motionDuration(160),
+      easing: easeOutExpo,
+      css: (_t: number, u: number) => `transform: translate3d(${u * dx}px, ${u * dy}px, 0);`,
+    };
+  }
 
   $effect(() => {
     if (!visible && renamingUrl !== null) {
@@ -46,6 +56,20 @@
     } else if (renamingUrl !== null && !bookmarks.some((b) => b.url === renamingUrl)) {
       renamingUrl = null;
     }
+  });
+
+  $effect(() => {
+    const keys = Object.keys(pendingTitles);
+    if (!keys.length) return;
+    let next: Record<string, string> | null = null;
+    for (const url of keys) {
+      const bm = bookmarks.find((b) => b.url === url);
+      if (!bm || bm.title === pendingTitles[url]) {
+        if (!next) next = { ...pendingTitles };
+        delete next[url];
+      }
+    }
+    if (next) pendingTitles = next;
   });
 
   let tabFaviconsByOrigin = $derived.by(() => {
@@ -74,11 +98,17 @@
   }
 
   let items = $derived(
-    bookmarks.map((bm) => ({
-      bm,
-      iconSrc: faviconUrl(bm.url),
-      monogram: monogramChar(bm.url),
-    }))
+    bookmarks.map((bm) => {
+      const effectiveTitle = Object.prototype.hasOwnProperty.call(pendingTitles, bm.url)
+        ? pendingTitles[bm.url]
+        : bm.title;
+      const displayBm = effectiveTitle === bm.title ? bm : { ...bm, title: effectiveTitle };
+      return {
+        bm: displayBm,
+        iconSrc: faviconUrl(bm.url),
+        monogram: monogramChar(bm.url),
+      };
+    })
   );
 
   function markFaviconFailed(src: string) {
@@ -94,13 +124,29 @@
     renameInputEl?.select();
   }
 
+  function clearPendingTitle(url: string, expected: string) {
+    if (pendingTitles[url] !== expected) return;
+    const next = { ...pendingTitles };
+    delete next[url];
+    pendingTitles = next;
+  }
+
   function finishRename(url: string, commit: boolean) {
     if (renamingUrl !== url) return;
     renamingUrl = null;
     const nextTitle = renameValue.trim();
-    if (commit && nextTitle) {
-      onRenameBookmark(url, nextTitle);
+    if (!commit || !nextTitle) return;
+    const current = bookmarks.find((b) => b.url === url);
+    if (current && current.title === nextTitle) {
+      if (Object.prototype.hasOwnProperty.call(pendingTitles, url)) {
+        clearPendingTitle(url, pendingTitles[url]);
+      }
+      return;
     }
+    pendingTitles = { ...pendingTitles, [url]: nextTitle };
+    Promise.resolve(onRenameBookmark(url, nextTitle)).catch(() => {
+      clearPendingTitle(url, nextTitle);
+    });
   }
 
   export function handleEscape(): boolean {
@@ -214,7 +260,7 @@
             if (renamingUrl === item.bm.url) return;
             openBookmarkMenu(item.bm, event);
           }}
-          animate:flip={{ duration: motionDuration(160), easing: easeOutExpo }}
+          animate:flipTranslate
           transition:popover={{ y: -3, startScale: 0.94, duration: 140 }}
         >
           <span class="bookmark-chip-icon" aria-hidden="true">
@@ -235,30 +281,33 @@
             {/if}
           </span>
           {#if renamingUrl === item.bm.url}
-            <input
-              class="bookmark-rename-input"
-              type="text"
-              maxlength="120"
-              aria-label={t("renameBookmark", lang)}
-              bind:this={renameInputEl}
-              bind:value={renameValue}
-              onclick={(event) => event.stopPropagation()}
-              onkeydown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  event.stopPropagation();
+            <span class="bookmark-rename-wrap">
+              <span class="bookmark-rename-sizer" aria-hidden="true">{renameValue || " "}</span>
+              <input
+                class="bookmark-rename-input"
+                type="text"
+                maxlength="120"
+                aria-label={t("renameBookmark", lang)}
+                bind:this={renameInputEl}
+                bind:value={renameValue}
+                onclick={(event) => event.stopPropagation()}
+                onkeydown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    finishRename(item.bm.url, true);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    finishRename(item.bm.url, false);
+                  }
+                }}
+                onblur={() => {
+                  if (isContextMenuOpen()) return;
                   finishRename(item.bm.url, true);
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  finishRename(item.bm.url, false);
-                }
-              }}
-              onblur={() => {
-                if (isContextMenuOpen()) return;
-                finishRename(item.bm.url, true);
-              }}
-            />
+                }}
+              />
+            </span>
           {:else}
             <span class="bookmark-chip-title">{entryTitle(item.bm)}</span>
           {/if}

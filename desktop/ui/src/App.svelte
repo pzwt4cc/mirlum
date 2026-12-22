@@ -929,9 +929,9 @@
         .then(applyLibraryState)
         .catch(() => {});
     }}
-    onRenameBookmark={(url, title) => {
-      invoke("bookmark_rename", { url, title }).then(applyLibraryState).catch(() => {});
-    }}
+    onRenameBookmark={(url, title) =>
+      invoke("bookmark_rename", { url, title }).then(applyLibraryState)
+    }
     onRemoveBookmark={(url) => {
       invoke("bookmark_remove", { url }).then(applyLibraryState).catch(() => {});
     }}

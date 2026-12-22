@@ -128,7 +128,7 @@ svg * {
     color: var(--text-secondary);
     font-family: var(--font-ui);
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     cursor: pointer;
     flex-shrink: 0;
     max-width: 150px;
@@ -150,6 +150,7 @@ svg * {
 .folder-chip-name {
     flex: 0 1 auto;
     min-width: 0;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -187,6 +188,7 @@ svg * {
 
 .folder-chip-tab-title {
     min-width: 0;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -350,7 +352,7 @@ svg * {
     background: transparent;
     color: var(--text-secondary);
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     cursor: pointer;
     user-select: none;
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
@@ -414,6 +416,7 @@ svg * {
 .folder-name {
     flex: 1 1 0;
     min-width: 0;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -494,7 +497,7 @@ svg * {
     background: transparent;
     color: var(--text-muted);
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     cursor: pointer;
     flex: 0 1 200px;
     overflow: hidden;
@@ -564,6 +567,7 @@ svg * {
     min-width: 0;
     font-size: 12px;
     font-weight: 600;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -732,6 +736,7 @@ svg * {
     flex: 1 1 0;
     width: 0;
     min-width: 0;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -940,7 +945,7 @@ svg * {
     color: var(--text-primary);
     font-family: var(--font-ui);
     font-size: 13px;
-    line-height: 1.2;
+    line-height: 1.35;
     outline: none;
     text-overflow: ellipsis;
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
@@ -1273,6 +1278,7 @@ svg * {
 
 .suggestion-title {
     font-size: 13px;
+    line-height: 1.35;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1282,6 +1288,7 @@ svg * {
 
 .suggestion-url {
     font-size: 12px;
+    line-height: 1.35;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1306,7 +1313,7 @@ svg * {
 
 .entry-title {
     font-size: 14.5px;
-    line-height: 1.3;
+    line-height: 1.35;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1315,7 +1322,7 @@ svg * {
 
 .entry-url {
     font-size: 12.5px;
-    line-height: 1.2;
+    line-height: 1.35;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1596,6 +1603,7 @@ svg * {
 }
 
 .settings-nav-btn span {
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1836,6 +1844,7 @@ svg * {
 }
 
 .custom-select-value {
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2124,6 +2133,7 @@ svg * {
 .ctx-item-label {
     flex: 1 1 0;
     min-width: 0;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2276,7 +2286,7 @@ svg * {
 .newtab-tile-label {
     width: 100%;
     font-size: 12px;
-    line-height: 1.2;
+    line-height: 1.35;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2407,6 +2417,7 @@ svg * {
     margin: 0;
     font-size: 14px;
     font-weight: 500;
+    line-height: 1.35;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2590,6 +2601,7 @@ svg * {
 
 .newtab-shortcut-name {
     font-size: 12px;
+    line-height: 1.35;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2598,6 +2610,7 @@ svg * {
 
 .newtab-shortcut-url {
     font-size: 11px;
+    line-height: 1.35;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3179,6 +3192,7 @@ svg * {
 .history-popup-title {
     width: 100%;
     font-size: 12px;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3187,6 +3201,7 @@ svg * {
 .history-popup-url {
     width: 100%;
     font-size: 11px;
+    line-height: 1.35;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3287,6 +3302,7 @@ svg * {
 
 .downloads-popup-name {
     font-size: 12px;
+    line-height: 1.35;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3295,6 +3311,7 @@ svg * {
 
 .downloads-popup-status {
     font-size: 11px;
+    line-height: 1.35;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3368,6 +3385,8 @@ svg * {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    width: auto;
+    min-width: 0;
     height: 24px;
     max-width: 168px;
     padding: 0 8px;
@@ -3377,7 +3396,7 @@ svg * {
     color: var(--text-secondary);
     font-family: var(--font-ui);
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     cursor: pointer;
     flex: 0 0 auto;
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
@@ -3430,6 +3449,7 @@ svg * {
 
 .bookmark-chip-title {
     min-width: 0;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3447,9 +3467,29 @@ svg * {
     transform: none;
 }
 
+.bookmark-rename-wrap {
+    display: inline-grid;
+    align-items: center;
+    min-width: 48px;
+    max-width: 186px;
+}
+
+.bookmark-rename-sizer {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    white-space: pre;
+    padding: 0 4px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: hidden;
+    max-width: 186px;
+}
+
 .bookmark-rename-input {
-    width: 140px;
-    min-width: 72px;
+    grid-area: 1 / 1;
+    width: 100%;
+    min-width: 0;
     height: 20px;
     padding: 0 4px;
     border: none;
@@ -3458,7 +3498,7 @@ svg * {
     color: var(--text-primary);
     font-family: var(--font-ui);
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     outline: none;
 }
 
@@ -3468,6 +3508,7 @@ svg * {
     gap: 6px;
     padding: 0 4px;
     font-size: 11.5px;
+    line-height: 1.35;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;

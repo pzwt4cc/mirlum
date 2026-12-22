@@ -54,8 +54,12 @@
   let librarySearch = $state("");
   let activeLibraryTab = $derived(activeInternalPage === INTERNAL_BOOKMARKS ? "bookmarks" : "history");
   let lastOverlayHeight = 0;
+  let lastBottomOverlayHeight = 0;
   let escapeHandledAt = 0;
   let suggestOverlayHeight = 0;
+  let inputCtxGen = 0;
+  let startupFocusDone = false;
+  let focusTimer = null;
   let menuOpen = $state(false);
   let zoomPopupOpen = $state(false);
   let historyPopupOpen = $state(false);
@@ -83,6 +87,7 @@
   let pageZoom = $derived(nav.zoom ?? 1);
   let lang = $derived(normalizeLang(settings.language));
   let theme = $derived(settings.theme === "light" ? "light" : "dark");
+  let findBarPosition = $derived(settings.find_bar_position === "bottom" ? "bottom" : "top");
   let chromeLayouts = $derived(sanitizeChromeLayouts(settings.tab_bar_layout, settings.tab_bar_right_layout, settings.toolbar_layout));
   let tabBarLayout = $derived(chromeLayouts.tab_bar_layout);
   let tabBarRightLayout = $derived(chromeLayouts.tab_bar_right_layout);
@@ -124,6 +129,7 @@
 
   function syncOverlayHeight() {
     let height = 0;
+    const bottomHeight = findOpen && findBarPosition === "bottom" ? FIND_BAR_HEIGHT : 0;
     const ctxH = contextMenuState.open ? contextMenuState.overlayHeight : 0;
     if (suggestOverlayHeight > 0) {
       height = suggestOverlayHeight;
@@ -137,21 +143,25 @@
       height = MENU_OVERLAY_HEIGHT;
     } else if (zoomPopupOpen) {
       height = ZOOM_POPUP_OVERLAY_HEIGHT;
-    } else if (findOpen) {
+    } else if (findOpen && findBarPosition === "top") {
       height = FIND_BAR_HEIGHT;
     }
-    if (height !== lastOverlayHeight) {
+    if (height !== lastOverlayHeight || bottomHeight !== lastBottomOverlayHeight) {
       lastOverlayHeight = height;
-      invoke("set_ui_overlay", { height }).catch(() => {});
+      lastBottomOverlayHeight = bottomHeight;
+      invoke("set_ui_overlay", { height, bottomHeight }).catch(() => {});
     }
   }
 
   function applySettings(next) {
     if (!next) return;
     const prevPos = settings.tab_position;
+    const prevFindPos = settings.find_bar_position;
     settingsStore.set({ ...settings, ...next });
     if (next.tab_position && next.tab_position !== prevPos) {
       tabBarRef?.hideMenus();
+      syncOverlayHeight();
+    } else if (next.find_bar_position && next.find_bar_position !== prevFindPos) {
       syncOverlayHeight();
     }
     if (next.newtab_suggestions_enabled === false) {
@@ -219,6 +229,29 @@
     }
     const tab = snapshot.tabs.find((t) => t.id === nextActive);
     if (tab) applyNavState(tab);
+    if (!startupFocusDone && prevActive === null && tab) {
+      startupFocusDone = true;
+      if (isBlankUrl(tab.url)) focusAddressSoon();
+    }
+  }
+
+  function shouldAutoFocusAddress() {
+    if (!isNewTab || findOpen || customizingToolbar || contextMenuState.open) return false;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement && active.id !== "address-input") {
+      if (active.matches("input, textarea, [contenteditable='true']")) return false;
+    }
+    return true;
+  }
+
+  async function focusAddressSoon() {
+    if (focusTimer) clearTimeout(focusTimer);
+    await tick();
+    if (shouldAutoFocusAddress()) urlbarRef?.focus();
+    focusTimer = setTimeout(() => {
+      focusTimer = null;
+      if (shouldAutoFocusAddress()) urlbarRef?.focus();
+    }, 90);
   }
 
   function hideAllSuggestions() {
@@ -257,7 +290,7 @@
 
   function createNewTab() {
     invoke("tab_create", { url: null })
-      .then(() => urlbarRef?.focus())
+      .then(() => focusAddressSoon())
       .catch(() => {});
   }
 
@@ -448,6 +481,17 @@
     }
   }
 
+  function restoreInputFocus(menu) {
+    const el = menu?.el;
+    if (!el || !el.isConnected) return;
+    el.focus();
+    if (!menu.isEditable && typeof el.setSelectionRange === "function") {
+      try {
+        el.setSelectionRange(menu.start, menu.end);
+      } catch {}
+    }
+  }
+
   async function runInputCtxAction(menu, action) {
     if (!menu || !menu.el?.isConnected) return;
     if (action === "cut") {
@@ -457,10 +501,12 @@
     } else if (action === "copy") {
       if (!menu.hasSelection) return;
       await writeClipboardText(menu.selectedText);
+      restoreInputFocus(menu);
     } else if (action === "paste") {
       if (menu.readOnly) return;
       const text = await readClipboardText();
       if (text) replaceSelectionText(menu, text);
+      else restoreInputFocus(menu);
     } else if (action === "paste-go") {
       const text = (await readClipboardText()).trim();
       if (!text) return;
@@ -480,7 +526,7 @@
     }
   }
 
-  function onGlobalContextmenu(event) {
+  async function onGlobalContextmenu(event) {
     if (event.defaultPrevented) return;
     const rawTarget = event.target instanceof Element ? event.target : null;
     const el = rawTarget?.closest('input, textarea, [contenteditable="true"]');
@@ -490,6 +536,7 @@
       return;
     }
     if (el.id === "address-input" && customizingToolbar) return;
+    event.stopPropagation();
     toolbarRef?.closeZoomPopup();
     toolbarRef?.hideSuggestions();
     toolbarRef?.closeHistoryPopup();
@@ -499,6 +546,7 @@
     const isAddressBar = el.id === "address-input";
     const isFindInput = el.id === "find-input";
     const readOnly = Boolean(el.readOnly);
+    const pos = { x: event.clientX, y: event.clientY };
     let start = 0;
     let end = 0;
     let selectedText = "";
@@ -518,6 +566,9 @@
       selectedText,
       hasSelection: selectedText.length > 0,
     };
+    const gen = ++inputCtxGen;
+    const clipText = readOnly && !isAddressBar ? "" : await readClipboardText();
+    if (gen !== inputCtxGen || !el.isConnected) return;
     const items = [
       {
         id: "input-ctx-cut",
@@ -534,7 +585,7 @@
       {
         id: "input-ctx-paste",
         label: t("paste", lang),
-        disabled: readOnly,
+        disabled: readOnly || clipText.length === 0,
         action: () => runInputCtxAction(meta, "paste"),
       },
     ];
@@ -542,6 +593,7 @@
       items.push({
         id: "input-ctx-paste-go",
         label: t("pasteAndGo", lang),
+        disabled: clipText.trim().length === 0,
         action: () => runInputCtxAction(meta, "paste-go"),
       });
     }
@@ -553,9 +605,10 @@
         action: () => runInputCtxAction(meta, "select-all"),
       }
     );
-    openContextMenu(event, items, {
+    openContextMenu(pos, items, {
       preserveFocus: true,
       needsOverlay: isAddressBar || isFindInput,
+      onClose: () => restoreInputFocus(meta),
     });
   }
 
@@ -605,7 +658,7 @@
         if (value === "close-only" || value === "full") windowControlsMode = value;
       })
       .catch(() => {});
-    invoke("set_ui_overlay", { height: 0 }).catch(() => {});
+    invoke("set_ui_overlay", { height: 0, bottomHeight: 0 }).catch(() => {});
     invoke("get_tabs_state").then(applyTabsSnapshot).catch(() => {});
     invoke("get_settings").then(applySettings).catch(() => {});
     invoke("get_library_state").then(applyLibraryState).catch(() => {});
@@ -617,6 +670,7 @@
       document.removeEventListener("click", onGlobalClick);
       document.removeEventListener("contextmenu", onGlobalContextmenu);
       window.removeEventListener("wheel", onGlobalWheel);
+      if (focusTimer) clearTimeout(focusTimer);
       for (const un of unlisteners) un();
     };
   });
@@ -628,6 +682,7 @@
   data-tab-position={settings.tab_position}
   data-suggestions-mode={settings.address_suggestions_mode}
   data-toolbar-empty={toolbarCollapsed ? "true" : undefined}
+  data-find-position={findBarPosition}
 >
   <TabBar
     {tabs}
@@ -737,6 +792,9 @@
   />
 
   <div id="find-bar" class="find-bar" role="search" aria-label={t("findInPage", lang)} hidden={!findOpen}>
+    <span class={["find-count", findCount === 0 && "empty"]} hidden={findCount === null || !findQuery}>
+      {findCount === 0 ? "0" : findCount >= 1000 ? "1000+" : findCount}
+    </span>
     <input
       id="find-input"
       class="find-input"
@@ -761,14 +819,21 @@
         }
       }}
     />
-    <span class={["find-count", findCount === 0 && "empty"]} hidden={findCount === null || !findQuery}>
-      {findCount === 0 ? "0" : findCount >= 1000 ? "1000+" : findCount}
-    </span>
     <button id="find-prev-btn" class="icon-btn" type="button" aria-label={t("prevMatch", lang)} title={t("prevMatch", lang)} onclick={() => invoke("find_previous").catch(() => {})}>
       <Icon name="chevronUp" />
     </button>
     <button id="find-next-btn" class="icon-btn" type="button" aria-label={t("nextMatch", lang)} title={t("nextMatch", lang)} onclick={() => invoke("find_next").catch(() => {})}>
       <Icon name="chevronDown" />
+    </button>
+    <button
+      id="find-pos-btn"
+      class="icon-btn"
+      type="button"
+      aria-label={findBarPosition === "bottom" ? t("moveFindBarTop", lang) : t("moveFindBarBottom", lang)}
+      title={findBarPosition === "bottom" ? t("moveFindBarTop", lang) : t("moveFindBarBottom", lang)}
+      onclick={() => updateSetting({ find_bar_position: findBarPosition === "bottom" ? "top" : "bottom" })}
+    >
+      <Icon name={findBarPosition === "bottom" ? "dockTop" : "dockBottom"} />
     </button>
     <button id="find-close-btn" class="icon-btn" type="button" aria-label={t("close", lang)} title={t("close", lang)} onclick={closeFindBar}>
       <Icon name="close" />

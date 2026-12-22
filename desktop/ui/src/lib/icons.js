@@ -137,4 +137,12 @@ export const ICONS = {
     { tag: "path", d: "M8 4h8" },
     { tag: "path", d: "M9 4l-.5 6L6 13v2h12v-2l-2.5-3L15 4" },
   ],
+  dockTop: [
+    { tag: "rect", x: "3", y: "4", width: "18", height: "16", rx: "2" },
+    { tag: "path", d: "M3 9h18" },
+  ],
+  dockBottom: [
+    { tag: "rect", x: "3", y: "4", width: "18", height: "16", rx: "2" },
+    { tag: "path", d: "M3 15h18" },
+  ],
 };

@@ -84,6 +84,7 @@ pub(crate) fn update_settings(
     patch: settings::SettingsPatch,
 ) -> Result<settings::AppSettings, String> {
     let pos_changed = patch.tab_position.is_some();
+    let find_pos_changed = patch.find_bar_position.is_some();
     let layout_changed = patch.toolbar_layout.is_some() || patch.tab_bar_layout.is_some() || patch.tab_bar_right_layout.is_some();
     let adblock_changed = patch.adblock_enabled.is_some();
     let theme_changed = patch.theme.is_some();
@@ -104,7 +105,7 @@ pub(crate) fn update_settings(
     if smooth_changed {
         apply_smooth_scrolling(&app, next.smooth_scrolling);
     }
-    if pos_changed || layout_changed {
+    if pos_changed || layout_changed || find_pos_changed {
         if let Some(window) = app.get_window(WINDOW_LABEL) {
             sync_layout(&app, &window);
         }
@@ -242,9 +243,16 @@ pub(crate) fn get_tab_position(app: AppHandle) -> Result<settings::TabPosition, 
 }
 
 #[tauri::command]
-pub(crate) fn set_ui_overlay(app: AppHandle, height: f64) -> Result<(), String> {
+pub(crate) fn set_ui_overlay(
+    app: AppHandle,
+    height: f64,
+    bottom_height: Option<f64>,
+) -> Result<(), String> {
     if let Ok(mut guard) = app.state::<UiOverlay>().0.lock() {
-        *guard = height.max(0.0);
+        guard.0 = height.max(0.0);
+        if let Some(bottom) = bottom_height {
+            guard.1 = bottom.max(0.0);
+        }
     }
     if let Some(window) = app.get_window(WINDOW_LABEL) {
         sync_layout(&app, &window);
@@ -538,6 +546,7 @@ pub(crate) fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<
         }
         sync_layout(&app, &window);
         emit_tabs_snapshot(&app);
+        crate::focus_address(&app);
         return Ok(new_id);
     }
     if let Some(raw) = url {

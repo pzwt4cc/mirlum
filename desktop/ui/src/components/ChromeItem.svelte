@@ -3,6 +3,7 @@
   import Icon from "./Icon.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { invoke } from "../lib/api.js";
+  import { isContextMenuOpen } from "../lib/contextMenu.svelte.ts";
   import { t } from "../lib/i18n.js";
   import {
     INTERNAL_BOOKMARKS,
@@ -240,6 +241,7 @@
         oninput={() => suggestRef?.refresh(inputValue)}
         onkeydown={(event) => suggestRef?.handleKeydown(event)}
         onblur={() => {
+          if (isContextMenuOpen()) return;
           focused = false;
           suggestRef?.hide();
           inputValue = nav.url || "";

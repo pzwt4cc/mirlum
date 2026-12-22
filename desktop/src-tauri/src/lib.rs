@@ -133,7 +133,7 @@ pub(crate) struct LibraryState(pub(crate) Mutex<storage::LibraryStore>);
 pub(crate) struct ZoomState(pub(crate) Mutex<zoom::ZoomStore>);
 
 #[derive(Default)]
-pub(crate) struct UiOverlay(pub(crate) Mutex<f64>);
+pub(crate) struct UiOverlay(pub(crate) Mutex<(f64, f64)>);
 
 #[derive(Default)]
 pub(crate) struct ToolbarCustomizing(pub(crate) AtomicBool);
@@ -398,12 +398,21 @@ pub(crate) fn emit_filter_status(app: &AppHandle, busy: bool, message: impl Into
     );
 }
 
-pub(crate) fn overlay_height(app: &AppHandle) -> f64 {
+pub(crate) fn overlay_heights(app: &AppHandle) -> (f64, f64) {
     app.state::<UiOverlay>()
         .0
         .lock()
         .map(|guard| *guard)
-        .unwrap_or(0.0)
+        .unwrap_or((0.0, 0.0))
+}
+
+pub(crate) fn active_tab_is_blank(app: &AppHandle) -> bool {
+    app.state::<TabsState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|store| store.active().map(|tab| is_blank_url(&tab.url)))
+        .unwrap_or(false)
 }
 
 pub(crate) fn toolbar_collapsed(app: &AppHandle) -> bool {
@@ -1730,6 +1739,22 @@ pub fn run() {
 
             if let Some((tab_id, target)) = initial_nav {
                 let _ = create_tab_webview(app.handle(), &window, tab_id, target);
+            } else if active_tab_is_blank(app.handle()) {
+                let app_focus = app.handle().clone();
+                #[cfg(target_os = "linux")]
+                {
+                    let _ = app.handle().run_on_main_thread(move || {
+                        glib::timeout_add_local_once(Duration::from_millis(80), move || {
+                            if active_tab_is_blank(&app_focus) {
+                                focus_address(&app_focus);
+                            }
+                        });
+                    });
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    focus_address(&app_focus);
+                }
             }
 
             start_filter_sync(app.handle().clone());

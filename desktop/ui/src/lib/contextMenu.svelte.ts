@@ -18,6 +18,11 @@ let nativeMenuOpen = false;
 let nativeListenersReady = false;
 let menuGen = 0;
 const nativeActions = new Map<number, () => void | Promise<void>>();
+let nativeOnClose: (() => void) | null = null;
+
+export function isContextMenuOpen(): boolean {
+  return contextMenuState.open || nativeMenuOpen;
+}
 
 function ensureNativeListeners() {
   if (nativeListenersReady) return;
@@ -25,6 +30,7 @@ function ensureNativeListeners() {
   listen("context-menu-action", (event) => {
     const fn = nativeActions.get(event.payload);
     nativeActions.clear();
+    nativeOnClose = null;
     nativeMenuOpen = false;
     fn?.();
   }).catch(() => {});
@@ -34,7 +40,10 @@ function ensureNativeListeners() {
     // Defer clearing so an in-flight context-menu-action from the same click still runs.
     setTimeout(() => {
       if (closedGen === menuGen) {
+        const onClose = nativeOnClose;
+        nativeOnClose = null;
         nativeActions.clear();
+        onClose?.();
       }
     }, 0);
   }).catch(() => {});
@@ -89,13 +98,10 @@ export function openContextMenu(
     closeContextMenu();
     return;
   }
-  if (options.preserveFocus) {
-    openHtmlContextMenu(x, y, items, options);
-    return;
-  }
   ensureNativeListeners();
   menuGen += 1;
   nativeActions.clear();
+  nativeOnClose = options.onClose ?? null;
   const payload: NativeContextMenuEntry[] = items.map((item, idx) => {
     if (item.type === "separator") return { kind: "separator" };
     nativeActions.set(idx, item.action);
@@ -117,11 +123,13 @@ export function openContextMenu(
         contextMenuState.overlayHeight = 0;
         nativeMenuOpen = true;
       } else {
+        nativeOnClose = null;
         nativeActions.clear();
         openHtmlContextMenu(x, y, items, options);
       }
     })
     .catch(() => {
+      nativeOnClose = null;
       nativeActions.clear();
       openHtmlContextMenu(x, y, items, options);
     });
@@ -132,6 +140,7 @@ export function closeContextMenu(): boolean {
   if (nativeMenuOpen) {
     menuGen += 1;
     nativeMenuOpen = false;
+    nativeOnClose = null;
     nativeActions.clear();
     invoke("close_folder_popup").catch(() => {});
     closed = true;

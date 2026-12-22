@@ -1044,12 +1044,17 @@ svg * {
     align-items: center;
     gap: 4px;
     height: 36px;
-    padding: 0 6px 0 8px;
+    padding: 0 5px 0 6px;
     background: var(--bg-chrome);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow-find);
     animation: popover-in 140ms var(--ease);
+}
+
+.find-bar .icon-btn {
+    width: 26px;
+    height: 26px;
 }
 
 .find-input {
@@ -1067,13 +1072,14 @@ svg * {
 }
 
 .find-count {
-    min-width: 22px;
-    padding: 0 4px;
+    min-width: 24px;
+    padding: 0 6px;
     color: var(--text-secondary);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
-    text-align: right;
+    text-align: center;
     white-space: nowrap;
+    border-right: 1px solid var(--border-subtle);
 }
 
 .find-count.empty {
@@ -2651,6 +2657,14 @@ svg * {
 
 .chrome[data-toolbar-empty="true"] .find-bar {
     top: 40px;
+}
+
+.chrome[data-find-position="bottom"] .find-bar,
+.chrome[data-tab-position="left"][data-find-position="bottom"] .find-bar,
+.chrome[data-toolbar-empty="true"][data-find-position="bottom"] .find-bar {
+    top: auto;
+    bottom: 4px;
+    right: 10px;
 }
 
 .chrome[data-tab-position="left"] .titlebar-drag {

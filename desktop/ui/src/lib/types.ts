@@ -1,4 +1,5 @@
 export type TabPosition = "top" | "left";
+export type FindBarPosition = "top" | "bottom";
 export type SearchEngine = "duckduckgo" | "brave" | "google" | "startpage";
 export type StartupMode = "clean" | "restore";
 export type AddressSuggestionsMode = "full" | "compact";
@@ -64,6 +65,7 @@ export interface Settings {
   new_tab_shortcuts_mode: NewTabShortcutsMode;
   new_tab_shortcuts_limit: number;
   smooth_scrolling: boolean;
+  find_bar_position: FindBarPosition;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -144,6 +146,7 @@ export interface ContextMenuOptions {
   preserveFocus?: boolean;
   needsOverlay?: boolean;
   overlayHeight?: number;
+  onClose?: () => void;
 }
 
 export interface NativeContextMenuEntry {
@@ -182,7 +185,7 @@ export interface IpcCommandMap {
   get_custom_filters: { args: Record<string, never>; result: string };
   save_custom_filters: { args: { content: string }; result: void };
   get_tab_position: { args: Record<string, never>; result: TabPosition };
-  set_ui_overlay: { args: { height: number }; result: void };
+  set_ui_overlay: { args: { height: number; bottomHeight?: number }; result: void };
   set_customizing_toolbar: { args: { active: boolean }; result: void };
   clipboard_read_text: { args: Record<string, never>; result: string };
   clipboard_write_text: { args: { text: string }; result: void };

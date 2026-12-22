@@ -315,6 +315,14 @@ pub enum StartupMode {
     Restore,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FindBarPosition {
+    #[default]
+    Top,
+    Bottom,
+}
+
 fn deserialize_normalized_str<'de, D, T>(
     deserializer: D,
     map: impl FnOnce(Option<&str>) -> T,
@@ -426,6 +434,16 @@ where
     })
 }
 
+fn deserialize_find_bar_position<'de, D>(deserializer: D) -> Result<FindBarPosition, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    deserialize_normalized_str(deserializer, |s| match s {
+        Some("bottom") => FindBarPosition::Bottom,
+        _ => FindBarPosition::Top,
+    })
+}
+
 fn deserialize_smooth_scrolling<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -488,6 +506,8 @@ pub struct AppSettings {
         deserialize_with = "deserialize_smooth_scrolling"
     )]
     pub smooth_scrolling: bool,
+    #[serde(default, deserialize_with = "deserialize_find_bar_position")]
+    pub find_bar_position: FindBarPosition,
 }
 
 impl Default for AppSettings {
@@ -511,6 +531,7 @@ impl Default for AppSettings {
             new_tab_shortcuts_mode: NewTabShortcutsMode::Mixed,
             new_tab_shortcuts_limit: DEFAULT_NEW_TAB_SHORTCUTS_LIMIT,
             smooth_scrolling: true,
+            find_bar_position: FindBarPosition::Top,
         }
     }
 }
@@ -539,6 +560,7 @@ pub struct SettingsPatch {
     pub new_tab_shortcuts_mode: Option<NewTabShortcutsMode>,
     pub new_tab_shortcuts_limit: Option<u32>,
     pub smooth_scrolling: Option<bool>,
+    pub find_bar_position: Option<FindBarPosition>,
 }
 
 fn deserialize_opt_layout<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -693,6 +715,9 @@ impl SettingsStore {
         if let Some(enabled) = patch.smooth_scrolling {
             self.settings.smooth_scrolling = enabled;
         }
+        if let Some(pos) = patch.find_bar_position {
+            self.settings.find_bar_position = pos;
+        }
         self.save();
         self.settings.clone()
     }
@@ -703,8 +728,8 @@ mod tests {
     use super::{
         default_tab_bar_layout, default_tab_bar_right_layout, default_toolbar_layout,
         reconcile_chrome_layouts, AddressSuggestionsMode, AppSettings, DownloadsButtonMode,
-        HistoryOpenMode, Language, LayoutPriority, NewTabShortcutsMode, SearchEngine,
-        SettingsPatch, SettingsStore, StartupMode, TabPosition, Theme,
+        FindBarPosition, HistoryOpenMode, Language, LayoutPriority, NewTabShortcutsMode,
+        SearchEngine, SettingsPatch, SettingsStore, StartupMode, TabPosition, Theme,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -756,6 +781,7 @@ mod tests {
             new_tab_shortcuts_mode: Some(NewTabShortcutsMode::Custom),
             new_tab_shortcuts_limit: Some(12),
             smooth_scrolling: Some(false),
+            find_bar_position: Some(FindBarPosition::Bottom),
         });
 
         let reloaded = SettingsStore::load(dir.clone());
@@ -778,6 +804,7 @@ mod tests {
         assert_eq!(got.new_tab_shortcuts_mode, NewTabShortcutsMode::Custom);
         assert_eq!(got.new_tab_shortcuts_limit, 12);
         assert!(!got.smooth_scrolling);
+        assert_eq!(got.find_bar_position, FindBarPosition::Bottom);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -813,6 +840,7 @@ mod tests {
         assert_eq!(loaded.new_tab_shortcuts_mode, NewTabShortcutsMode::Mixed);
         assert_eq!(loaded.new_tab_shortcuts_limit, 8);
         assert!(loaded.smooth_scrolling);
+        assert_eq!(loaded.find_bar_position, FindBarPosition::Top);
 
         let legacy_newtab = r#"{
             "toolbar_layout": ["back", "urlbar", "new-tab"]
@@ -1095,6 +1123,22 @@ mod tests {
             ..Default::default()
         }).smooth_scrolling);
         assert!(SettingsStore::load(dir.clone()).get().smooth_scrolling);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_find_bar_position_default_and_persistence() {
+        let dir = temp_dir("settings-find-pos");
+
+        fs::write(dir.join("settings.json"), "{}").unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().find_bar_position, FindBarPosition::Top);
+
+        fs::write(dir.join("settings.json"), r#"{"find_bar_position": "sideways"}"#).unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().find_bar_position, FindBarPosition::Top);
+
+        fs::write(dir.join("settings.json"), r#"{"find_bar_position": "BOTTOM"}"#).unwrap();
+        assert_eq!(SettingsStore::load(dir.clone()).get().find_bar_position, FindBarPosition::Bottom);
 
         let _ = fs::remove_dir_all(&dir);
     }

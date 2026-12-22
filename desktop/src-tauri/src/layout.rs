@@ -5,8 +5,8 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window};
 
 use crate::{
     active_tab_is_internal, bookmarks_bar_visible, clamp_zoom, hide_all_tabs, overlay_heights,
-    settings, tab_position, toolbar_collapsed, SettingsState, TabsState, ToolbarCustomizing,
-    UiOverlay, UI_LABEL,
+    overlay_popup_open, settings, tab_position, toolbar_collapsed, SettingsState, TabsState,
+    ToolbarCustomizing, UiOverlay, UI_LABEL,
 };
 #[cfg(target_os = "linux")]
 use crate::{is_blank_url, is_internal_url, tabs};
@@ -131,12 +131,35 @@ fn theme_bg_css(theme: settings::Theme) -> &'static [u8] {
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Clone)]
+struct GtkOverlayState {
+    overlay: gtk::Overlay,
+    base: gtk::EventBox,
+    content_fixed: gtk::Fixed,
+    ui_view: webkit2gtk::WebView,
+    ui_on_top: std::rc::Rc<std::cell::Cell<bool>>,
+    content_rect: std::rc::Rc<std::cell::Cell<(i32, i32, i32, i32)>>,
+}
+
+#[cfg(target_os = "linux")]
 thread_local! {
     static NATIVE_WEBVIEWS: std::cell::RefCell<HashMap<String, webkit2gtk::WebView>> = Default::default();
     static LAST_BOUNDS: std::cell::RefCell<HashMap<String, (i32, i32, i32, i32)>> = Default::default();
     static IN_SIZE_ALLOCATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static BG_PROVIDER: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
     static BG_THEME: std::cell::Cell<Option<settings::Theme>> = const { std::cell::Cell::new(None) };
+    static OVERLAY_STATE: std::cell::RefCell<Option<GtkOverlayState>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn overlay_active() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return OVERLAY_STATE.with(|slot| slot.borrow().is_some());
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -175,9 +198,19 @@ pub fn apply_window_bg(window: &Window, theme: settings::Theme) {
         }
         if let Ok(vbox) = window.default_vbox() {
             apply_provider(&vbox, provider);
-            for child in vbox.children() {
-                if let Ok(fixed) = child.downcast::<gtk::Fixed>() {
-                    apply_provider(&fixed, provider);
+            let applied_base = OVERLAY_STATE.with(|slot| {
+                if let Some(state) = slot.borrow().as_ref() {
+                    apply_provider(&state.base, provider);
+                    true
+                } else {
+                    false
+                }
+            });
+            if !applied_base {
+                for child in vbox.children() {
+                    if let Ok(fixed) = child.downcast::<gtk::Fixed>() {
+                        apply_provider(&fixed, provider);
+                    }
                 }
             }
         }
@@ -188,9 +221,11 @@ pub fn apply_window_bg(window: &Window, theme: settings::Theme) {
 pub fn cache_native_webview(label: String, view: webkit2gtk::WebView) {
     use gtk::prelude::{Cast, WidgetExt};
     let theme = BG_THEME.with(|cur| cur.get().unwrap_or(settings::Theme::Dark));
-    if let Some(parent) = view.parent() {
-        if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
-            with_bg_provider(theme, |provider| apply_provider(&fixed, provider));
+    if !overlay_active() {
+        if let Some(parent) = view.parent() {
+            if let Ok(fixed) = parent.downcast::<gtk::Fixed>() {
+                with_bg_provider(theme, |provider| apply_provider(&fixed, provider));
+            }
         }
     }
     LAST_BOUNDS.with(|bounds| {
@@ -220,6 +255,17 @@ fn gtk_fixed_size() -> Option<(f64, f64)> {
         return None;
     }
     use gtk::prelude::{Cast, WidgetExt};
+    if let Some(size) = OVERLAY_STATE.with(|slot| {
+        let state = slot.borrow();
+        let alloc = state.as_ref()?.overlay.allocation();
+        if alloc.width() >= 1 && alloc.height() >= 1 {
+            Some((alloc.width() as f64, alloc.height() as f64))
+        } else {
+            None
+        }
+    }) {
+        return Some(size);
+    }
     let ui_view = NATIVE_WEBVIEWS.with(|cache| cache.borrow().get(UI_LABEL).cloned())?;
     let fixed = ui_view.parent()?.downcast::<gtk::Fixed>().ok()?;
     let alloc = fixed.allocation();
@@ -293,17 +339,156 @@ fn sync_gtk_fixed_bounds(
 }
 
 #[cfg(target_os = "linux")]
+fn apply_gtk_overlay_layout(
+    layout: &Layout,
+    full_ui: bool,
+    popup_open: bool,
+    overlay_bounds: Option<(i32, i32, i32, i32)>,
+) -> Option<(i32, i32)> {
+    if !glib::MainContext::default().is_owner() {
+        return None;
+    }
+    use gtk::prelude::{OverlayExt, WidgetExt};
+    let state = OVERLAY_STATE.with(|slot| slot.borrow().clone())?;
+    let target_ui_on_top = full_ui || popup_open;
+    if state.ui_on_top.replace(target_ui_on_top) != target_ui_on_top {
+        state
+            .overlay
+            .reorder_overlay(&state.ui_view, if target_ui_on_top { -1 } else { 0 });
+        let top_win = if target_ui_on_top {
+            state.ui_view.window()
+        } else {
+            state.content_fixed.window()
+        };
+        if let Some(win) = top_win {
+            win.raise();
+        }
+        state.overlay.queue_draw();
+    }
+    let ov_alloc = state.overlay.allocation();
+    let (ox, oy, ow, oh) = overlay_bounds.unwrap_or((
+        ov_alloc.x(),
+        ov_alloc.y(),
+        ov_alloc.width().max(layout.ui_width.round() as i32).max(1),
+        ov_alloc.height().max(layout.ui_height.round() as i32).max(1),
+    ));
+    let ui_alloc = state.ui_view.allocation();
+    if ui_alloc.x() != ox || ui_alloc.y() != oy || ui_alloc.width() != ow || ui_alloc.height() != oh {
+        state.ui_view.size_allocate(&gtk::Allocation::new(ox, oy, ow, oh));
+    }
+    let (cx, cy, cw, ch) = if full_ui {
+        (0, oh, 0, 0)
+    } else {
+        (
+            layout.content_x.max(0.0).round() as i32,
+            layout.content_y.max(0.0).round() as i32,
+            layout.content_width.max(0.0).round() as i32,
+            layout.content_height.max(0.0).round() as i32,
+        )
+    };
+    let target_content = (cx, cy, cw, ch);
+    let prev_content = state.content_rect.replace(target_content);
+    let content_alloc = state.content_fixed.allocation();
+    let target_ax = ox + cx;
+    let target_ay = oy + cy;
+    let content_alloc_matches = content_alloc.x() == target_ax
+        && content_alloc.y() == target_ay
+        && content_alloc.width() == cw
+        && content_alloc.height() == ch;
+    if prev_content != target_content || !content_alloc_matches {
+        state
+            .content_fixed
+            .size_allocate(&gtk::Allocation::new(target_ax, target_ay, cw, ch));
+        state.overlay.queue_draw();
+    }
+    Some((target_ax, target_ay))
+}
+
+#[cfg(target_os = "linux")]
 pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
-    use gtk::prelude::{Cast, ContainerExt, WidgetExt};
+    use gtk::prelude::{BoxExt, Cast, ContainerExt, OverlayExt, WidgetExt};
+    use gtk::OverlaySignals;
 
     let Ok(vbox) = window.default_vbox() else {
         return;
     };
-    let target_widget: gtk::Widget = vbox
+    let maybe_fixed = vbox
         .children()
         .into_iter()
-        .find_map(|child| child.downcast::<gtk::Fixed>().ok().map(|f| f.upcast()))
-        .unwrap_or_else(|| vbox.upcast());
+        .find_map(|child| child.downcast::<gtk::Fixed>().ok());
+    let maybe_ui = NATIVE_WEBVIEWS.with(|cache| cache.borrow().get(UI_LABEL).cloned());
+
+    let target_widget: gtk::Widget = if let (Some(content_fixed), Some(ui_view)) = (maybe_fixed.clone(), maybe_ui) {
+        if ui_view.parent().as_ref() == Some(content_fixed.upcast_ref::<gtk::Widget>()) {
+            let ui_widget = ui_view.clone().upcast::<gtk::Widget>();
+            let fixed_widget = content_fixed.clone().upcast::<gtk::Widget>();
+            content_fixed.remove(&ui_widget);
+            vbox.remove(&fixed_widget);
+
+            let overlay = gtk::Overlay::new();
+            overlay.set_hexpand(true);
+            overlay.set_vexpand(true);
+
+            let base = gtk::EventBox::new();
+            base.set_hexpand(true);
+            base.set_vexpand(true);
+            let theme = BG_THEME.with(|cur| cur.get().unwrap_or(settings::Theme::Dark));
+            with_bg_provider(theme, |provider| apply_provider(&base, provider));
+
+            ui_view.set_size_request(0, 0);
+            ui_view.set_hexpand(true);
+            ui_view.set_vexpand(true);
+            content_fixed.set_hexpand(false);
+            content_fixed.set_vexpand(false);
+
+            overlay.add(&base);
+            overlay.add_overlay(&ui_view);
+            overlay.add_overlay(&content_fixed);
+            overlay.reorder_overlay(&ui_view, 0);
+            vbox.pack_start(&overlay, true, true, 0);
+
+            base.show();
+            ui_view.show();
+            content_fixed.show();
+            overlay.show();
+
+            let ui_on_top = std::rc::Rc::new(std::cell::Cell::new(false));
+            let content_rect = std::rc::Rc::new(std::cell::Cell::new((0, 0, 0, 0)));
+            let ui_for_pos = ui_widget.clone();
+            let fixed_for_pos = fixed_widget.clone();
+            let rect_for_pos = content_rect.clone();
+            overlay.connect_get_child_position(move |ov, child| {
+                if child == &ui_for_pos {
+                    let a = ov.allocation();
+                    return Some(gtk::Rectangle::new(0, 0, a.width().max(1), a.height().max(1)));
+                }
+                if child == &fixed_for_pos {
+                    let (cx, cy, cw, ch) = rect_for_pos.get();
+                    return Some(gtk::Rectangle::new(cx, cy, cw.max(0), ch.max(0)));
+                }
+                None
+            });
+
+            let overlay_upcast = overlay.clone().upcast::<gtk::Widget>();
+            OVERLAY_STATE.with(|slot| {
+                *slot.borrow_mut() = Some(GtkOverlayState {
+                    overlay,
+                    base,
+                    content_fixed,
+                    ui_view,
+                    ui_on_top,
+                    content_rect,
+                });
+            });
+            overlay_upcast
+        } else {
+            content_fixed.upcast()
+        }
+    } else if let Some(fixed) = maybe_fixed {
+        fixed.upcast()
+    } else {
+        vbox.upcast()
+    };
 
     target_widget.connect_size_allocate(move |_widget, alloc| {
         if IN_SIZE_ALLOCATE.with(|flag| flag.replace(true)) {
@@ -324,7 +509,7 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                     && !customizing
                     && current_settings.toolbar_layout.is_empty();
                 let overlay_state = app.state::<UiOverlay>();
-                let (overlay, bottom_overlay) = *overlay_state.0.try_lock().ok()?;
+                let (overlay, bottom_overlay, popup_open) = *overlay_state.0.try_lock().ok()?;
                 let tabs_state = app.state::<TabsState>();
                 let tabs_guard = tabs_state.0.try_lock().ok()?;
                 let active_id = tabs_guard.active_id();
@@ -341,9 +526,9 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                     settings::BookmarksBarMode::NewTab => active_blank,
                     settings::BookmarksBarMode::Hidden => false,
                 };
-                Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar))
+                Some((position, overlay, bottom_overlay, popup_open, active_id, full_ui, collapsed_toolbar, bookmarks_bar))
             })();
-            if let Some((position, overlay, bottom_overlay, active_id, full_ui, collapsed_toolbar, bookmarks_bar)) = maybe_state {
+            if let Some((position, overlay, bottom_overlay, popup_open, active_id, full_ui, collapsed_toolbar, bookmarks_bar)) = maybe_state {
                 let origin = Some((alloc.x(), alloc.y()));
                 let layout = compute_layout(
                     width,
@@ -355,24 +540,39 @@ pub fn attach_gtk_size_allocate(window: &Window, app: AppHandle) {
                     collapsed_toolbar,
                     bookmarks_bar,
                 );
-                let _ = sync_gtk_fixed_bounds(
-                    UI_LABEL,
-                    0.0,
-                    0.0,
-                    layout.ui_width,
-                    layout.ui_height,
-                    origin,
-                );
-                if !full_ui {
-                    let label = tabs::TabStore::webview_label(active_id);
+                let ov_bounds = Some((alloc.x(), alloc.y(), alloc.width().max(1), alloc.height().max(1)));
+                if let Some(content_origin) = apply_gtk_overlay_layout(&layout, full_ui, popup_open, ov_bounds) {
+                    if !full_ui {
+                        let label = tabs::TabStore::webview_label(active_id);
+                        let _ = sync_gtk_fixed_bounds(
+                            &label,
+                            0.0,
+                            0.0,
+                            layout.content_width,
+                            layout.content_height,
+                            Some(content_origin),
+                        );
+                    }
+                } else {
                     let _ = sync_gtk_fixed_bounds(
-                        &label,
-                        layout.content_x,
-                        layout.content_y,
-                        layout.content_width,
-                        layout.content_height,
+                        UI_LABEL,
+                        0.0,
+                        0.0,
+                        layout.ui_width,
+                        layout.ui_height,
                         origin,
                     );
+                    if !full_ui {
+                        let label = tabs::TabStore::webview_label(active_id);
+                        let _ = sync_gtk_fixed_bounds(
+                            &label,
+                            layout.content_x,
+                            layout.content_y,
+                            layout.content_width,
+                            layout.content_height,
+                            origin,
+                        );
+                    }
                 }
             }
         }
@@ -446,6 +646,7 @@ pub fn logical_layout(app: &AppHandle, window: &Window) -> Layout {
 pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height: f64) {
     let full_ui = active_tab_is_internal(app);
     let (top_overlay, bottom_overlay) = overlay_heights(app);
+    let popup_open = overlay_popup_open(app);
     let layout = compute_layout(
         width,
         height,
@@ -456,8 +657,18 @@ pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height
         toolbar_collapsed(app),
         bookmarks_bar_visible(app),
     );
-    if let Some(ui) = window.get_webview(UI_LABEL) {
-        apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
+    #[cfg(target_os = "linux")]
+    let content_origin = apply_gtk_overlay_layout(&layout, full_ui, popup_open, None);
+    #[cfg(not(target_os = "linux"))]
+    let _ = popup_open;
+    #[cfg(target_os = "linux")]
+    let used_overlay = content_origin.is_some();
+    #[cfg(not(target_os = "linux"))]
+    let used_overlay = false;
+    if !used_overlay {
+        if let Some(ui) = window.get_webview(UI_LABEL) {
+            apply_webview_bounds(&ui, UI_LABEL, 0.0, 0.0, layout.ui_width, layout.ui_height);
+        }
     }
     if full_ui {
         hide_all_tabs(app, window);
@@ -472,6 +683,20 @@ pub fn sync_layout_for_size(app: &AppHandle, window: &Window, width: f64, height
     if let Some(id) = active_id {
         let label = crate::tabs::TabStore::webview_label(id);
         if let Some(content) = window.get_webview(&label) {
+            #[cfg(target_os = "linux")]
+            if let Some(origin) = content_origin {
+                if sync_gtk_fixed_bounds(
+                    &label,
+                    0.0,
+                    0.0,
+                    layout.content_width,
+                    layout.content_height,
+                    Some(origin),
+                ) != GtkSyncResult::NotFixed
+                {
+                    return;
+                }
+            }
             apply_webview_bounds(
                 &content,
                 &label,
@@ -555,6 +780,21 @@ mod tests {
         assert_eq!(left_bottom.ui_height, 800.0);
         assert_eq!(left_bottom.content_y, TOOLBAR_HEIGHT);
         assert_eq!(left_bottom.content_height, 800.0 - TOOLBAR_HEIGHT - 44.0);
+    }
+
+    #[test]
+    fn keeps_content_y_at_base_when_no_docked_overlay() {
+        for (pos, collapsed, bookmarks, expected_y) in [
+            (TabPosition::Top, false, false, CHROME_TOP_HEIGHT),
+            (TabPosition::Top, false, true, CHROME_TOP_HEIGHT + BOOKMARKS_BAR_HEIGHT),
+            (TabPosition::Top, true, false, TAB_BAR_HEIGHT),
+            (TabPosition::Left, false, false, TOOLBAR_HEIGHT),
+            (TabPosition::Left, false, true, TOOLBAR_HEIGHT + BOOKMARKS_BAR_HEIGHT),
+        ] {
+            let lay = compute_layout(1200.0, 800.0, pos, 0.0, 0.0, false, collapsed, bookmarks);
+            assert_eq!(lay.content_y, expected_y);
+            assert_eq!(lay.content_height, 800.0 - expected_y);
+        }
     }
 
     #[test]

@@ -187,7 +187,7 @@ export interface IpcCommandMap {
   get_custom_filters: { args: Record<string, never>; result: string };
   save_custom_filters: { args: { content: string }; result: void };
   get_tab_position: { args: Record<string, never>; result: TabPosition };
-  set_ui_overlay: { args: { height: number; bottomHeight?: number }; result: void };
+  set_ui_overlay: { args: { height: number; bottomHeight?: number; popupOpen?: boolean }; result: void };
   set_customizing_toolbar: { args: { active: boolean }; result: void };
   clipboard_read_text: { args: Record<string, never>; result: string };
   clipboard_write_text: { args: { text: string }; result: void };

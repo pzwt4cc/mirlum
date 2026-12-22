@@ -133,7 +133,7 @@ pub(crate) struct LibraryState(pub(crate) Mutex<storage::LibraryStore>);
 pub(crate) struct ZoomState(pub(crate) Mutex<zoom::ZoomStore>);
 
 #[derive(Default)]
-pub(crate) struct UiOverlay(pub(crate) Mutex<(f64, f64)>);
+pub(crate) struct UiOverlay(pub(crate) Mutex<(f64, f64, bool)>);
 
 #[derive(Default)]
 pub(crate) struct ToolbarCustomizing(pub(crate) AtomicBool);
@@ -402,8 +402,16 @@ pub(crate) fn overlay_heights(app: &AppHandle) -> (f64, f64) {
     app.state::<UiOverlay>()
         .0
         .lock()
-        .map(|guard| *guard)
+        .map(|guard| (guard.0, guard.1))
         .unwrap_or((0.0, 0.0))
+}
+
+pub(crate) fn overlay_popup_open(app: &AppHandle) -> bool {
+    app.state::<UiOverlay>()
+        .0
+        .lock()
+        .map(|guard| guard.2)
+        .unwrap_or(false)
 }
 
 pub(crate) fn active_tab_is_blank(app: &AppHandle) -> bool {
@@ -1227,10 +1235,15 @@ pub(crate) fn create_tab_webview(
 
     hide_all_tabs(app, window);
 
+    let (child_x, child_y) = if layout::overlay_active() {
+        (0.0, 0.0)
+    } else {
+        (layout.content_x, layout.content_y)
+    };
     let content_webview = window
         .add_child(
             builder,
-            LogicalPosition::new(layout.content_x, layout.content_y),
+            LogicalPosition::new(child_x, child_y),
             LogicalSize::new(layout.content_width, layout.content_height),
         )
         .map_err(|e| e.to_string())?;
@@ -1790,6 +1803,10 @@ pub fn run() {
                 .build()?;
 
             let layout = logical_layout(app.handle(), &window);
+            #[cfg(target_os = "linux")]
+            let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
+                .transparent(true);
+            #[cfg(not(target_os = "linux"))]
             let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
                 .background_color(theme_bg_color(initial_theme));
 
@@ -1804,6 +1821,7 @@ pub fn run() {
                 if let Some(settings) = webkit2gtk::WebViewExt::settings(&view) {
                     webkit2gtk::SettingsExt::set_enable_developer_extras(&settings, true);
                 }
+                webkit2gtk::WebViewExt::set_background_color(&view, &gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
                 apply_webview_smooth_scrolling(&view, initial_smooth_scroll);
                 cache_native_webview(UI_LABEL.to_string(), view);
             });

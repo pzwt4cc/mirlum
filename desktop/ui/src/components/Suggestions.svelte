@@ -4,7 +4,18 @@
   import { invoke } from "../lib/api.js";
   import { t } from "../lib/i18n.js";
   import { createOverlayHold, popover } from "../lib/motion.js";
-  import { entryTitle, tabLabel, POPUP_GAP, SUGGESTION_ROW_HEIGHT, SUGGESTION_MAX_HEIGHT, resolveHeaderBottom } from "../lib/utils.js";
+  import {
+    ANCHOR_GAP,
+    POPUP_GAP,
+    POPUP_SHADOW_PAD,
+    SUGGESTION_CARD_MAX_HEIGHT,
+    SUGGESTION_CARD_PAD,
+    SUGGESTION_ROW_GAP,
+    SUGGESTION_ROW_HEIGHT,
+    entryTitle,
+    resolveHeaderBottom,
+    tabLabel,
+  } from "../lib/utils.js";
 
   const SUGGEST_DEBOUNCE_MS = 70;
   const SUGGEST_EXIT_MS = 160;
@@ -35,11 +46,15 @@
   let debounceTimer = null;
   let heldHeight = 0;
 
-  let overlayHeight = $derived(
-    visible && items.length > 0
-      ? Math.min(SUGGESTION_MAX_HEIGHT, items.length * SUGGESTION_ROW_HEIGHT + POPUP_GAP + 56)
-      : 0
-  );
+  function computeOverlayHeight(count, top) {
+    if (!count) return 0;
+    const cardHeight = Math.min(
+      SUGGESTION_CARD_MAX_HEIGHT,
+      count * SUGGESTION_ROW_HEIGHT + Math.max(0, count - 1) * SUGGESTION_ROW_GAP + SUGGESTION_CARD_PAD
+    );
+    const baseBottom = resolveHeaderBottom();
+    return Math.max(0, Math.ceil(top + cardHeight + POPUP_SHADOW_PAD - baseBottom));
+  }
 
   const overlayHold = createOverlayHold(() => {
     if (!visible || items.length === 0) {
@@ -51,17 +66,19 @@
   function notify() {
     const open = visible && items.length > 0;
     if (open) {
+      let nextHeight = 0;
       if (isOverlay) {
-        overlayTop = resolveHeaderBottom() + POPUP_GAP;
-        if (!compact && anchorEl) {
-          const r = anchorEl.getBoundingClientRect();
-          overlayLeft = Math.round(r.left);
-          overlayWidth = Math.round(r.width);
+        const rect = anchorEl?.getBoundingClientRect() || null;
+        overlayTop = rect ? Math.round(rect.bottom + ANCHOR_GAP) : resolveHeaderBottom() + POPUP_GAP;
+        if (!compact && rect) {
+          overlayLeft = Math.round(rect.left);
+          overlayWidth = Math.round(rect.width);
         }
+        nextHeight = computeOverlayHeight(items.length, overlayTop);
       }
       overlayHold.hold();
-      heldHeight = overlayHeight;
-      onStateChange({ open: true, height: overlayHeight });
+      heldHeight = nextHeight;
+      onStateChange({ open: true, height: nextHeight });
     } else if (isOverlay && heldHeight > 0) {
       onStateChange({ open: false, height: heldHeight });
       overlayHold.release(SUGGEST_EXIT_MS);

@@ -71,11 +71,14 @@
   let zoomOverlayActive = $state(false);
   let historyPopupOpen = $state(false);
   let historyOverlayActive = $state(false);
+  let historyOverlayHeight = $state(HISTORY_POPUP_OVERLAY_HEIGHT);
   let downloadsPopupOpen = $state(false);
   let downloadsOverlayActive = $state(false);
+  let downloadsOverlayHeight = $state(DOWNLOADS_POPUP_OVERLAY_HEIGHT);
   let findOverlayPos = $state(null);
   let customizingToolbar = $state(false);
   let customizeOverlayActive = $state(false);
+  let customizeOverlayHeight = $state(CUSTOMIZE_OVERLAY_HEIGHT);
 
   const findOverlayHold = createOverlayHold(() => {
     if (!findOpen) {
@@ -186,9 +189,9 @@
         : 0;
     const ctxH = contextMenuState.overlayHeight;
     if (suggestOverlayHeight > 0) height = Math.max(height, suggestOverlayHeight);
-    if (historyOverlayActive) height = Math.max(height, HISTORY_POPUP_OVERLAY_HEIGHT);
-    if (downloadsOverlayActive) height = Math.max(height, DOWNLOADS_POPUP_OVERLAY_HEIGHT);
-    if (customizeOverlayActive) height = Math.max(height, CUSTOMIZE_OVERLAY_HEIGHT);
+    if (historyOverlayActive) height = Math.max(height, historyOverlayHeight);
+    if (downloadsOverlayActive) height = Math.max(height, downloadsOverlayHeight);
+    if (customizeOverlayActive) height = Math.max(height, customizeOverlayHeight);
     if (ctxH > 0) height = Math.max(height, ctxH);
     if (menuOpen && settings.tab_position === "top") height = Math.max(height, MENU_OVERLAY_HEIGHT);
     if (zoomOverlayActive) height = Math.max(height, ZOOM_POPUP_OVERLAY_HEIGHT);
@@ -890,9 +893,10 @@
     onUpdateLayouts={updateLayouts}
     onUpdateSetting={updateSetting}
     onResetLayouts={resetLayouts}
-    onHistoryPopupChange={(open) => {
+    onHistoryPopupChange={(open, h) => {
       historyPopupOpen = open;
       if (open) {
+        if (typeof h === "number" && h > 0) historyOverlayHeight = h;
         historyOverlayHold.hold();
         historyOverlayActive = true;
         syncOverlayHeight();
@@ -901,9 +905,10 @@
       }
     }}
     onHistoryPopupOutroEnd={() => historyOverlayHold.now()}
-    onDownloadsPopupChange={(open) => {
+    onDownloadsPopupChange={(open, h) => {
       downloadsPopupOpen = open;
       if (open) {
+        if (typeof h === "number" && h > 0) downloadsOverlayHeight = h;
         downloadsOverlayHold.hold();
         downloadsOverlayActive = true;
         syncOverlayHeight();
@@ -912,6 +917,10 @@
       }
     }}
     onDownloadsPopupOutroEnd={() => downloadsOverlayHold.now()}
+    onCustomizeOverlayHeight={(h) => {
+      customizeOverlayHeight = h > 0 ? h : CUSTOMIZE_OVERLAY_HEIGHT;
+      if (customizeOverlayActive) syncOverlayHeight();
+    }}
   />
 
   <BookmarksBar

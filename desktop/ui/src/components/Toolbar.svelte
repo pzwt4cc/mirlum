@@ -9,9 +9,13 @@
   import { motionDuration, popover } from "../lib/motion.js";
   import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
+    CUSTOMIZE_OVERLAY_HEIGHT,
+    DOWNLOADS_POPUP_OVERLAY_HEIGHT,
+    HISTORY_POPUP_OVERLAY_HEIGHT,
     INTERNAL_DOWNLOADS,
     INTERNAL_HISTORY,
     POPUP_GAP,
+    POPUP_SHADOW_PAD,
     TOOLBAR_DRAG_MIME,
     buildChromeContextMenu,
     buildLayoutEntries,
@@ -69,6 +73,7 @@
     onHistoryPopupOutroEnd = () => {},
     onDownloadsPopupChange = () => {},
     onDownloadsPopupOutroEnd = () => {},
+    onCustomizeOverlayHeight = () => {},
     onZoomPopupOutroEnd = () => {},
   } = $props();
 
@@ -84,6 +89,7 @@
   let downloadsPopupOpen = $state(false);
   let downloadsPopupLeft = $state(8);
   let downloadsPopupTop = $state(0);
+  let customizeBarEl = $state(null);
   let dragFromIndex = $state(null);
   let dragPaletteKey = $state(null);
   let dropIndex = $state(null);
@@ -139,16 +145,22 @@
     onToggleDownloadsPopup: toggleDownloadsPopup,
   });
 
+  function measurePopupOverlay(el, maxOverlay) {
+    if (!el) return maxOverlay;
+    const h = el.offsetHeight || el.getBoundingClientRect().height;
+    return Math.min(maxOverlay, Math.ceil(POPUP_GAP + h + POPUP_SHADOW_PAD));
+  }
+
   function setHistoryPopupOpen(open) {
     if (historyPopupOpen === open) return;
     historyPopupOpen = open;
-    onHistoryPopupChange(open);
+    onHistoryPopupChange(open, open ? HISTORY_POPUP_OVERLAY_HEIGHT : 0);
   }
 
   function setDownloadsPopupOpen(open) {
     if (downloadsPopupOpen === open) return;
     downloadsPopupOpen = open;
-    onDownloadsPopupChange(open);
+    onDownloadsPopupChange(open, open ? DOWNLOADS_POPUP_OVERLAY_HEIGHT : 0);
   }
 
   function resolvePopupTop() {
@@ -176,7 +188,9 @@
     historyQuery = "";
     setHistoryPopupOpen(true);
     await tick();
-    historySearchEl?.focus();
+    if (historyPopupOpen) {
+      historySearchEl?.focus();
+    }
   }
 
   export function toggleDownloadsPopup(rect = null) {
@@ -340,7 +354,7 @@
     setHistoryPopupOpen(false);
     setDownloadsPopupOpen(false);
     const x = event.clientX;
-    const y = isLeft ? 42 : 78;
+    const y = Math.round((toolbarEl?.getBoundingClientRect().bottom ?? (isLeft ? 44 : 80)) - 2);
     let hitKey = null;
     let hitIndex = null;
     if (!customizing) {
@@ -373,7 +387,28 @@
   }
 
   $effect(() => {
+    if (!historyPopupOpen) return;
+    const _count = historyPopupItems.length;
+    tick().then(() => {
+      if (historyPopupOpen && historyPopupEl) {
+        onHistoryPopupChange(true, measurePopupOverlay(historyPopupEl, HISTORY_POPUP_OVERLAY_HEIGHT));
+      }
+    });
+  });
+
+  $effect(() => {
+    if (!downloadsPopupOpen) return;
+    const _count = downloads.length;
+    tick().then(() => {
+      if (downloadsPopupOpen && downloadsPopupEl) {
+        onDownloadsPopupChange(true, measurePopupOverlay(downloadsPopupEl, DOWNLOADS_POPUP_OVERLAY_HEIGHT));
+      }
+    });
+  });
+
+  $effect(() => {
     if (customizing) {
+      const _hiddenCount = hiddenKeys.length;
       untrack(() => {
         urlbarItemRef?.hideSuggestions();
         urlbarItemRef?.closeZoomPopup();
@@ -381,8 +416,17 @@
         setDownloadsPopupOpen(false);
         closeContextMenu();
       });
+      tick().then(() => {
+        if (customizing && customizeBarEl) {
+          const rawH = customizeBarEl.offsetHeight || customizeBarEl.getBoundingClientRect().height;
+          onCustomizeOverlayHeight(Math.min(CUSTOMIZE_OVERLAY_HEIGHT, Math.ceil(rawH + 16)));
+        }
+      });
     } else {
-      untrack(() => clearDragState());
+      untrack(() => {
+        clearDragState();
+        onCustomizeOverlayHeight(0);
+      });
     }
   });
 
@@ -634,6 +678,7 @@
     class="customize-bar"
     role="region"
     aria-label={t("customizeToolbar", lang)}
+    bind:this={customizeBarEl}
     transition:popover={{ y: -8, startScale: 0.98, duration: 170 }}
     onintrostart={(e) => { e.currentTarget.style.pointerEvents = ""; }}
     onoutrostart={(e) => { e.currentTarget.style.pointerEvents = "none"; }}

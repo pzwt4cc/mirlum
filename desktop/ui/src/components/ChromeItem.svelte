@@ -171,7 +171,6 @@
     if (itemKey !== "urlbar") return;
     addressInputEl?.focus();
     addressInputEl?.select();
-    suggestRef?.refresh(addressInputEl?.value ?? inputValue);
   }
 
   export function hideSuggestions() {
@@ -254,9 +253,15 @@
         bind:value={inputValue}
         onfocus={() => {
           focused = true;
+        }}
+        oninput={() => {
+          const query = inputValue.trim();
+          if (!query || query === (nav.url || "").trim()) {
+            suggestRef?.hide();
+            return;
+          }
           suggestRef?.refresh(inputValue);
         }}
-        oninput={() => suggestRef?.refresh(inputValue)}
         onkeydown={(event) => suggestRef?.handleKeydown(event)}
         onblur={() => {
           if (isContextMenuOpen()) return;
@@ -328,7 +333,7 @@
         {tabs}
         {history}
         enabled={!customizing}
-        requireQuery={false}
+        requireQuery={true}
         compact={settings.address_suggestions_mode === "compact"}
         isOverlay={true}
         anchorEl={addressWrapEl}

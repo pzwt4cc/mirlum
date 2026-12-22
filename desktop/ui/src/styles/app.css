@@ -80,7 +80,6 @@ svg * {
     overflow-x: clip;
     overflow-y: visible;
     position: relative;
-    z-index: 12;
 }
 
 .chrome[data-tab-position="top"] .tab-list {
@@ -1182,6 +1181,7 @@ svg * {
 
 .address-wrap > .suggestions {
     position: fixed;
+    top: 0;
     right: auto;
 }
 

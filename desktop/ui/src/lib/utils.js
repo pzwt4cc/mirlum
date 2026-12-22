@@ -4,8 +4,12 @@ export const INTERNAL_SETTINGS = "mirlum://settings";
 export const INTERNAL_DOWNLOADS = "mirlum://downloads";
 
 export const POPUP_GAP = 8;
-export const SUGGESTION_ROW_HEIGHT = 40;
-export const SUGGESTION_MAX_HEIGHT = 320;
+export const ANCHOR_GAP = 6;
+export const POPUP_SHADOW_PAD = 32;
+export const SUGGESTION_ROW_HEIGHT = 38;
+export const SUGGESTION_ROW_GAP = 2;
+export const SUGGESTION_CARD_PAD = 14;
+export const SUGGESTION_CARD_MAX_HEIGHT = 268;
 export const FIND_BAR_HEIGHT = 44;
 export const MENU_OVERLAY_HEIGHT = 220;
 export const ZOOM_POPUP_OVERLAY_HEIGHT = 90;

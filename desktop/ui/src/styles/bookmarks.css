@@ -274,10 +274,27 @@
         transform var(--t-fast) var(--ease);
 }
 
+.bookmarks-overflow-btn svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    display: block;
+}
+
 .bookmarks-overflow-btn:hover,
 .bookmarks-overflow-btn.active {
     background: var(--bg-surface-hover);
     border-color: var(--border-subtle);
+    color: var(--text-primary);
+}
+
+.bookmarks-overflow-btn.is-drop-target {
+    background: var(--accent-soft);
+    border-color: var(--border-focus);
     color: var(--text-primary);
 }
 

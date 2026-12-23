@@ -1047,6 +1047,7 @@ pub(crate) fn show_bookmarks_overflow_popup(
     width: f64,
     theme: Option<String>,
     popup_gen: Option<u64>,
+    drop_mode: Option<bool>,
 ) -> bool {
     crate::native_popup::show_bookmarks_overflow_popup(
         &app,
@@ -1057,12 +1058,18 @@ pub(crate) fn show_bookmarks_overflow_popup(
         width,
         theme,
         popup_gen.unwrap_or(0),
+        drop_mode.unwrap_or(false),
     )
 }
 
 #[tauri::command]
 pub(crate) fn hide_bookmarks_overflow_popup(app: AppHandle) {
     crate::native_popup::hide_bookmarks_overflow_popup(&app);
+}
+
+#[tauri::command]
+pub(crate) fn set_bookmarks_overflow_drop_hint(app: AppHandle, active: bool, x: f64, y: f64) {
+    crate::native_popup::set_bookmarks_overflow_drop_hint(&app, active, x, y);
 }
 
 #[tauri::command]

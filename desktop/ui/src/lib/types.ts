@@ -456,10 +456,15 @@ export interface IpcCommandMap {
       width: number;
       theme?: Theme;
       popupGen?: number;
+      dropMode?: boolean;
     };
     result: boolean;
   };
   hide_bookmarks_overflow_popup: { args: Record<string, never>; result: void };
+  set_bookmarks_overflow_drop_hint: {
+    args: { active: boolean; x: number; y: number };
+    result: void;
+  };
   tab_move_to_folder: {
     args: { tab_id: number; folder_id: number | null };
     result: void;
@@ -508,6 +513,7 @@ export interface IpcEventMap {
   "bookmarks-overflow-action": BookmarksOverflowActionPayload;
   "bookmarks-overflow-reorder": BookmarksOverflowReorderPayload;
   "bookmarks-overflow-drag": BookmarksOverflowDragPayload;
+  "bookmarks-overflow-external-slot": number | null;
   "bookmarks-overflow-closed": number;
   "suggestions-popup-pick": { index: number; new_tab: boolean };
   "find-count": FindCountPayload;

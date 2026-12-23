@@ -22,6 +22,7 @@
   const OVERFLOW_POPUP_WIDTH = 260;
   const DRAG_THRESHOLD_PX = 5;
   const DRAG_GAP_SHIFT_PX = 14;
+  const OVERFLOW_HOVER_OPEN_MS = 350;
 
   interface ChipMetric {
     url: string;
@@ -101,6 +102,9 @@
   let overflowDragOut = $state(false);
   let overflowDropSlot = $state<number | null>(null);
   let overflowDragFromIndex = $state<number | null>(null);
+  let overflowBtnDropTarget = $state(false);
+  let externalNativeDropSlot: number | null = null;
+  let overflowHoverTimer: ReturnType<typeof setTimeout> | null = null;
   let suppressClickUntil = 0;
   let suppressMotionUntil = 0;
   let hasMeasuredOnce = false;
@@ -414,6 +418,31 @@
     applyOptimisticReorder(url, globalTo);
   }
 
+  function moveVisibleBookmarkToOverflow(url: string, slot: number | null) {
+    if (orderedBookmarks.length < 2) return;
+    if (slot === null || slot >= overflowItems.length) {
+      applyOptimisticReorder(url, orderedBookmarks.length - 1);
+      return;
+    }
+    const anchorUrl = overflowItems[slot]?.bm.url;
+    if (!anchorUrl) {
+      applyOptimisticReorder(url, orderedBookmarks.length - 1);
+      return;
+    }
+    const fromIdx = orderedBookmarks.findIndex((b) => b.url === url);
+    const anchorIdx = orderedBookmarks.findIndex((b) => b.url === anchorUrl);
+    if (fromIdx === -1 || anchorIdx === -1) return;
+    const toIdx = fromIdx < anchorIdx ? anchorIdx - 1 : anchorIdx;
+    applyOptimisticReorder(url, toIdx);
+  }
+
+  function clearOverflowHoverTimer() {
+    if (overflowHoverTimer !== null) {
+      clearTimeout(overflowHoverTimer);
+      overflowHoverTimer = null;
+    }
+  }
+
   function isPointerOverBar(x: number, y: number): boolean {
     if (!barEl) return false;
     const rect = barEl.getBoundingClientRect();
@@ -435,10 +464,13 @@
     dragGhost = null;
     dropSlot = null;
     dropIndicatorX = null;
+    clearOverflowHoverTimer();
     overflowDraggingUrl = null;
     overflowDragOut = false;
     overflowDropSlot = null;
     overflowDragFromIndex = null;
+    overflowBtnDropTarget = false;
+    externalNativeDropSlot = null;
     barMetricsSnapshot = null;
   }
 
@@ -459,7 +491,7 @@
     }
   }
 
-  function showOverflowPopup() {
+  function showOverflowPopup(dropMode = false) {
     if (!overflowBtnEl || overflowItems.length === 0) return;
     const rect = overflowBtnEl.getBoundingClientRect();
     const x = Math.max(8, rect.right - OVERFLOW_POPUP_WIDTH);
@@ -488,6 +520,7 @@
       width: OVERFLOW_POPUP_WIDTH,
       theme,
       popupGen: gen,
+      dropMode,
     })
       .then((ok) => {
         if (gen !== overflowGen) {
@@ -518,7 +551,7 @@
     if (overflowOpen) {
       hideOverflowPopup();
     } else {
-      showOverflowPopup();
+      showOverflowPopup(false);
     }
   }
 
@@ -615,6 +648,10 @@
       handleExternalOverflowDrag(payload);
     });
 
+    sub<number | null>("bookmarks-overflow-external-slot", ({ payload }) => {
+      externalNativeDropSlot = typeof payload === "number" ? payload : null;
+    });
+
     sub<number>("bookmarks-overflow-closed", ({ payload }) => {
       if (payload === overflowGen) {
         overflowOpen = false;
@@ -699,7 +736,7 @@
   }
 
   function startChipPointerDrag(url: string, fromIndex: number, event: PointerEvent) {
-    if (event.button !== 0 || renamingUrl !== null || visibleItems.length < 2) return;
+    if (event.button !== 0 || renamingUrl !== null || orderedBookmarks.length < 2) return;
     cancelDrag();
 
     const startX = event.clientX;
@@ -709,7 +746,20 @@
     const grabOffsetY = Math.max(6, Math.min(sourceRect.height - 4, startY - sourceRect.top));
     let active = false;
     let currentSlot: number | null = null;
+    let overOverflowBtn = false;
+    let inNativePopupArea = false;
+    let fallbackExternalSlot: number | null = null;
+    let autoOpenedOverflow = false;
+    let sentNativeDropHint = false;
     let snap = snapshotBarMetrics();
+
+    const clearNativeHint = () => {
+      if (sentNativeDropHint) {
+        sentNativeDropHint = false;
+        externalNativeDropSlot = null;
+        invoke("set_bookmarks_overflow_drop_hint", { active: false, x: 0, y: 0 }).catch(() => {});
+      }
+    };
 
     const onMove = (moveEvent: PointerEvent) => {
       if (!active) {
@@ -724,7 +774,9 @@
         hideOverflowPopup();
       }
       moveEvent.preventDefault();
-      const pos = clampGhostPos(moveEvent.clientX, moveEvent.clientY, grabOffsetX, grabOffsetY);
+      const cx = moveEvent.clientX;
+      const cy = moveEvent.clientY;
+      const pos = clampGhostPos(cx, cy, grabOffsetX, grabOffsetY);
       dragGhost = {
         url,
         x: pos.x,
@@ -732,8 +784,105 @@
         offsetX: grabOffsetX,
         offsetY: grabOffsetY,
       };
+
+      const btnRect = overflowItems.length > 0 ? overflowBtnEl?.getBoundingClientRect() : null;
+      const onBtn = Boolean(
+        btnRect &&
+          cx >= btnRect.left - 4 &&
+          cx <= btnRect.right + 6 &&
+          cy >= btnRect.top - 10 &&
+          cy <= btnRect.bottom + 10
+      );
+      const fallbackRect =
+        overflowOpen && nativeOverflowSupported === false
+          ? fallbackPopupEl?.getBoundingClientRect()
+          : null;
+      const onFallbackPopup = Boolean(
+        fallbackRect &&
+          btnRect &&
+          cx >= fallbackRect.left - 8 &&
+          cx <= fallbackRect.right + 8 &&
+          cy >= btnRect.bottom - 2 &&
+          cy <= fallbackRect.bottom + 8
+      );
+      const onNativePopup = Boolean(
+        !onBtn &&
+          overflowOpen &&
+          nativeOverflowVisible &&
+          btnRect &&
+          cx >= btnRect.right - OVERFLOW_POPUP_WIDTH - 12 &&
+          cx <= btnRect.right + 12 &&
+          cy >= btnRect.bottom - 2 &&
+          cy <= btnRect.bottom + 360
+      );
+
+      overOverflowBtn = onBtn;
+      inNativePopupArea = onNativePopup;
+
+      if (onBtn) {
+        overflowBtnDropTarget = true;
+        currentSlot = null;
+        dropSlot = null;
+        dropIndicatorX = null;
+        fallbackExternalSlot = null;
+        overflowDropSlot = null;
+        clearNativeHint();
+        if (!overflowOpen && overflowHoverTimer === null) {
+          overflowHoverTimer = setTimeout(() => {
+            overflowHoverTimer = null;
+            if (draggingUrl === url && overflowBtnDropTarget && overflowItems.length > 0) {
+              autoOpenedOverflow = true;
+              showOverflowPopup(true);
+            }
+          }, OVERFLOW_HOVER_OPEN_MS);
+        }
+        return;
+      }
+
+      clearOverflowHoverTimer();
+      overflowBtnDropTarget = false;
+
+      if (onFallbackPopup && fallbackPopupEl) {
+        currentSlot = null;
+        dropSlot = null;
+        dropIndicatorX = null;
+        clearNativeHint();
+        const rowEls = Array.from(
+          fallbackPopupEl.querySelectorAll<HTMLElement>(".bookmarks-overflow-item")
+        );
+        let slot = rowEls.length;
+        for (let i = 0; i < rowEls.length; i++) {
+          const rect = rowEls[i].getBoundingClientRect();
+          if (cy < rect.top + rect.height / 2) {
+            slot = i;
+            break;
+          }
+        }
+        fallbackExternalSlot = slot;
+        overflowDropSlot = slot;
+        return;
+      }
+
+      if (onNativePopup) {
+        currentSlot = null;
+        dropSlot = null;
+        dropIndicatorX = null;
+        fallbackExternalSlot = null;
+        overflowDropSlot = null;
+        sentNativeDropHint = true;
+        invoke("set_bookmarks_overflow_drop_hint", { active: true, x: cx, y: cy }).catch(() => {});
+        return;
+      }
+
+      fallbackExternalSlot = null;
+      overflowDropSlot = null;
+      clearNativeHint();
+      if (autoOpenedOverflow) {
+        autoOpenedOverflow = false;
+        hideOverflowPopup();
+      }
       if (snap) {
-        const { slot, x } = computeDropFromMetrics(moveEvent.clientX, snap, fromIndex);
+        const { slot, x } = computeDropFromMetrics(cx, snap, fromIndex);
         currentSlot = slot;
         dropSlot = slot;
         dropIndicatorX = x;
@@ -745,12 +894,37 @@
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       activeDragCleanup = null;
+      clearOverflowHoverTimer();
+      const targetNativeSlot = externalNativeDropSlot;
+      clearNativeHint();
 
       if (active) {
         suppressClickUntil = Date.now() + 250;
-        if (commit && currentSlot !== null && currentSlot !== fromIndex && currentSlot !== fromIndex + 1) {
-          const toIndex = currentSlot > fromIndex ? currentSlot - 1 : currentSlot;
-          applyOptimisticReorder(url, toIndex);
+        if (commit) {
+          if (overOverflowBtn) {
+            autoOpenedOverflow = false;
+            hideOverflowPopup();
+            moveVisibleBookmarkToOverflow(url, null);
+          } else if (fallbackExternalSlot !== null) {
+            autoOpenedOverflow = false;
+            hideOverflowPopup();
+            moveVisibleBookmarkToOverflow(url, fallbackExternalSlot);
+          } else if (inNativePopupArea && targetNativeSlot !== null) {
+            autoOpenedOverflow = false;
+            hideOverflowPopup();
+            moveVisibleBookmarkToOverflow(url, targetNativeSlot);
+          } else if (
+            currentSlot !== null &&
+            currentSlot !== fromIndex &&
+            currentSlot !== fromIndex + 1
+          ) {
+            const toIndex = currentSlot > fromIndex ? currentSlot - 1 : currentSlot;
+            applyOptimisticReorder(url, toIndex);
+          }
+        }
+        if (autoOpenedOverflow) {
+          autoOpenedOverflow = false;
+          hideOverflowPopup();
         }
       }
       resetDragState();
@@ -766,6 +940,12 @@
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      clearOverflowHoverTimer();
+      clearNativeHint();
+      if (autoOpenedOverflow) {
+        autoOpenedOverflow = false;
+        hideOverflowPopup();
+      }
     };
   }
 
@@ -1081,7 +1261,11 @@
       {#if overflowItems.length > 0}
         <button
           id="bookmarks-overflow-btn"
-          class={["bookmarks-overflow-btn", overflowOpen && "active"]}
+          class={[
+            "bookmarks-overflow-btn",
+            overflowOpen && "active",
+            overflowBtnDropTarget && "is-drop-target",
+          ]}
           type="button"
           title={t("moreBookmarks", lang)}
           aria-label={t("moreBookmarks", lang)}
@@ -1089,7 +1273,9 @@
           aria-expanded={overflowOpen}
           bind:this={overflowBtnEl}
           onclick={toggleOverflowPopup}
-        >»</button>
+        >
+          <Icon name="chevronsRight" />
+        </button>
       {/if}
     {/if}
   </div>

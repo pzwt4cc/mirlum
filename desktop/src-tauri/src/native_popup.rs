@@ -1686,6 +1686,28 @@ struct BookmarksOverflowPopupState {
     last_rect: (i32, i32, i32),
     lifecycle: PopupLifecycle,
     drag: Option<BookmarksOverflowDragState>,
+    external_drop_slot: Option<usize>,
+}
+
+#[cfg(target_os = "linux")]
+fn update_external_overflow_drop_styles(state: &BookmarksOverflowPopupState, slot: Option<usize>) {
+    use gtk::prelude::{StyleContextExt, WidgetExt};
+    let count = state.rows.len();
+    for (idx, row) in state.rows.iter().enumerate() {
+        let ctx = row.style_context();
+        ctx.remove_class("is-hover");
+        ctx.remove_class("is-dragging");
+        if slot == Some(idx) {
+            ctx.add_class("is-drop-before");
+        } else {
+            ctx.remove_class("is-drop-before");
+        }
+        if slot == Some(count) && idx + 1 == count {
+            ctx.add_class("is-drop-after");
+        } else {
+            ctx.remove_class("is-drop-after");
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -2225,6 +2247,7 @@ pub(crate) fn show_bookmarks_overflow_popup(
     width: f64,
     theme: Option<String>,
     popup_gen: u64,
+    drop_mode: bool,
 ) -> bool {
     use gtk::prelude::{
         BoxExt, Cast, ContainerExt, ListBoxExt, PopoverExt, ScrolledWindowExt, WidgetExt,
@@ -2274,6 +2297,7 @@ pub(crate) fn show_bookmarks_overflow_popup(
                     BOOKMARKS_OVERFLOW_STATE.with(|slot| {
                         if let Some(st) = slot.borrow_mut().as_mut() {
                             st.drag = None;
+                            st.external_drop_slot = None;
                             clear_overflow_drag_styles(st);
                         }
                     });
@@ -2291,6 +2315,7 @@ pub(crate) fn show_bookmarks_overflow_popup(
                     last_rect: (0, 0, 0),
                     lifecycle,
                     drag: None,
+                    external_drop_slot: None,
                 });
             }
 
@@ -2310,7 +2335,9 @@ pub(crate) fn show_bookmarks_overflow_popup(
                 rebuild_overflow_rows(state, &app_for_ui, &ui_view);
             }
             state.drag = None;
+            state.external_drop_slot = None;
             clear_overflow_drag_styles(state);
+            state.popover.set_modal(!drop_mode);
 
             let rect_tuple = set_popover_anchor(&state.popover, &ui_view, x, y, width, 200);
             if state.last_rect != rect_tuple {
@@ -2341,9 +2368,75 @@ pub(crate) fn show_bookmarks_overflow_popup(
     _width: f64,
     _theme: Option<String>,
     _popup_gen: u64,
+    _drop_mode: bool,
 ) -> bool {
     false
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) fn set_bookmarks_overflow_drop_hint(app: &AppHandle, active: bool, ui_x: f64, ui_y: f64) {
+    use gtk::prelude::WidgetExt;
+    let Some(ui) = app.get_webview(UI_LABEL) else {
+        return;
+    };
+    let app_for_emit = app.clone();
+    let _ = ui.with_webview(move |platform| {
+        let ui_view = platform.inner();
+        let changed_slot: Option<Option<usize>> = BOOKMARKS_OVERFLOW_STATE.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            let Some(state) = guard.as_mut() else {
+                return None;
+            };
+            if !active || !state.popover.is_visible() {
+                if state.external_drop_slot.take().is_some() {
+                    clear_overflow_drag_styles(state);
+                    return Some(None);
+                }
+                return None;
+            }
+            let card_w = state.card.allocated_width().max(1);
+            let card_h = state.card.allocated_height().max(1);
+            let (cx, cy) = ui_view
+                .translate_coordinates(&state.card, ui_x.round() as i32, ui_y.round() as i32)
+                .unwrap_or_else(|| {
+                    let (rx, ry, rw) = state.last_rect;
+                    let origin_x = (rx + rw - card_w).max(0);
+                    let origin_y = ry + POPOVER_TAIL_OFFSET + 1;
+                    (ui_x.round() as i32 - origin_x, ui_y.round() as i32 - origin_y)
+                });
+            let next_slot = if cx >= -8 && cx <= card_w + 8 && cy >= -6 && cy <= card_h + 8 {
+                let ly = ui_view
+                    .translate_coordinates(&state.listbox, ui_x.round() as i32, ui_y.round() as i32)
+                    .map(|(_, y)| y as f64)
+                    .unwrap_or(cy as f64);
+                let bounds: Vec<(i32, i32)> = state
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        let alloc = r.allocation();
+                        (alloc.y(), alloc.height())
+                    })
+                    .collect();
+                compute_overflow_drop_slot(ly, &bounds)
+            } else {
+                None
+            };
+            if state.external_drop_slot != next_slot {
+                state.external_drop_slot = next_slot;
+                update_external_overflow_drop_styles(state, next_slot);
+                Some(next_slot)
+            } else {
+                None
+            }
+        });
+        if let Some(next) = changed_slot {
+            let _ = app_for_emit.emit_to(UI_LABEL, "bookmarks-overflow-external-slot", next);
+        }
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn set_bookmarks_overflow_drop_hint(_app: &AppHandle, _active: bool, _ui_x: f64, _ui_y: f64) {}
 
 #[cfg(target_os = "linux")]
 pub(crate) fn hide_bookmarks_overflow_popup(app: &AppHandle) {
@@ -2351,6 +2444,7 @@ pub(crate) fn hide_bookmarks_overflow_popup(app: &AppHandle) {
         BOOKMARKS_OVERFLOW_STATE.with(|s| {
             let hide_target = if let Some(st) = s.borrow_mut().as_mut() {
                 st.drag = None;
+                st.external_drop_slot = None;
                 clear_overflow_drag_styles(st);
                 Some((st.lifecycle.clone(), st.popover.clone()))
             } else {

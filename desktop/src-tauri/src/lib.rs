@@ -2002,6 +2002,7 @@ pub fn run() {
             commands::hide_zoom_popup,
             commands::show_bookmarks_overflow_popup,
             commands::hide_bookmarks_overflow_popup,
+            commands::set_bookmarks_overflow_drop_hint,
             commands::tab_move_to_folder,
             commands::shortcut_add,
             commands::shortcut_update,

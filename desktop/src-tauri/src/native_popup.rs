@@ -2271,7 +2271,7 @@ pub(crate) fn show_bookmarks_overflow_popup(
                     state.popover.set_relative_to(Some(&ui_view));
                 }
             } else {
-                let (popover, card) = create_popover(&ui_view, true, false);
+                let (popover, card) = create_popover(&ui_view, !drop_mode, false);
                 let scrolled =
                     gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
                 scrolled.set_can_focus(false);

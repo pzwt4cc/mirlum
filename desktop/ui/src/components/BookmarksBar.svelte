@@ -548,6 +548,7 @@
 
   function toggleOverflowPopup(event: MouseEvent) {
     event.stopPropagation();
+    if (Date.now() < suppressClickUntil) return;
     if (overflowOpen) {
       hideOverflowPopup();
     } else {
@@ -735,13 +736,21 @@
     return false;
   }
 
+  function isPointOnOverflowBtn(x: number, y: number): boolean {
+    if (overflowItems.length === 0 || !overflowBtnEl) return false;
+    const rect = overflowBtnEl.getBoundingClientRect();
+    return x >= rect.left - 6 && x <= rect.right + 8 && y >= rect.top - 14 && y <= rect.bottom + 14;
+  }
+
   function startChipPointerDrag(url: string, fromIndex: number, event: PointerEvent) {
     if (event.button !== 0 || renamingUrl !== null || orderedBookmarks.length < 2) return;
     cancelDrag();
 
+    const sourceEl = event.currentTarget as HTMLElement;
+    const pointerId = event.pointerId;
     const startX = event.clientX;
     const startY = event.clientY;
-    const sourceRect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const sourceRect = sourceEl.getBoundingClientRect();
     const grabOffsetX = Math.max(8, Math.min(sourceRect.width - 8, startX - sourceRect.left));
     const grabOffsetY = Math.max(6, Math.min(sourceRect.height - 4, startY - sourceRect.top));
     let active = false;
@@ -751,7 +760,18 @@
     let fallbackExternalSlot: number | null = null;
     let autoOpenedOverflow = false;
     let sentNativeDropHint = false;
+    let captured = false;
     let snap = snapshotBarMetrics();
+
+    const releaseCapture = () => {
+      if (!captured) return;
+      captured = false;
+      try {
+        if (sourceEl.hasPointerCapture(pointerId)) {
+          sourceEl.releasePointerCapture(pointerId);
+        }
+      } catch {}
+    };
 
     const clearNativeHint = () => {
       if (sentNativeDropHint) {
@@ -762,11 +782,16 @@
     };
 
     const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
       if (!active) {
         if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < DRAG_THRESHOLD_PX) {
           return;
         }
         active = true;
+        try {
+          sourceEl.setPointerCapture(pointerId);
+          captured = true;
+        } catch {}
         snap = snapshotBarMetrics();
         barMetricsSnapshot = snap;
         draggingUrl = url;
@@ -786,13 +811,7 @@
       };
 
       const btnRect = overflowItems.length > 0 ? overflowBtnEl?.getBoundingClientRect() : null;
-      const onBtn = Boolean(
-        btnRect &&
-          cx >= btnRect.left - 4 &&
-          cx <= btnRect.right + 6 &&
-          cy >= btnRect.top - 10 &&
-          cy <= btnRect.bottom + 10
-      );
+      const onBtn = isPointOnOverflowBtn(cx, cy);
       const fallbackRect =
         overflowOpen && nativeOverflowSupported === false
           ? fallbackPopupEl?.getBoundingClientRect()
@@ -889,36 +908,44 @@
       }
     };
 
-    const finish = (commit: boolean) => {
+    const finish = (commit: boolean, upEvent?: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       activeDragCleanup = null;
+      releaseCapture();
       clearOverflowHoverTimer();
+
+      const droppedOnBtn = upEvent
+        ? isPointOnOverflowBtn(upEvent.clientX, upEvent.clientY)
+        : overOverflowBtn;
+      const targetFallbackSlot = fallbackExternalSlot;
       const targetNativeSlot = externalNativeDropSlot;
+      const targetInNative = inNativePopupArea;
+      const targetCurrentSlot = currentSlot;
       clearNativeHint();
 
       if (active) {
         suppressClickUntil = Date.now() + 250;
         if (commit) {
-          if (overOverflowBtn) {
+          if (droppedOnBtn) {
             autoOpenedOverflow = false;
             hideOverflowPopup();
             moveVisibleBookmarkToOverflow(url, null);
-          } else if (fallbackExternalSlot !== null) {
+          } else if (targetFallbackSlot !== null) {
             autoOpenedOverflow = false;
             hideOverflowPopup();
-            moveVisibleBookmarkToOverflow(url, fallbackExternalSlot);
-          } else if (inNativePopupArea && targetNativeSlot !== null) {
+            moveVisibleBookmarkToOverflow(url, targetFallbackSlot);
+          } else if (targetInNative && targetNativeSlot !== null) {
             autoOpenedOverflow = false;
             hideOverflowPopup();
             moveVisibleBookmarkToOverflow(url, targetNativeSlot);
           } else if (
-            currentSlot !== null &&
-            currentSlot !== fromIndex &&
-            currentSlot !== fromIndex + 1
+            targetCurrentSlot !== null &&
+            targetCurrentSlot !== fromIndex &&
+            targetCurrentSlot !== fromIndex + 1
           ) {
-            const toIndex = currentSlot > fromIndex ? currentSlot - 1 : currentSlot;
+            const toIndex = targetCurrentSlot > fromIndex ? targetCurrentSlot - 1 : targetCurrentSlot;
             applyOptimisticReorder(url, toIndex);
           }
         }
@@ -930,8 +957,14 @@
       resetDragState();
     };
 
-    const onUp = () => finish(true);
-    const onCancel = () => finish(false);
+    const onUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      finish(true, upEvent);
+    };
+    const onCancel = (cancelEvent: PointerEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return;
+      finish(false);
+    };
 
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -940,6 +973,7 @@
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      releaseCapture();
       clearOverflowHoverTimer();
       clearNativeHint();
       if (autoOpenedOverflow) {
@@ -1165,9 +1199,11 @@
             ]}
             style:transform={chipTransform(idx)}
             data-bm-url={item.bm.url}
+            draggable="false"
             role="button"
             tabindex={renamingUrl === item.bm.url ? -1 : 0}
             title={item.bm.title ? `${item.bm.title}\n${item.bm.url}` : item.bm.url}
+            ondragstart={(event) => event.preventDefault()}
             onpointerdown={(event) => startChipPointerDrag(item.bm.url, idx, event)}
             onclick={(event) => {
               if (Date.now() < suppressClickUntil) {
@@ -1202,6 +1238,7 @@
               {#if item.iconSrc}
                 <img
                   class="bookmark-favicon"
+                  draggable="false"
                   src={item.iconSrc}
                   alt=""
                   loading="lazy"
@@ -1274,7 +1311,7 @@
           bind:this={overflowBtnEl}
           onclick={toggleOverflowPopup}
         >
-          <Icon name="chevronsRight" />
+          <Icon name="moreHorizontal" />
         </button>
       {/if}
     {/if}
@@ -1290,6 +1327,7 @@
         {#if ghostItem.iconSrc}
           <img
             class="bookmark-favicon"
+            draggable="false"
             src={ghostItem.iconSrc}
             alt=""
             decoding="async"
@@ -1348,6 +1386,7 @@
             {#if item.iconSrc}
               <img
                 class="bookmark-favicon"
+                draggable="false"
                 src={item.iconSrc}
                 alt=""
                 loading="lazy"

@@ -64,6 +64,8 @@
     font-size: 12px;
     line-height: 1.35;
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
     flex: 0 0 auto;
     flex-shrink: 0;
     transition:
@@ -163,6 +165,8 @@
     background: var(--bg-surface);
     border-color: var(--border-focus);
     cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
 }
 
 .bookmark-chip.renaming:active {
@@ -275,13 +279,10 @@
 }
 
 .bookmarks-overflow-btn svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+    stroke: none;
     display: block;
 }
 

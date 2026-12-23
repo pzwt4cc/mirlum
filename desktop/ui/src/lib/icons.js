@@ -26,9 +26,10 @@ export const ICONS = {
   chevronRight: [{ tag: "path", d: "M9 18l6-6-6-6" }],
   chevronUp: [{ tag: "path", d: "M18 15l-6-6-6 6" }],
   chevronDown: [{ tag: "path", d: "m6 9 6 6 6-6" }],
-  chevronsRight: [
-    { tag: "path", d: "m6 17 5-5-5-5" },
-    { tag: "path", d: "m13 17 5-5-5-5" },
+  moreHorizontal: [
+    { tag: "circle", cx: "5", cy: "12", r: "1.5" },
+    { tag: "circle", cx: "12", cy: "12", r: "1.5" },
+    { tag: "circle", cx: "19", cy: "12", r: "1.5" },
   ],
   reload: [
     { tag: "path", d: "M21 12a9 9 0 1 1-2.64-6.36" },

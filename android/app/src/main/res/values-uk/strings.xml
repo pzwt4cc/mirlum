@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mirlum</string>
+    <string name="address_placeholder">Пошук або адреса</string>
+    <string name="back">Назад</string>
+    <string name="forward">Вперед</string>
+    <string name="reload">Оновити</string>
+    <string name="stop">Зупинити</string>
+    <string name="bookmark">Додати до закладок</string>
+    <string name="remove_bookmark">Видалити закладку</string>
+    <string name="bookmarks">Закладки</string>
+    <string name="history">Історія</string>
+    <string name="downloads">Завантаження</string>
+    <string name="settings">Налаштування</string>
+    <string name="tabs">Вкладки</string>
+    <string name="new_tab">Нова вкладка</string>
+    <string name="new_incognito_tab">Нова вкладка інкогніто</string>
+    <string name="close_tab">Закрити вкладку</string>
+    <string name="incognito">Інкогніто</string>
+    <string name="no_incognito_tabs">Вкладок інкогніто немає</string>
+    <string name="menu">Меню</string>
+    <string name="theme">Тема</string>
+    <string name="theme_system">Системна</string>
+    <string name="theme_dark">Темна</string>
+    <string name="theme_light">Світла</string>
+    <string name="no_bookmarks">Закладок ще немає</string>
+    <string name="no_history">Історія ще порожня</string>
+    <string name="no_downloads">Завантажень ще немає</string>
+    <string name="clear_history">Очистити історію</string>
+    <string name="close">Закрити</string>
+</resources>

@@ -45,6 +45,7 @@ $RECYCLE.BIN/
 *~
 
 android/.kotlin/
+android/.toolchain/
 
 # Frontend / Vite
 node_modules/

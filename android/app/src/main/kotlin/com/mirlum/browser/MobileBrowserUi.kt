@@ -218,7 +218,7 @@ fun MobileToolbar(
                         .border(1.6.dp, colors.text, RoundedCornerShape(5.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val label = if (tabCount > 99) "∞" else tabCount.toString()
+                    val label = if (tabCount > 99) "\u221E" else tabCount.toString()
                     BasicText(
                         text = label,
                         style = TextStyle(
@@ -572,11 +572,10 @@ private fun TabCard(
         ) {
             if (tab.isIncognito) {
                 IncognitoIcon(color = colors.textMuted, size = 24.dp)
-                Spacer(Modifier.height(6.dp))
             } else {
                 GlobeIcon(color = colors.textMuted, size = 24.dp)
-                Spacer(Modifier.height(6.dp))
             }
+            Spacer(Modifier.height(6.dp))
             BasicText(
                 text = if (host.isNotBlank()) host else stringResource(R.string.new_tab),
                 style = TextStyle(

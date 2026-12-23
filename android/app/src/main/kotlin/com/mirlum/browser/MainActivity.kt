@@ -16,15 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.runtimeruntime.SideEffectSideEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOfmutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgbtoArgb
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.viewinterop.AndroidView
@@ -35,10 +34,10 @@ import org.mozilla.geckoview.GeckoView
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-internalinternal const val START_PAGE = "about:blank"
+internal const val START_PAGE = "about:blank"
 
 class MainActivity : ComponentActivity() {
-    private lateinit var runtimeruntime: GeckoRuntimeGeckoRuntime
+    private lateinit var runtime: GeckoRuntime
     private var geckoView: GeckoView? = null
     private var nextTabId = 1L
 
@@ -57,23 +56,9 @@ class MainActivity : ComponentActivity() {
     private val bookmarks = mutableStateListOf<SavedEntry>()
     private val history = mutableStateListOf<SavedEntry>()
 
-    private var showTabsGrid by mutableStateOf(false)
-    private var tabsGridIncognito by mutableStateOf(false)
-    private var showMenuSheet by mutableStateOf(false)
-    private var sheetView by mutableStateOf(SheetView.MAIN)
-    private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
-
-    // shortcut: in-memory MVP lists, persist to disk when Android storage layer is added
-    private val bookmarks = mutableStateListOf<SavedEntry>()
-    private val history = mutableStateListOf<SavedEntry>()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        runtime = GeckoRuntime.getDefault(this)
-        val initialTab = createTab(incognito = false)
-        activeTabId = initialTab.id
-        addressText = displayUrl(initialTab.url)
         runtime = GeckoRuntime.getDefault(this)
         val initialTab = createTab(incognito = false)
         activeTabId = initialTab.id
@@ -92,8 +77,8 @@ class MainActivity : ComponentActivity() {
             val focusManager = LocalFocusManager.current
             val keyboardController = LocalSoftwareKeyboardController.current
 
-            SideEffectSideEffect {
-                val barArgb = colorsval barArgb = colors.chrome.toArgbchrome.toArgb()
+            SideEffect {
+                val barArgb = colors.chrome.toArgb()
                 val style = if (colors.isDark) {
                     SystemBarStyle.dark(barArgb)
                 } else {
@@ -118,67 +103,13 @@ class MainActivity : ComponentActivity() {
             val isBookmarked = canBookmark && bookmarks.any { it.url == activeTab.url }
 
             Box(
-            BackHandler(enabled = showMenuSheet || showTabsGrid || activeTab.canGoBack) {
-                when {
-                    showMenuSheet && sheetView != SheetView.MAIN -> sheetView = SheetView.MAIN
-                    showMenuSheet -> showMenuSheet = false
-                    showTabsGrid -> showTabsGrid = false
-                    activeTab.canGoBack -> activeTab.session.goBack()
-                }
-            }
-
-            val visibleTabCount = tabs.count { it.isIncognito == activeTab.isIncognito }
-            val normalCount = tabs.count { !it.isIncognito }
-            val incognitoCount = tabs.count { it.isIncognito }
-            val canBookmark = activeTab.url.isNotBlank() && activeTab.url != START_PAGE
-            val isBookmarked = canBookmark && bookmarks.any { it.url == activeTab.url }
-
-            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(colors.chrome)colors.chrome)
+                    .background(colors.chrome)
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    MobileToolbar(
-                        colors = colors,
-                        addressText = addressText,
-                        isAddressFocused = isAddressFocused,
-                        isIncognito = activeTab.isIncognito,
-                        tabCount = visibleTabCount,
-                        isLoading = activeTab.isLoading,
-                        loadProgress = activeTab.loadProgress,
-                        onAddressChange = { addressText = it },
-                        onFocusChange = { focused ->
-                            isAddressFocused = focused
-                            if (!focused) {
-                                addressText = displayUrl(activeTab.url)
-                            }
-                        },
-                        onSubmit = {
-                            val target = resolveTargetUrl(addressText) ?: return@MobileToolbar
-                            activeTab.session.loadUri(target)
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                        },
-                        onOpenTabs = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            showMenuSheet = false
-                            tabsGridIncognito = activeTab.isIncognito
-                            showTabsGrid = true
-                        },
-                        onOpenMenu = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            sheetView = SheetView.MAIN
-                            showMenuSheet = true
-                        },
-                    )
-
-                    AndroidView(
                 Column(modifier = Modifier.fillMaxSize()) {
                     MobileToolbar(
                         colors = colors,
@@ -229,22 +160,6 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         update = { view ->
-                            if (view.tag !== activeTab.session) {
-                                view.releaseSession()
-                                view.tag = activeTab.session
-                                view.setSession(activeTab.session)
-                            }
-                        },
-                            .weight(1f)
-                            .background(colors.canvas),
-                        factory = { context ->
-                            GeckoView(context).also { view ->
-                                geckoView = view
-                                view.tag = activeTab.session
-                                view.setSession(activeTab.session)
-                            }
-                        },
-                        update = { view ->
                             view.visibility = if (showTabsGrid) View.INVISIBLE else View.VISIBLE
                             if (view.tag !== activeTab.session) {
                                 view.releaseSession()
@@ -255,19 +170,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                TabsGridOverlay(
-                    visible = showTabsGrid,
-                    colors = colors,
-                    reducedMotion = reducedMotion,
-                    tabs = tabs,
-                    activeTabId = activeTab.id,
-                    showingIncognito = tabsGridIncognito,
-                    normalCount = normalCount,
-                    incognitoCount = incognitoCount,
-                    onSwitchMode = { tabsGridIncognito = it },
-                    onSelectTab = { id ->
-                        selectTab(id)
-                        showTabsGrid = false
                 TabsGridOverlay(
                     visible = showTabsGrid,
                     colors = colors,

@@ -209,3 +209,79 @@ fun GlobeIcon(color: Color, size: Dp = 20.dp) {
         )
     }
 }
+
+@Composable
+fun LockIcon(color: Color, size: Dp = 15.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(u * 5.5f, u * 10.5f),
+            size = Size(u * 13f, u * 9f),
+            cornerRadius = CornerRadius(u * 2.2f, u * 2.2f),
+            style = s,
+        )
+        drawArc(
+            color = color,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(u * 8f, u * 4.5f),
+            size = Size(u * 8f, u * 11f),
+            style = s,
+        )
+    }
+}
+
+@Composable
+fun SearchIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.9f)
+        drawCircle(color, u * 6.2f, Offset(u * 10.6f, u * 10.6f), style = s)
+        drawLine(color, Offset(u * 15.2f, u * 15.2f), Offset(u * 19.2f, u * 19.2f), s.width, s.cap)
+    }
+}
+
+@Composable
+fun ShareIcon(color: Color, size: Dp = 20.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        drawCircle(color, u * 2.2f, Offset(u * 17.5f, u * 6f), style = Fill)
+        drawCircle(color, u * 2.2f, Offset(u * 6.5f, u * 12f), style = Fill)
+        drawCircle(color, u * 2.2f, Offset(u * 17.5f, u * 18f), style = Fill)
+        drawLine(color, Offset(u * 8.4f, u * 10.9f), Offset(u * 15.6f, u * 7.1f), s.width, s.cap)
+        drawLine(color, Offset(u * 8.4f, u * 13.1f), Offset(u * 15.6f, u * 16.9f), s.width, s.cap)
+    }
+}
+
+@Composable
+fun EditIcon(color: Color, size: Dp = 17.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        val p = Path().apply {
+            moveTo(u * 5f, u * 19f)
+            lineTo(u * 6.2f, u * 14.5f)
+            lineTo(u * 15.5f, u * 5.2f)
+            lineTo(u * 18.8f, u * 8.5f)
+            lineTo(u * 9.5f, u * 17.8f)
+            close()
+        }
+        drawPath(p, color, style = s)
+    }
+}
+
+@Composable
+fun TrashIcon(color: Color, size: Dp = 17.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        drawLine(color, Offset(u * 4.5f, u * 7f), Offset(u * 19.5f, u * 7f), s.width, s.cap)
+        drawLine(color, Offset(u * 9.2f, u * 4.5f), Offset(u * 14.8f, u * 4.5f), s.width, s.cap)
+        val body = Path().apply {
+            moveTo(u * 7f, u * 7f)
+            lineTo(u * 8f, u * 19f)
+            lineTo(u * 16f, u * 19f)
+            lineTo(u * 17f, u * 7f)
+        }
+        drawPath(body, color, style = s)
+    }
+}

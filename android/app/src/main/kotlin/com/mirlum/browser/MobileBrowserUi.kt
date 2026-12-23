@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,17 +30,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,11 +57,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -69,19 +71,6 @@ import kotlinx.coroutines.launch
 import org.mozilla.geckoview.GeckoSession
 import java.net.URI
 import kotlin.math.roundToInt
-
-enum class SheetView {
-    MAIN,
-    BOOKMARKS,
-    HISTORY,
-    DOWNLOADS,
-    SETTINGS,
-}
-
-data class SavedEntry(
-    val url: String,
-    val title: String,
-)
 
 class BrowserTab(
     val id: Long,
@@ -97,6 +86,8 @@ class BrowserTab(
     var loadProgress by mutableIntStateOf(0)
 }
 
+fun isStartPage(url: String): Boolean = url.isBlank() || url == START_PAGE
+
 fun tabDisplayTitle(tab: BrowserTab, fallback: String): String {
     if (tab.title.isNotBlank()) return tab.title.trim()
     val host = extractHost(tab.url)
@@ -104,7 +95,7 @@ fun tabDisplayTitle(tab: BrowserTab, fallback: String): String {
 }
 
 fun extractHost(url: String): String {
-    if (url.isBlank() || url == START_PAGE) return ""
+    if (isStartPage(url)) return ""
     return try {
         URI(url).host?.removePrefix("www.").orEmpty()
     } catch (_: Throwable) {
@@ -113,9 +104,43 @@ fun extractHost(url: String): String {
 }
 
 @Composable
+private fun TabsCounterButton(
+    colors: MirlumColors,
+    tabCount: Int,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(21.dp)
+                .border(1.6.dp, colors.text, RoundedCornerShape(5.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val label = if (tabCount > 99) "\u221E" else tabCount.toString()
+            BasicText(
+                text = label,
+                style = TextStyle(
+                    color = colors.text,
+                    fontSize = if (tabCount > 9) 9.sp else 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 fun MobileToolbar(
     colors: MirlumColors,
     addressText: String,
+    currentUrl: String,
     isAddressFocused: Boolean,
     isIncognito: Boolean,
     tabCount: Int,
@@ -127,6 +152,7 @@ fun MobileToolbar(
     onOpenTabs: () -> Unit,
     onOpenMenu: () -> Unit,
 ) {
+    val isHttps = currentUrl.startsWith("https://", ignoreCase = true)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -149,24 +175,23 @@ fun MobileToolbar(
                         color = if (isAddressFocused) colors.borderActive else colors.border,
                         shape = RoundedCornerShape(10.dp),
                     )
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isIncognito) {
-                    IncognitoIcon(color = colors.textSecondary, size = 16.dp)
-                    Spacer(Modifier.width(8.dp))
+                when {
+                    isIncognito -> IncognitoIcon(color = colors.accent, size = 16.dp)
+                    isHttps -> LockIcon(color = colors.textSecondary, size = 14.dp)
+                    else -> GlobeIcon(color = colors.textMuted, size = 15.dp)
                 }
+                Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (addressText.isEmpty()) {
                         BasicText(
-                            text = stringResource(R.string.address_placeholder),
-                            style = TextStyle(
-                                color = colors.textMuted,
-                                fontSize = 14.sp,
-                            ),
+                            text = str(R.string.address_placeholder),
+                            style = TextStyle(color = colors.textMuted, fontSize = 14.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -178,10 +203,7 @@ fun MobileToolbar(
                             .fillMaxWidth()
                             .onFocusChanged { onFocusChange(it.isFocused) },
                         singleLine = true,
-                        textStyle = TextStyle(
-                            color = colors.text,
-                            fontSize = 14.sp,
-                        ),
+                        textStyle = TextStyle(color = colors.text, fontSize = 14.sp),
                         cursorBrush = SolidColor(colors.accent),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
@@ -204,33 +226,7 @@ fun MobileToolbar(
             }
 
             Spacer(Modifier.width(4.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenTabs),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(21.dp)
-                        .border(1.6.dp, colors.text, RoundedCornerShape(5.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val label = if (tabCount > 99) "\u221E" else tabCount.toString()
-                    BasicText(
-                        text = label,
-                        style = TextStyle(
-                            color = colors.text,
-                            fontSize = if (tabCount > 9) 9.sp else 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-            }
-
+            TabsCounterButton(colors, tabCount, onOpenTabs)
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -261,6 +257,247 @@ fun MobileToolbar(
 }
 
 @Composable
+fun StartPageView(
+    colors: MirlumColors,
+    isIncognito: Boolean,
+    tabCount: Int,
+    query: String,
+    isFocused: Boolean,
+    bookmarks: List<BookmarkItem>,
+    onQueryChange: (String) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
+    onSubmit: () -> Unit,
+    onOpenBookmark: (String) -> Unit,
+    onAddTile: () -> Unit,
+    onOpenTabs: () -> Unit,
+    onOpenMenu: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isIncognito) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(colors.accentSoft)
+                        .border(1.dp, colors.borderActive, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IncognitoIcon(colors.accent, 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    BasicText(
+                        text = str(R.string.incognito),
+                        style = TextStyle(
+                            color = colors.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            TabsCounterButton(colors, tabCount, onOpenTabs)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenMenu),
+                contentAlignment = Alignment.Center,
+            ) {
+                MoreVerticalIcon(color = colors.text, size = 20.dp)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(52.dp))
+
+            Image(
+                painter = painterResource(R.drawable.ic_mirlum_logo),
+                contentDescription = str(R.string.app_name),
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(18.dp)),
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            BasicText(
+                text = str(R.string.app_name),
+                style = TextStyle(
+                    color = colors.text,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp,
+                ),
+            )
+
+            if (isIncognito) {
+                Spacer(Modifier.height(6.dp))
+                BasicText(
+                    text = str(R.string.incognito_mode),
+                    style = TextStyle(color = colors.textMuted, fontSize = 13.sp),
+                )
+            }
+
+            Spacer(Modifier.height(28.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surface)
+                    .border(
+                        width = 1.dp,
+                        color = if (isFocused) colors.borderActive else colors.borderStrong,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .padding(horizontal = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SearchIcon(colors.textSecondary, 18.dp)
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        BasicText(
+                            text = str(R.string.address_placeholder),
+                            style = TextStyle(color = colors.textMuted, fontSize = 15.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onFocusChange(it.isFocused) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = colors.text, fontSize = 15.sp),
+                        cursorBrush = SolidColor(colors.accent),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Go,
+                        ),
+                        keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CloseIcon(colors.textSecondary, 14.dp)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(30.dp))
+
+            val tiles = bookmarks.take(7)
+            val totalSlots = tiles.size + 1
+            val rows = (totalSlots + 3) / 4
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                for (r in 0 until rows) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (c in 0 until 4) {
+                            val idx = r * 4 + c
+                            if (idx < tiles.size) {
+                                val bm = tiles[idx]
+                                val host = extractHost(bm.url)
+                                val label = bm.title.ifBlank { host.ifBlank { bm.url } }
+                                QuickTile(
+                                    modifier = Modifier.weight(1f),
+                                    colors = colors,
+                                    label = label,
+                                    onClick = { onOpenBookmark(bm.url) },
+                                ) {
+                                    MonogramBadge(colors, host, bm.url, sizeDp = 46)
+                                }
+                            } else if (idx == tiles.size) {
+                                QuickTile(
+                                    modifier = Modifier.weight(1f),
+                                    colors = colors,
+                                    label = str(R.string.add),
+                                    onClick = onAddTile,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(colors.surface)
+                                            .border(1.dp, colors.borderStrong, RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        PlusIcon(colors.textSecondary, 20.dp)
+                                    }
+                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(36.dp))
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(
+    modifier: Modifier = Modifier,
+    colors: MirlumColors,
+    label: String,
+    onClick: () -> Unit,
+    badge: @Composable () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        badge()
+        Spacer(Modifier.height(6.dp))
+        BasicText(
+            text = label,
+            style = TextStyle(color = colors.textSecondary, fontSize = 11.sp, textAlign = TextAlign.Center),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 fun TabsGridOverlay(
     visible: Boolean,
     colors: MirlumColors,
@@ -273,6 +510,7 @@ fun TabsGridOverlay(
     onSwitchMode: (Boolean) -> Unit,
     onSelectTab: (Long) -> Unit,
     onCloseTab: (Long) -> Unit,
+    onCloseAllInMode: (Boolean) -> Unit,
     onNewTab: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -284,6 +522,9 @@ fun TabsGridOverlay(
         exit = fadeOut(tween(duration, easing = FastOutSlowInEasing)) +
             slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it / 10 },
     ) {
+        val filtered = tabs.filter { it.isIncognito == showingIncognito }
+        val fallbackTitle = str(R.string.new_tab)
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -307,20 +548,38 @@ fun TabsGridOverlay(
                     ModeChip(
                         colors = colors,
                         selected = !showingIncognito,
-                        label = "${stringResource(R.string.tabs)} $normalCount",
+                        label = "${str(R.string.tabs)} $normalCount",
                         incognitoIcon = false,
                         onClick = { onSwitchMode(false) },
                     )
                     ModeChip(
                         colors = colors,
                         selected = showingIncognito,
-                        label = if (incognitoCount > 0) "$incognitoCount" else stringResource(R.string.incognito),
+                        label = if (incognitoCount > 0) "$incognitoCount" else str(R.string.incognito),
                         incognitoIcon = true,
                         onClick = { onSwitchMode(true) },
                     )
                 }
 
                 Spacer(Modifier.weight(1f))
+
+                if (filtered.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onCloseAllInMode(showingIncognito) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        BasicText(
+                            text = str(R.string.close_all),
+                            style = TextStyle(
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                    }
+                }
 
                 Box(
                     modifier = Modifier
@@ -333,15 +592,7 @@ fun TabsGridOverlay(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(colors.border),
-            )
-
-            val filtered = tabs.filter { it.isIncognito == showingIncognito }
-            val fallbackTitle = stringResource(R.string.new_tab)
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.border))
 
             if (filtered.isEmpty() && showingIncognito) {
                 Column(
@@ -355,7 +606,7 @@ fun TabsGridOverlay(
                     IncognitoIcon(color = colors.textSecondary, size = 36.dp)
                     Spacer(Modifier.height(12.dp))
                     BasicText(
-                        text = stringResource(R.string.no_incognito_tabs),
+                        text = str(R.string.no_incognito_tabs),
                         style = TextStyle(color = colors.textSecondary, fontSize = 15.sp),
                     )
                     Spacer(Modifier.height(16.dp))
@@ -371,7 +622,7 @@ fun TabsGridOverlay(
                         PlusIcon(color = colors.text, size = 16.dp)
                         Spacer(Modifier.width(8.dp))
                         BasicText(
-                            text = stringResource(R.string.new_incognito_tab),
+                            text = str(R.string.new_incognito_tab),
                             style = TextStyle(
                                 color = colors.text,
                                 fontSize = 14.sp,
@@ -383,9 +634,7 @@ fun TabsGridOverlay(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 156.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -403,12 +652,7 @@ fun TabsGridOverlay(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(colors.border),
-            )
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.border))
 
             Row(
                 modifier = Modifier
@@ -421,7 +665,7 @@ fun TabsGridOverlay(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colors.hover)
+                        .background(colors.surface)
                         .border(1.dp, colors.borderStrong, RoundedCornerShape(12.dp))
                         .clickable { onNewTab(showingIncognito) }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -430,9 +674,7 @@ fun TabsGridOverlay(
                     PlusIcon(color = colors.text, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
                     BasicText(
-                        text = stringResource(
-                            if (showingIncognito) R.string.new_incognito_tab else R.string.new_tab,
-                        ),
+                        text = str(if (showingIncognito) R.string.new_incognito_tab else R.string.new_tab),
                         style = TextStyle(
                             color = colors.text,
                             fontSize = 14.sp,
@@ -463,7 +705,7 @@ private fun ModeChip(
     ) {
         if (incognitoIcon) {
             IncognitoIcon(
-                color = if (selected) colors.text else colors.textSecondary,
+                color = if (selected) colors.accent else colors.textSecondary,
                 size = 15.dp,
             )
             Spacer(Modifier.width(6.dp))
@@ -499,7 +741,7 @@ private fun TabCard(
             .background(if (isActive) colors.hover else colors.surface)
             .border(
                 width = if (isActive) 2.dp else 1.dp,
-                color = if (isActive) colors.borderActive else colors.border,
+                color = if (isActive) colors.accent else colors.border,
                 shape = shape,
             )
             .clickable(onClick = onSelect),
@@ -511,27 +753,7 @@ private fun TabCard(
                 .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(colors.active),
-                contentAlignment = Alignment.Center,
-            ) {
-                val letter = host.firstOrNull()?.uppercase()
-                if (host.isEmpty() || tab.url == START_PAGE || letter == null) {
-                    GlobeIcon(color = colors.textSecondary, size = 13.dp)
-                } else {
-                    BasicText(
-                        text = letter,
-                        style = TextStyle(
-                            color = colors.text,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    )
-                }
-            }
+            MonogramBadge(colors, host, tab.url, sizeDp = 22)
             Spacer(Modifier.width(8.dp))
             BasicText(
                 text = title,
@@ -555,18 +777,10 @@ private fun TabCard(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.border),
-        )
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.border))
 
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -577,11 +791,8 @@ private fun TabCard(
             }
             Spacer(Modifier.height(6.dp))
             BasicText(
-                text = if (host.isNotBlank()) host else stringResource(R.string.new_tab),
-                style = TextStyle(
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                ),
+                text = if (host.isNotBlank()) host else str(R.string.new_tab),
+                style = TextStyle(color = colors.textSecondary, fontSize = 12.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -594,25 +805,21 @@ fun MenuBottomSheetOverlay(
     visible: Boolean,
     colors: MirlumColors,
     reducedMotion: Boolean,
-    sheetView: SheetView,
     canGoBack: Boolean,
     canGoForward: Boolean,
     isLoading: Boolean,
-    canBookmark: Boolean,
+    canShareOrBookmark: Boolean,
     isBookmarked: Boolean,
-    bookmarks: List<SavedEntry>,
-    history: List<SavedEntry>,
-    themeMode: ThemeMode,
-    onChangeView: (SheetView) -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onShare: () -> Unit,
     onNewIncognitoTab: () -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onRemoveBookmark: (String) -> Unit,
-    onClearHistory: () -> Unit,
-    onSetTheme: (ThemeMode) -> Unit,
+    onOpenBookmarks: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val duration = if (reducedMotion) 0 else 220
@@ -685,9 +892,7 @@ fun MenuBottomSheetOverlay(
                     .padding(bottom = 10.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -699,204 +904,52 @@ fun MenuBottomSheetOverlay(
                     )
                 }
 
-                when (sheetView) {
-                    SheetView.MAIN -> MainSheetContent(
-                        colors = colors,
-                        canGoBack = canGoBack,
-                        canGoForward = canGoForward,
-                        isLoading = isLoading,
-                        canBookmark = canBookmark,
-                        isBookmarked = isBookmarked,
-                        onBack = onBack,
-                        onForward = onForward,
-                        onReloadOrStop = onReloadOrStop,
-                        onToggleBookmark = onToggleBookmark,
-                        onNewIncognitoTab = onNewIncognitoTab,
-                        onOpenBookmarks = { onChangeView(SheetView.BOOKMARKS) },
-                        onOpenHistory = { onChangeView(SheetView.HISTORY) },
-                        onOpenDownloads = { onChangeView(SheetView.DOWNLOADS) },
-                        onOpenSettings = { onChangeView(SheetView.SETTINGS) },
-                    )
-
-                    SheetView.BOOKMARKS -> EntriesSheetContent(
-                        colors = colors,
-                        title = stringResource(R.string.bookmarks),
-                        emptyText = stringResource(R.string.no_bookmarks),
-                        entries = bookmarks,
-                        onBack = { onChangeView(SheetView.MAIN) },
-                        onClose = onDismiss,
-                        onOpenUrl = onOpenUrl,
-                        onRemove = onRemoveBookmark,
-                        trailingActionLabel = null,
-                        onTrailingAction = null,
-                    )
-
-                    SheetView.HISTORY -> EntriesSheetContent(
-                        colors = colors,
-                        title = stringResource(R.string.history),
-                        emptyText = stringResource(R.string.no_history),
-                        entries = history,
-                        onBack = { onChangeView(SheetView.MAIN) },
-                        onClose = onDismiss,
-                        onOpenUrl = onOpenUrl,
-                        onRemove = null,
-                        trailingActionLabel = if (history.isNotEmpty()) stringResource(R.string.clear_history) else null,
-                        onTrailingAction = onClearHistory,
-                    )
-
-                    SheetView.DOWNLOADS -> SubViewContainer(
-                        colors = colors,
-                        title = stringResource(R.string.downloads),
-                        onBack = { onChangeView(SheetView.MAIN) },
-                        onClose = onDismiss,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 28.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BasicText(
-                                text = stringResource(R.string.no_downloads),
-                                style = TextStyle(color = colors.textSecondary, fontSize = 14.sp),
-                            )
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    QuickActionButton(Modifier.weight(1f), colors, canGoBack, onBack) { BackIcon(it, 21.dp) }
+                    QuickActionButton(Modifier.weight(1f), colors, canGoForward, onForward) { ForwardIcon(it, 21.dp) }
+                    QuickActionButton(Modifier.weight(1f), colors, canShareOrBookmark, onReloadOrStop) {
+                        if (isLoading) CloseIcon(it, 18.dp) else ReloadIcon(it, 20.dp)
                     }
-
-                    SheetView.SETTINGS -> SubViewContainer(
-                        colors = colors,
-                        title = stringResource(R.string.settings),
-                        onBack = { onChangeView(SheetView.MAIN) },
-                        onClose = onDismiss,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        ) {
-                            BasicText(
-                                text = stringResource(R.string.theme),
-                                style = TextStyle(
-                                    color = colors.textSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surface)
-                                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                ThemeOption(
-                                    modifier = Modifier.weight(1f),
-                                    colors = colors,
-                                    label = stringResource(R.string.theme_system),
-                                    selected = themeMode == ThemeMode.SYSTEM,
-                                    onClick = { onSetTheme(ThemeMode.SYSTEM) },
-                                )
-                                ThemeOption(
-                                    modifier = Modifier.weight(1f),
-                                    colors = colors,
-                                    label = stringResource(R.string.theme_dark),
-                                    selected = themeMode == ThemeMode.DARK,
-                                    onClick = { onSetTheme(ThemeMode.DARK) },
-                                )
-                                ThemeOption(
-                                    modifier = Modifier.weight(1f),
-                                    colors = colors,
-                                    label = stringResource(R.string.theme_light),
-                                    selected = themeMode == ThemeMode.LIGHT,
-                                    onClick = { onSetTheme(ThemeMode.LIGHT) },
-                                )
-                            }
-                        }
+                    QuickActionButton(
+                        Modifier.weight(1f),
+                        colors,
+                        canShareOrBookmark,
+                        onToggleBookmark,
+                        activeColor = if (isBookmarked) colors.accent else null,
+                    ) { BookmarkIcon(it, filled = isBookmarked, size = 20.dp) }
+                    QuickActionButton(Modifier.weight(1f), colors, canShareOrBookmark, onShare) {
+                        ShareIcon(it, 19.dp)
                     }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .height(1.dp)
+                        .background(colors.border),
+                )
+
+                SheetMenuItem(colors, str(R.string.new_incognito_tab), onNewIncognitoTab) {
+                    IncognitoIcon(colors.textSecondary, 20.dp)
+                }
+                SheetMenuItem(colors, str(R.string.bookmarks), onOpenBookmarks) {
+                    BookmarkIcon(colors.textSecondary, filled = false, size = 20.dp)
+                }
+                SheetMenuItem(colors, str(R.string.history), onOpenHistory) {
+                    HistoryIcon(colors.textSecondary, 20.dp)
+                }
+                SheetMenuItem(colors, str(R.string.downloads), onOpenDownloads) {
+                    DownloadIcon(colors.textSecondary, 20.dp)
+                }
+                SheetMenuItem(colors, str(R.string.settings), onOpenSettings) {
+                    SettingsIcon(colors.textSecondary, 20.dp)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MainSheetContent(
-    colors: MirlumColors,
-    canGoBack: Boolean,
-    canGoForward: Boolean,
-    isLoading: Boolean,
-    canBookmark: Boolean,
-    isBookmarked: Boolean,
-    onBack: () -> Unit,
-    onForward: () -> Unit,
-    onReloadOrStop: () -> Unit,
-    onToggleBookmark: () -> Unit,
-    onNewIncognitoTab: () -> Unit,
-    onOpenBookmarks: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onOpenDownloads: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        QuickActionButton(
-            modifier = Modifier.weight(1f),
-            colors = colors,
-            enabled = canGoBack,
-            onClick = onBack,
-        ) { tint -> BackIcon(tint, 21.dp) }
-
-        QuickActionButton(
-            modifier = Modifier.weight(1f),
-            colors = colors,
-            enabled = canGoForward,
-            onClick = onForward,
-        ) { tint -> ForwardIcon(tint, 21.dp) }
-
-        QuickActionButton(
-            modifier = Modifier.weight(1f),
-            colors = colors,
-            enabled = true,
-            onClick = onReloadOrStop,
-        ) { tint -> if (isLoading) CloseIcon(tint, 18.dp) else ReloadIcon(tint, 20.dp) }
-
-        QuickActionButton(
-            modifier = Modifier.weight(1f),
-            colors = colors,
-            enabled = canBookmark,
-            onClick = onToggleBookmark,
-        ) { tint -> BookmarkIcon(tint, filled = isBookmarked, size = 20.dp) }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .height(1.dp)
-            .background(colors.border),
-    )
-
-    SheetMenuItem(colors, stringResource(R.string.new_incognito_tab), onNewIncognitoTab) {
-        IncognitoIcon(colors.textSecondary, 20.dp)
-    }
-    SheetMenuItem(colors, stringResource(R.string.bookmarks), onOpenBookmarks) {
-        BookmarkIcon(colors.textSecondary, filled = false, size = 20.dp)
-    }
-    SheetMenuItem(colors, stringResource(R.string.history), onOpenHistory) {
-        HistoryIcon(colors.textSecondary, 20.dp)
-    }
-    SheetMenuItem(colors, stringResource(R.string.downloads), onOpenDownloads) {
-        DownloadIcon(colors.textSecondary, 20.dp)
-    }
-    SheetMenuItem(colors, stringResource(R.string.settings), onOpenSettings) {
-        SettingsIcon(colors.textSecondary, 20.dp)
     }
 }
 
@@ -906,9 +959,14 @@ private fun QuickActionButton(
     colors: MirlumColors,
     enabled: Boolean,
     onClick: () -> Unit,
+    activeColor: Color? = null,
     icon: @Composable (Color) -> Unit,
 ) {
-    val tint = if (enabled) colors.text else colors.textMuted
+    val tint = when {
+        !enabled -> colors.textMuted
+        activeColor != null -> activeColor
+        else -> colors.text
+    }
     Box(
         modifier = modifier
             .height(44.dp)
@@ -930,7 +988,7 @@ private fun SheetMenuItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(45.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -942,182 +1000,6 @@ private fun SheetMenuItem(
             style = TextStyle(color = colors.text, fontSize = 15.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun SubViewContainer(
-    colors: MirlumColors,
-    title: String,
-    onBack: () -> Unit,
-    onClose: () -> Unit,
-    trailingActionLabel: String? = null,
-    onTrailingAction: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
-                BackIcon(colors.text, 20.dp)
-            }
-            BasicText(
-                text = title,
-                modifier = Modifier.weight(1f),
-                style = TextStyle(
-                    color = colors.text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (trailingActionLabel != null && onTrailingAction != null) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onTrailingAction)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    BasicText(
-                        text = trailingActionLabel,
-                        style = TextStyle(color = colors.textSecondary, fontSize = 12.sp),
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                CloseIcon(colors.textSecondary, 16.dp)
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.border),
-        )
-        content()
-    }
-}
-
-@Composable
-private fun EntriesSheetContent(
-    colors: MirlumColors,
-    title: String,
-    emptyText: String,
-    entries: List<SavedEntry>,
-    onBack: () -> Unit,
-    onClose: () -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onRemove: ((String) -> Unit)?,
-    trailingActionLabel: String?,
-    onTrailingAction: (() -> Unit)?,
-) {
-    SubViewContainer(
-        colors = colors,
-        title = title,
-        onBack = onBack,
-        onClose = onClose,
-        trailingActionLabel = trailingActionLabel,
-        onTrailingAction = onTrailingAction,
-    ) {
-        if (entries.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = emptyText,
-                    style = TextStyle(color = colors.textSecondary, fontSize = 14.sp),
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) {
-                items(entries, key = { it.url }) { entry ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenUrl(entry.url) }
-                            .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            BasicText(
-                                text = entry.title.ifBlank { extractHost(entry.url).ifBlank { entry.url } },
-                                style = TextStyle(color = colors.text, fontSize = 14.sp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            BasicText(
-                                text = entry.url,
-                                style = TextStyle(color = colors.textMuted, fontSize = 12.sp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (onRemove != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onRemove(entry.url) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CloseIcon(colors.textSecondary, 14.dp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeOption(
-    modifier: Modifier = Modifier,
-    colors: MirlumColors,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) colors.active else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(
-            text = label,
-            style = TextStyle(
-                color = if (selected) colors.text else colors.textSecondary,
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            ),
-            maxLines = 1,
         )
     }
 }

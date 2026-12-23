@@ -248,6 +248,18 @@ export interface BookmarksOverflowActionPayload {
   url: string;
 }
 
+export interface BookmarksOverflowReorderPayload {
+  url: string;
+  to_slot: number;
+}
+
+export interface BookmarksOverflowDragPayload {
+  phase: "move" | "drop" | "cancel";
+  url: string;
+  x: number;
+  y: number;
+}
+
 export interface ZoomPopupLabels {
   zoom_out: string;
   reset: string;
@@ -494,6 +506,8 @@ export interface IpcEventMap {
   "zoom-popup-action": { action: "out" | "reset" | "in" };
   "zoom-popup-closed": number;
   "bookmarks-overflow-action": BookmarksOverflowActionPayload;
+  "bookmarks-overflow-reorder": BookmarksOverflowReorderPayload;
+  "bookmarks-overflow-drag": BookmarksOverflowDragPayload;
   "bookmarks-overflow-closed": number;
   "suggestions-popup-pick": { index: number; new_tab: boolean };
   "find-count": FindCountPayload;

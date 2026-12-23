@@ -7,12 +7,36 @@
   import { t } from "../lib/i18n";
   import { easeOutExpo, motionDuration, pinForOutro, popover, unpinForIntro } from "../lib/motion.js";
   import { entryTitle, isHttpUrl, monogramChar } from "../lib/utils.js";
-  import type { BookmarkEntry, BookmarksOverflowActionPayload, Language, Tab, Theme } from "../lib/types.js";
+  import type {
+    BookmarkEntry,
+    BookmarksOverflowActionPayload,
+    BookmarksOverflowDragPayload,
+    BookmarksOverflowReorderPayload,
+    Language,
+    Tab,
+    Theme,
+  } from "../lib/types.js";
 
   const BAR_GAP = 2;
   const OVERFLOW_BTN_WIDTH = 26;
   const OVERFLOW_POPUP_WIDTH = 260;
   const DRAG_THRESHOLD_PX = 5;
+  const DRAG_GAP_SHIFT_PX = 14;
+
+  interface ChipMetric {
+    url: string;
+    left: number;
+    right: number;
+    centerX: number;
+  }
+
+  interface DragGhostState {
+    url: string;
+    x: number;
+    y: number;
+    offsetX: number;
+    offsetY: number;
+  }
 
   interface Props {
     visible?: boolean;
@@ -47,8 +71,10 @@
   }: Props = $props();
 
   let barEl = $state<HTMLDivElement | null>(null);
+  let itemsEl = $state<HTMLDivElement | null>(null);
   let measureEl = $state<HTMLDivElement | null>(null);
   let overflowBtnEl = $state<HTMLButtonElement | null>(null);
+  let fallbackPopupEl = $state<HTMLDivElement | null>(null);
 
   let failedFavicons = $state<Record<string, boolean>>({});
   let renamingUrl = $state<string | null>(null);
@@ -67,12 +93,36 @@
   let fallbackPos = $state({ x: 8, y: 72 });
 
   let draggingUrl = $state<string | null>(null);
+  let dragFromIndex = $state<number | null>(null);
+  let dragGhost = $state<DragGhostState | null>(null);
   let dropSlot = $state<number | null>(null);
   let dropIndicatorX = $state<number | null>(null);
+  let overflowDraggingUrl = $state<string | null>(null);
+  let overflowDragOut = $state(false);
+  let overflowDropSlot = $state<number | null>(null);
+  let overflowDragFromIndex = $state<number | null>(null);
   let suppressClickUntil = 0;
+  let suppressMotionUntil = 0;
+  let hasMeasuredOnce = false;
   let activeDragCleanup: (() => void) | null = null;
+  let barMetricsSnapshot: { barLeft: number; barWidth: number; chips: ChipMetric[] } | null = null;
+
+  function suppressLayoutMotion(ms = 220) {
+    suppressMotionUntil = Math.max(suppressMotionUntil, Date.now() + ms);
+  }
+
+  function isMotionSuppressed(): boolean {
+    return (
+      Date.now() < suppressMotionUntil ||
+      draggingUrl !== null ||
+      overflowDraggingUrl !== null
+    );
+  }
 
   function flipTranslate(_node: Element, { from, to }: { from: DOMRect; to: DOMRect }) {
+    if (isMotionSuppressed()) {
+      return { duration: 0, css: () => "" };
+    }
     const dx = from.left - to.left;
     const dy = from.top - to.top;
     return {
@@ -80,6 +130,13 @@
       easing: easeOutExpo,
       css: (_t: number, u: number) => `transform: translate3d(${u * dx}px, ${u * dy}px, 0);`,
     };
+  }
+
+  function chipPopover(node: Element) {
+    if (isMotionSuppressed()) {
+      return { duration: 0, css: () => "" };
+    }
+    return popover(node, { y: -3, startScale: 0.94, duration: 140 });
   }
 
   function computeVisibleCount(
@@ -221,12 +278,20 @@
     return items.filter((i) => !shownUrls.has(i.bm.url));
   });
 
+  let ghostItem = $derived(
+    dragGhost ? items.find((i) => i.bm.url === dragGhost!.url) ?? null : null
+  );
+
   let layoutSignature = $derived(
     items.map((item) => `${item.bm.url}\0${entryTitle(item.bm)}`).join("\n")
   );
 
-  function recalcOverflow() {
+  function recalcOverflow(fromResize = false) {
     if (!visible || !barEl || !measureEl || renamingUrl !== null) return;
+    if (fromResize || !hasMeasuredOnce) {
+      suppressLayoutMotion(220);
+      hasMeasuredOnce = true;
+    }
     const style = getComputedStyle(barEl);
     const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
     const available = barEl.clientWidth - padX;
@@ -247,7 +312,7 @@
     if (!visible || !barEl) return;
     const el = barEl;
     const ro = new ResizeObserver(() => {
-      recalcOverflow();
+      recalcOverflow(true);
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -260,12 +325,128 @@
     if (!_vis || _renaming !== null) return;
     let cancelled = false;
     tick().then(() => {
-      if (!cancelled) recalcOverflow();
+      if (!cancelled) recalcOverflow(false);
     });
     return () => {
       cancelled = true;
     };
   });
+
+  function snapshotBarMetrics() {
+    const container = itemsEl ?? barEl;
+    if (!container) return null;
+    const containerRect = container.getBoundingClientRect();
+    const chipEls = Array.from(
+      container.querySelectorAll<HTMLElement>(".bookmark-chip[data-bm-url]")
+    );
+    const chips: ChipMetric[] = chipEls.map((el) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        url: el.dataset.bmUrl || "",
+        left: rect.left,
+        right: rect.right,
+        centerX: rect.left + rect.width / 2,
+      };
+    });
+    return {
+      barLeft: containerRect.left,
+      barWidth: containerRect.width,
+      chips,
+    };
+  }
+
+  function computeDropFromMetrics(
+    clientX: number,
+    snap: { barLeft: number; barWidth: number; chips: ChipMetric[] },
+    fromIndex: number | null
+  ): { slot: number; x: number | null } {
+    const chips = snap.chips;
+    if (chips.length === 0) {
+      return { slot: 0, x: 2 };
+    }
+    let slot = chips.length;
+    for (let i = 0; i < chips.length; i++) {
+      if (clientX < chips[i].centerX) {
+        slot = i;
+        break;
+      }
+    }
+    if (fromIndex !== null && (slot === fromIndex || slot === fromIndex + 1)) {
+      return { slot, x: null };
+    }
+    let x: number;
+    if (slot === 0) {
+      x = chips[0].left - snap.barLeft + Math.floor(DRAG_GAP_SHIFT_PX / 2) - 1;
+    } else if (slot >= chips.length) {
+      x = chips[chips.length - 1].right - snap.barLeft + 2;
+    } else {
+      x = (chips[slot - 1].right + chips[slot].left + DRAG_GAP_SHIFT_PX) / 2 - snap.barLeft - 1;
+    }
+    return { slot, x: Math.max(2, Math.min(Math.max(2, snap.barWidth - 4), x)) };
+  }
+
+  function chipTransform(idx: number): string | undefined {
+    if (dropSlot === null || dropIndicatorX === null || idx < dropSlot) return undefined;
+    return `translate3d(${DRAG_GAP_SHIFT_PX}px, 0, 0)`;
+  }
+
+  function applyOptimisticReorder(url: string, toIndex: number) {
+    const prevUrls = orderedBookmarks.map((b) => b.url);
+    const nextUrls = [...prevUrls];
+    const actualFrom = nextUrls.indexOf(url);
+    if (actualFrom === -1) return;
+    const clampedTo = Math.max(0, Math.min(toIndex, nextUrls.length - 1));
+    if (clampedTo === actualFrom) return;
+    suppressLayoutMotion(220);
+    const [moved] = nextUrls.splice(actualFrom, 1);
+    nextUrls.splice(clampedTo, 0, moved);
+    optimisticOrder = nextUrls;
+    Promise.resolve(onReorderBookmark(url, clampedTo)).catch(() => {
+      optimisticOrder = null;
+    });
+  }
+
+  function reorderOverflowByLocalSlot(url: string, toSlot: number) {
+    const targetBm = overflowItems[toSlot]?.bm;
+    if (!targetBm) return;
+    const globalTo = orderedBookmarks.findIndex((b) => b.url === targetBm.url);
+    if (globalTo === -1) return;
+    applyOptimisticReorder(url, globalTo);
+  }
+
+  function isPointerOverBar(x: number, y: number): boolean {
+    if (!barEl) return false;
+    const rect = barEl.getBoundingClientRect();
+    return y >= rect.top - 16 && y <= rect.bottom + 16 && x >= rect.left - 8 && x <= rect.right + 8;
+  }
+
+  function clampGhostPos(x: number, y: number, offsetX: number, offsetY: number) {
+    const maxX = Math.max(6, (typeof window !== "undefined" ? window.innerWidth : 1200) - 174);
+    const maxY = Math.max(4, (typeof window !== "undefined" ? window.innerHeight : 800) - 32);
+    return {
+      x: Math.max(6, Math.min(maxX, x - offsetX)),
+      y: Math.max(4, Math.min(maxY, y - offsetY)),
+    };
+  }
+
+  function resetDragState() {
+    draggingUrl = null;
+    dragFromIndex = null;
+    dragGhost = null;
+    dropSlot = null;
+    dropIndicatorX = null;
+    overflowDraggingUrl = null;
+    overflowDragOut = false;
+    overflowDropSlot = null;
+    overflowDragFromIndex = null;
+    barMetricsSnapshot = null;
+  }
+
+  function cancelDrag() {
+    activeDragCleanup?.();
+    activeDragCleanup = null;
+    resetDragState();
+  }
 
   function hideOverflowPopup() {
     const shouldHideNative = nativeOverflowVisible || nativeOverflowPending;
@@ -349,6 +530,51 @@
     }
   });
 
+  function handleExternalOverflowDrag(payload: BookmarksOverflowDragPayload) {
+    if (!payload?.url) return;
+    if (payload.phase === "cancel") {
+      resetDragState();
+      return;
+    }
+    if (payload.phase === "move") {
+      if (!barMetricsSnapshot || overflowDraggingUrl !== payload.url) {
+        barMetricsSnapshot = snapshotBarMetrics();
+      }
+      overflowDraggingUrl = payload.url;
+      draggingUrl = null;
+      dragFromIndex = null;
+      const overBar = isPointerOverBar(payload.x, payload.y);
+      overflowDragOut = true;
+      const pos = clampGhostPos(payload.x, payload.y, 48, 12);
+      dragGhost = {
+        url: payload.url,
+        x: pos.x,
+        y: pos.y,
+        offsetX: 48,
+        offsetY: 12,
+      };
+      if (overBar && barMetricsSnapshot) {
+        const { slot, x } = computeDropFromMetrics(payload.x, barMetricsSnapshot, null);
+        dropSlot = slot;
+        dropIndicatorX = x;
+      } else {
+        dropSlot = null;
+        dropIndicatorX = null;
+      }
+      return;
+    }
+    if (payload.phase === "drop") {
+      const snap = barMetricsSnapshot ?? snapshotBarMetrics();
+      const overBar = isPointerOverBar(payload.x, payload.y);
+      if (overBar && snap) {
+        const { slot } = computeDropFromMetrics(payload.x, snap, null);
+        const clampedSlot = Math.max(0, Math.min(slot, visibleItems.length));
+        applyOptimisticReorder(payload.url, clampedSlot);
+      }
+      resetDragState();
+    }
+  }
+
   onMount(() => {
     const unsubs: Array<() => void> = [];
     let disposed = false;
@@ -367,6 +593,7 @@
       overflowOpen = false;
       nativeOverflowVisible = false;
       nativeOverflowPending = false;
+      resetDragState();
       if (payload.action === "open") {
         onOpenUrl(payload.url, false);
       } else if (payload.action === "open_new_tab") {
@@ -379,11 +606,23 @@
       }
     });
 
+    sub<BookmarksOverflowReorderPayload>("bookmarks-overflow-reorder", ({ payload }) => {
+      if (!payload?.url || typeof payload.to_slot !== "number") return;
+      reorderOverflowByLocalSlot(payload.url, payload.to_slot);
+    });
+
+    sub<BookmarksOverflowDragPayload>("bookmarks-overflow-drag", ({ payload }) => {
+      handleExternalOverflowDrag(payload);
+    });
+
     sub<number>("bookmarks-overflow-closed", ({ payload }) => {
       if (payload === overflowGen) {
         overflowOpen = false;
         nativeOverflowVisible = false;
         nativeOverflowPending = false;
+        if (overflowDraggingUrl !== null) {
+          resetDragState();
+        }
       }
     });
 
@@ -443,16 +682,8 @@
     });
   }
 
-  function cancelDrag() {
-    activeDragCleanup?.();
-    activeDragCleanup = null;
-    draggingUrl = null;
-    dropSlot = null;
-    dropIndicatorX = null;
-  }
-
   export function handleEscape(): boolean {
-    if (draggingUrl !== null) {
+    if (draggingUrl !== null || overflowDraggingUrl !== null) {
       cancelDrag();
       return true;
     }
@@ -473,41 +704,12 @@
 
     const startX = event.clientX;
     const startY = event.clientY;
+    const sourceRect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const grabOffsetX = Math.max(8, Math.min(sourceRect.width - 8, startX - sourceRect.left));
+    const grabOffsetY = Math.max(6, Math.min(sourceRect.height - 4, startY - sourceRect.top));
     let active = false;
     let currentSlot: number | null = null;
-
-    const computeDropTarget = (clientX: number) => {
-      if (!barEl) return { slot: fromIndex, x: null as number | null };
-      const barRect = barEl.getBoundingClientRect();
-      const chipEls = Array.from(
-        barEl.querySelectorAll<HTMLElement>(".bookmark-chip[data-bm-url]")
-      );
-      if (chipEls.length === 0) return { slot: fromIndex, x: null as number | null };
-
-      let slot = chipEls.length;
-      for (let i = 0; i < chipEls.length; i++) {
-        const rect = chipEls[i].getBoundingClientRect();
-        if (clientX < rect.left + rect.width / 2) {
-          slot = i;
-          break;
-        }
-      }
-      if (slot === fromIndex || slot === fromIndex + 1) {
-        return { slot, x: null as number | null };
-      }
-
-      let x: number;
-      if (slot === 0) {
-        x = chipEls[0].getBoundingClientRect().left - barRect.left - 1;
-      } else if (slot >= chipEls.length) {
-        x = chipEls[chipEls.length - 1].getBoundingClientRect().right - barRect.left + 1;
-      } else {
-        const prevRight = chipEls[slot - 1].getBoundingClientRect().right;
-        const nextLeft = chipEls[slot].getBoundingClientRect().left;
-        x = (prevRight + nextLeft) / 2 - barRect.left - 1;
-      }
-      return { slot, x: Math.max(2, Math.min(barRect.width - 4, x)) };
-    };
+    let snap = snapshotBarMetrics();
 
     const onMove = (moveEvent: PointerEvent) => {
       if (!active) {
@@ -515,14 +717,27 @@
           return;
         }
         active = true;
+        snap = snapshotBarMetrics();
+        barMetricsSnapshot = snap;
         draggingUrl = url;
+        dragFromIndex = fromIndex;
         hideOverflowPopup();
       }
       moveEvent.preventDefault();
-      const { slot, x } = computeDropTarget(moveEvent.clientX);
-      currentSlot = slot;
-      dropSlot = slot;
-      dropIndicatorX = x;
+      const pos = clampGhostPos(moveEvent.clientX, moveEvent.clientY, grabOffsetX, grabOffsetY);
+      dragGhost = {
+        url,
+        x: pos.x,
+        y: pos.y,
+        offsetX: grabOffsetX,
+        offsetY: grabOffsetY,
+      };
+      if (snap) {
+        const { slot, x } = computeDropFromMetrics(moveEvent.clientX, snap, fromIndex);
+        currentSlot = slot;
+        dropSlot = slot;
+        dropIndicatorX = x;
+      }
     };
 
     const finish = (commit: boolean) => {
@@ -535,22 +750,122 @@
         suppressClickUntil = Date.now() + 250;
         if (commit && currentSlot !== null && currentSlot !== fromIndex && currentSlot !== fromIndex + 1) {
           const toIndex = currentSlot > fromIndex ? currentSlot - 1 : currentSlot;
-          const prevUrls = orderedBookmarks.map((b) => b.url);
-          const nextUrls = [...prevUrls];
-          const actualFrom = nextUrls.indexOf(url);
-          if (actualFrom !== -1 && toIndex !== actualFrom) {
-            const [moved] = nextUrls.splice(actualFrom, 1);
-            nextUrls.splice(Math.min(toIndex, nextUrls.length), 0, moved);
-            optimisticOrder = nextUrls;
-            Promise.resolve(onReorderBookmark(url, toIndex)).catch(() => {
-              optimisticOrder = null;
-            });
+          applyOptimisticReorder(url, toIndex);
+        }
+      }
+      resetDragState();
+    };
+
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    activeDragCleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+    };
+  }
+
+  function startFallbackOverflowDrag(url: string, fromLocalIndex: number, event: PointerEvent) {
+    if (event.button !== 0 || overflowItems.length === 0) return;
+    cancelDrag();
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let active = false;
+    let draggingOut = false;
+    let currentLocalSlot: number | null = null;
+    let currentBarSlot: number | null = null;
+    const snap = snapshotBarMetrics();
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (!active) {
+        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < DRAG_THRESHOLD_PX) {
+          return;
+        }
+        active = true;
+        overflowDraggingUrl = url;
+        overflowDragFromIndex = fromLocalIndex;
+        barMetricsSnapshot = snap;
+      }
+      moveEvent.preventDefault();
+      const popupRect = fallbackPopupEl?.getBoundingClientRect();
+      const out = popupRect
+        ? moveEvent.clientY < popupRect.top - 4 ||
+          moveEvent.clientX < popupRect.left - 12 ||
+          moveEvent.clientX > popupRect.right + 12 ||
+          moveEvent.clientY > popupRect.bottom + 12
+        : false;
+      draggingOut = out;
+      overflowDragOut = out;
+
+      if (out) {
+        currentLocalSlot = null;
+        overflowDropSlot = null;
+        const pos = clampGhostPos(moveEvent.clientX, moveEvent.clientY, 48, 12);
+        dragGhost = { url, x: pos.x, y: pos.y, offsetX: 48, offsetY: 12 };
+        if (isPointerOverBar(moveEvent.clientX, moveEvent.clientY) && snap) {
+          const { slot, x } = computeDropFromMetrics(moveEvent.clientX, snap, null);
+          currentBarSlot = slot;
+          dropSlot = slot;
+          dropIndicatorX = x;
+        } else {
+          currentBarSlot = null;
+          dropSlot = null;
+          dropIndicatorX = null;
+        }
+      } else {
+        dragGhost = null;
+        currentBarSlot = null;
+        dropSlot = null;
+        dropIndicatorX = null;
+        if (fallbackPopupEl) {
+          const rowEls = Array.from(
+            fallbackPopupEl.querySelectorAll<HTMLElement>(".bookmarks-overflow-item")
+          );
+          let slot = rowEls.length;
+          for (let i = 0; i < rowEls.length; i++) {
+            const rect = rowEls[i].getBoundingClientRect();
+            if (moveEvent.clientY < rect.top + rect.height / 2) {
+              slot = i;
+              break;
+            }
+          }
+          currentLocalSlot = slot;
+          overflowDropSlot =
+            slot === fromLocalIndex || slot === fromLocalIndex + 1 ? null : slot;
+        }
+      }
+    };
+
+    const finish = (commit: boolean) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      activeDragCleanup = null;
+
+      if (active) {
+        suppressClickUntil = Date.now() + 250;
+        if (commit) {
+          if (draggingOut && currentBarSlot !== null) {
+            const clampedSlot = Math.max(0, Math.min(currentBarSlot, visibleItems.length));
+            hideOverflowPopup();
+            applyOptimisticReorder(url, clampedSlot);
+          } else if (
+            !draggingOut &&
+            currentLocalSlot !== null &&
+            currentLocalSlot !== fromLocalIndex &&
+            currentLocalSlot !== fromLocalIndex + 1
+          ) {
+            const toLocal = currentLocalSlot > fromLocalIndex ? currentLocalSlot - 1 : currentLocalSlot;
+            reorderOverflowByLocalSlot(url, toLocal);
           }
         }
       }
-      draggingUrl = null;
-      dropSlot = null;
-      dropIndicatorX = null;
+      resetDragState();
     };
 
     const onUp = () => finish(true);
@@ -636,7 +951,7 @@
 {#if visible}
   <div
     id="bookmarks-bar"
-    class={["bookmarks-bar", draggingUrl !== null && "is-dragging"]}
+    class={["bookmarks-bar", (draggingUrl !== null || overflowDraggingUrl !== null) && "is-dragging"]}
     role="navigation"
     aria-label={t("bookmarksBar", lang)}
     bind:this={barEl}
@@ -660,105 +975,108 @@
         {/each}
       </div>
 
-      {#each visibleItems as item, idx (item.bm.id || item.bm.url)}
-        <div
-          class={[
-            "bookmark-chip",
-            renamingUrl === item.bm.url && "renaming",
-            draggingUrl === item.bm.url && "is-dragging",
-          ]}
-          data-bm-url={item.bm.url}
-          role="button"
-          tabindex={renamingUrl === item.bm.url ? -1 : 0}
-          title={item.bm.title ? `${item.bm.title}\n${item.bm.url}` : item.bm.url}
-          onpointerdown={(event) => startChipPointerDrag(item.bm.url, idx, event)}
-          onclick={(event) => {
-            if (Date.now() < suppressClickUntil) {
-              event.preventDefault();
-              return;
-            }
-            if (renamingUrl !== item.bm.url) onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey);
-          }}
-          onkeydown={(event) => {
-            if (renamingUrl !== item.bm.url && (event.key === "Enter" || event.key === " ")) {
-              event.preventDefault();
-              onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey);
-            }
-          }}
-          onmousedown={(event) => {
-            if (renamingUrl !== item.bm.url && event.button === 1) event.preventDefault();
-          }}
-          onauxclick={(event) => {
-            if (renamingUrl !== item.bm.url && event.button === 1) {
-              event.preventDefault();
-              onOpenUrl(item.bm.url, true);
-            }
-          }}
-          oncontextmenu={(event) => {
-            if (renamingUrl === item.bm.url) return;
-            openBookmarkMenu(item.bm, event);
-          }}
-          animate:flipTranslate
-          transition:popover={{ y: -3, startScale: 0.94, duration: 140 }}
-        >
-          <span class="bookmark-chip-icon" aria-hidden="true">
-            {#if item.iconSrc}
-              <img
-                class="bookmark-favicon"
-                src={item.iconSrc}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                referrerpolicy="no-referrer"
-                onerror={() => markFaviconFailed(item.iconSrc)}
-              />
-            {:else if item.monogram}
-              <span class="tab-monogram">{item.monogram}</span>
-            {:else}
-              <Icon name="globe" />
-            {/if}
-          </span>
-          {#if renamingUrl === item.bm.url}
-            <span class="bookmark-rename-wrap">
-              <span class="bookmark-rename-sizer" aria-hidden="true">{renameValue || " "}</span>
-              <input
-                class="bookmark-rename-input"
-                type="text"
-                maxlength="120"
-                aria-label={t("renameBookmark", lang)}
-                bind:this={renameInputEl}
-                bind:value={renameValue}
-                onclick={(event) => event.stopPropagation()}
-                onkeydown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    finishRename(item.bm.url, true);
-                  } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    finishRename(item.bm.url, false);
-                  }
-                }}
-                onblur={() => {
-                  if (isContextMenuOpen()) return;
-                  finishRename(item.bm.url, true);
-                }}
-              />
+      <div class="bookmarks-bar-items" bind:this={itemsEl}>
+        {#each visibleItems as item, idx (item.bm.id || item.bm.url)}
+          <div
+            class={[
+              "bookmark-chip",
+              renamingUrl === item.bm.url && "renaming",
+              draggingUrl === item.bm.url && "is-dragging",
+            ]}
+            style:transform={chipTransform(idx)}
+            data-bm-url={item.bm.url}
+            role="button"
+            tabindex={renamingUrl === item.bm.url ? -1 : 0}
+            title={item.bm.title ? `${item.bm.title}\n${item.bm.url}` : item.bm.url}
+            onpointerdown={(event) => startChipPointerDrag(item.bm.url, idx, event)}
+            onclick={(event) => {
+              if (Date.now() < suppressClickUntil) {
+                event.preventDefault();
+                return;
+              }
+              if (renamingUrl !== item.bm.url) onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey);
+            }}
+            onkeydown={(event) => {
+              if (renamingUrl !== item.bm.url && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey);
+              }
+            }}
+            onmousedown={(event) => {
+              if (renamingUrl !== item.bm.url && event.button === 1) event.preventDefault();
+            }}
+            onauxclick={(event) => {
+              if (renamingUrl !== item.bm.url && event.button === 1) {
+                event.preventDefault();
+                onOpenUrl(item.bm.url, true);
+              }
+            }}
+            oncontextmenu={(event) => {
+              if (renamingUrl === item.bm.url) return;
+              openBookmarkMenu(item.bm, event);
+            }}
+            animate:flipTranslate
+            transition:chipPopover
+          >
+            <span class="bookmark-chip-icon" aria-hidden="true">
+              {#if item.iconSrc}
+                <img
+                  class="bookmark-favicon"
+                  src={item.iconSrc}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  referrerpolicy="no-referrer"
+                  onerror={() => markFaviconFailed(item.iconSrc)}
+                />
+              {:else if item.monogram}
+                <span class="tab-monogram">{item.monogram}</span>
+              {:else}
+                <Icon name="globe" />
+              {/if}
             </span>
-          {:else}
-            <span class="bookmark-chip-title">{entryTitle(item.bm)}</span>
-          {/if}
-        </div>
-      {/each}
+            {#if renamingUrl === item.bm.url}
+              <span class="bookmark-rename-wrap">
+                <span class="bookmark-rename-sizer" aria-hidden="true">{renameValue || " "}</span>
+                <input
+                  class="bookmark-rename-input"
+                  type="text"
+                  maxlength="120"
+                  aria-label={t("renameBookmark", lang)}
+                  bind:this={renameInputEl}
+                  bind:value={renameValue}
+                  onclick={(event) => event.stopPropagation()}
+                  onkeydown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      finishRename(item.bm.url, true);
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      finishRename(item.bm.url, false);
+                    }
+                  }}
+                  onblur={() => {
+                    if (isContextMenuOpen()) return;
+                    finishRename(item.bm.url, true);
+                  }}
+                />
+              </span>
+            {:else}
+              <span class="bookmark-chip-title">{entryTitle(item.bm)}</span>
+            {/if}
+          </div>
+        {/each}
 
-      {#if dropIndicatorX !== null && dropSlot !== null}
-        <span
-          class="bookmark-drop-indicator"
-          aria-hidden="true"
-          style:transform={`translate3d(${dropIndicatorX}px, 0, 0)`}
-        ></span>
-      {/if}
+        {#if dropIndicatorX !== null && dropSlot !== null}
+          <span
+            class="bookmark-drop-indicator"
+            aria-hidden="true"
+            style:transform={`translate3d(${dropIndicatorX}px, 0, 0)`}
+          ></span>
+        {/if}
+      </div>
 
       {#if overflowItems.length > 0}
         <button
@@ -776,22 +1094,58 @@
     {/if}
   </div>
 
+  {#if dragGhost && ghostItem}
+    <div
+      class="bookmark-drag-ghost"
+      aria-hidden="true"
+      style:transform={`translate3d(${dragGhost.x}px, ${dragGhost.y}px, 0) scale(var(--ghost-scale, 1.04))`}
+    >
+      <span class="bookmark-chip-icon" aria-hidden="true">
+        {#if ghostItem.iconSrc}
+          <img
+            class="bookmark-favicon"
+            src={ghostItem.iconSrc}
+            alt=""
+            decoding="async"
+            referrerpolicy="no-referrer"
+          />
+        {:else if ghostItem.monogram}
+          <span class="tab-monogram">{ghostItem.monogram}</span>
+        {:else}
+          <Icon name="globe" />
+        {/if}
+      </span>
+      <span class="bookmark-chip-title">{entryTitle(ghostItem.bm)}</span>
+    </div>
+  {/if}
+
   {#if overflowOpen && nativeOverflowSupported === false && overflowItems.length > 0}
     <div
       id="bookmarks-overflow-popup"
-      class="bookmarks-overflow-popup"
+      class={["bookmarks-overflow-popup", overflowDragOut && "is-dragging-out"]}
       role="menu"
       style:left={`${fallbackPos.x}px`}
       style:top={`${fallbackPos.y}px`}
+      bind:this={fallbackPopupEl}
       transition:popover={{ y: -4, startScale: 0.96, duration: 140 }}
     >
-      {#each overflowItems as item (item.bm.id || item.bm.url)}
+      {#each overflowItems as item, idx (item.bm.id || item.bm.url)}
         <button
-          class="bookmarks-overflow-item"
+          class={[
+            "bookmarks-overflow-item",
+            overflowDraggingUrl === item.bm.url && overflowDragFromIndex !== null && "is-dragging",
+            !overflowDragOut && overflowDropSlot === idx && "is-drop-before",
+            !overflowDragOut && overflowDropSlot === overflowItems.length && idx + 1 === overflowItems.length && "is-drop-after",
+          ]}
           type="button"
           role="menuitem"
           title={item.bm.title ? `${item.bm.title}\n${item.bm.url}` : item.bm.url}
+          onpointerdown={(event) => startFallbackOverflowDrag(item.bm.url, idx, event)}
           onclick={(event) => {
+            if (Date.now() < suppressClickUntil) {
+              event.preventDefault();
+              return;
+            }
             hideOverflowPopup();
             onOpenUrl(item.bm.url, event.ctrlKey || event.metaKey);
           }}

@@ -92,6 +92,22 @@ struct BookmarksOverflowActionPayload {
 
 #[cfg(target_os = "linux")]
 #[derive(Clone, Serialize)]
+struct BookmarksOverflowReorderPayload {
+    url: String,
+    to_slot: usize,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Serialize)]
+struct BookmarksOverflowDragPayload {
+    phase: &'static str,
+    url: String,
+    x: f64,
+    y: f64,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Serialize)]
 struct DownloadsActionPayload {
     action: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -324,6 +340,20 @@ popover.mirlum-popup .mirlum-popup-monogram {
     min-width: 16px;
     min-height: 16px;
 }
+popover.mirlum-popup .mirlum-popup-card.is-dragging-out {
+    opacity: 0.42;
+}
+popover.mirlum-popup row.mirlum-popup-row.is-dragging {
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.04);
+    border: 1px dashed rgba(255, 255, 255, 0.24);
+}
+popover.mirlum-popup row.mirlum-popup-row.is-drop-before {
+    box-shadow: inset 0 2px 0 0 #d4d4d4;
+}
+popover.mirlum-popup row.mirlum-popup-row.is-drop-after {
+    box-shadow: inset 0 -2px 0 0 #d4d4d4;
+}
 "#;
 
 #[cfg(target_os = "linux")]
@@ -509,6 +539,20 @@ popover.mirlum-popup .mirlum-popup-monogram {
     font-weight: 600;
     min-width: 16px;
     min-height: 16px;
+}
+popover.mirlum-popup .mirlum-popup-card.is-dragging-out {
+    opacity: 0.42;
+}
+popover.mirlum-popup row.mirlum-popup-row.is-dragging {
+    opacity: 0.35;
+    background-color: rgba(0, 0, 0, 0.04);
+    border: 1px dashed rgba(0, 0, 0, 0.26);
+}
+popover.mirlum-popup row.mirlum-popup-row.is-drop-before {
+    box-shadow: inset 0 2px 0 0 #2e2e2e;
+}
+popover.mirlum-popup row.mirlum-popup-row.is-drop-after {
+    box-shadow: inset 0 -2px 0 0 #2e2e2e;
 }
 "#;
 
@@ -1591,6 +1635,45 @@ pub(crate) fn hide_zoom_popup(app: &AppHandle) {
 pub(crate) fn hide_zoom_popup(_app: &AppHandle) {}
 
 #[cfg(target_os = "linux")]
+const OVERFLOW_DRAG_THRESHOLD_PX: f64 = 5.0;
+
+#[cfg(any(target_os = "linux", test))]
+fn compute_overflow_drop_slot(y: f64, row_bounds: &[(i32, i32)]) -> Option<usize> {
+    if row_bounds.is_empty() {
+        return None;
+    }
+    for (idx, &(top, height)) in row_bounds.iter().enumerate() {
+        if y < (top as f64) + (height as f64) / 2.0 {
+            return Some(idx);
+        }
+    }
+    Some(row_bounds.len())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn overflow_target_index(from_index: usize, slot: usize) -> Option<usize> {
+    if slot == from_index || slot == from_index + 1 {
+        return None;
+    }
+    Some(if slot > from_index { slot - 1 } else { slot })
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+struct BookmarksOverflowDragState {
+    url: String,
+    from_index: usize,
+    start_card_x: f64,
+    start_card_y: f64,
+    ctrl_or_meta: bool,
+    dragging: bool,
+    dragging_out: bool,
+    target_slot: Option<usize>,
+    last_ui_x: f64,
+    last_ui_y: f64,
+}
+
+#[cfg(target_os = "linux")]
 struct BookmarksOverflowPopupState {
     popover: gtk::Popover,
     card: gtk::Box,
@@ -1599,8 +1682,114 @@ struct BookmarksOverflowPopupState {
     rows: Vec<gtk::ListBoxRow>,
     items: Vec<BookmarksOverflowItem>,
     labels: BookmarksOverflowLabels,
+    theme: Theme,
     last_rect: (i32, i32, i32),
     lifecycle: PopupLifecycle,
+    drag: Option<BookmarksOverflowDragState>,
+}
+
+#[cfg(target_os = "linux")]
+fn clear_overflow_drag_styles(state: &BookmarksOverflowPopupState) {
+    use gtk::prelude::{StyleContextExt, WidgetExt};
+    state.card.style_context().remove_class("is-dragging-out");
+    for row in &state.rows {
+        let ctx = row.style_context();
+        ctx.remove_class("is-dragging");
+        ctx.remove_class("is-drop-before");
+        ctx.remove_class("is-drop-after");
+        ctx.remove_class("is-hover");
+    }
+    if let Some(win) = state.card.window() {
+        win.set_cursor(None);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn update_overflow_drop_styles(
+    state: &BookmarksOverflowPopupState,
+    from_index: usize,
+    slot: Option<usize>,
+    dragging_out: bool,
+) {
+    use gtk::prelude::{StyleContextExt, WidgetExt};
+    if dragging_out {
+        state.card.style_context().add_class("is-dragging-out");
+    } else {
+        state.card.style_context().remove_class("is-dragging-out");
+    }
+    let count = state.rows.len();
+    let effective_slot = slot.filter(|&s| !dragging_out && overflow_target_index(from_index, s).is_some());
+    for (idx, row) in state.rows.iter().enumerate() {
+        let ctx = row.style_context();
+        ctx.remove_class("is-hover");
+        if idx == from_index {
+            ctx.add_class("is-dragging");
+        } else {
+            ctx.remove_class("is-dragging");
+        }
+        let drop_before = effective_slot == Some(idx);
+        let drop_after = effective_slot == Some(count) && idx + 1 == count;
+        if drop_before {
+            ctx.add_class("is-drop-before");
+        } else {
+            ctx.remove_class("is-drop-before");
+        }
+        if drop_after {
+            ctx.add_class("is-drop-after");
+        } else {
+            ctx.remove_class("is-drop-after");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn pointer_to_ui_coords(
+    eb: &gtk::EventBox,
+    card: &gtk::Box,
+    ui_view: &webkit2gtk::WebView,
+    last_rect: (i32, i32, i32),
+    ex: f64,
+    ey: f64,
+) -> (i32, i32, f64, f64) {
+    use gtk::prelude::WidgetExt;
+    let (cx, cy) = eb
+        .translate_coordinates(card, ex.round() as i32, ey.round() as i32)
+        .unwrap_or((ex.round() as i32, ey.round() as i32));
+    if let Some((ux, uy)) = eb.translate_coordinates(ui_view, ex.round() as i32, ey.round() as i32) {
+        return (cx, cy, ux as f64, uy as f64);
+    }
+    let card_w = card.allocated_width().max(1);
+    let (rx, ry, rw) = last_rect;
+    let ux = (rx + rw - card_w).max(0) as f64 + cx as f64;
+    let uy = (ry + POPOVER_TAIL_OFFSET + 1) as f64 + cy as f64;
+    (cx, cy, ux, uy)
+}
+
+#[cfg(target_os = "linux")]
+fn rebuild_overflow_rows(state: &mut BookmarksOverflowPopupState, app: &AppHandle, ui_view: &webkit2gtk::WebView) {
+    use gtk::prelude::{ContainerExt, WidgetExt};
+    for row in state.rows.drain(..) {
+        state.listbox.remove(&row);
+    }
+    let labels = state.labels.clone();
+    let theme = state.theme;
+    let popover = state.popover.clone();
+    let lifecycle = state.lifecycle.clone();
+    let items_snapshot = state.items.clone();
+    for item in &items_snapshot {
+        let row = build_bookmarks_overflow_row(
+            app,
+            ui_view,
+            &popover,
+            &lifecycle,
+            item,
+            &labels,
+            theme,
+        );
+        state.listbox.add(&row);
+        state.rows.push(row);
+    }
+    state.listbox.show_all();
 }
 
 #[cfg(target_os = "linux")]
@@ -1630,6 +1819,9 @@ fn build_bookmarks_overflow_row(
     eb.set_above_child(true);
     eb.add_events(
         gdk::EventMask::BUTTON_PRESS_MASK
+            | gdk::EventMask::BUTTON_RELEASE_MASK
+            | gdk::EventMask::POINTER_MOTION_MASK
+            | gdk::EventMask::BUTTON1_MOTION_MASK
             | gdk::EventMask::ENTER_NOTIFY_MASK
             | gdk::EventMask::LEAVE_NOTIFY_MASK,
     );
@@ -1696,21 +1888,53 @@ fn build_bookmarks_overflow_row(
     bind_pointer_hover(&eb, Some(row.clone()));
 
     let emit_app = app.clone();
-    let ui_for_menu = ui_view.clone();
+    let ui_for_press = ui_view.clone();
     let pop_close = popover.clone();
     let life_close = lifecycle.clone();
     let target_url = item.url.clone();
     let lbls = labels.clone();
-    eb.connect_button_press_event(move |_, ev| {
+    eb.connect_button_press_event(move |eb_ref, ev| {
         if ev.event_type() != gdk::EventType::ButtonPress {
             return glib::Propagation::Proceed;
         }
         let btn = ev.button();
-        if btn == 1 || btn == 2 {
+        if btn == 1 {
             let mods = ev.state();
-            let new_tab = btn == 2
-                || mods.contains(gdk::ModifierType::CONTROL_MASK)
+            let ctrl_or_meta = mods.contains(gdk::ModifierType::CONTROL_MASK)
                 || mods.contains(gdk::ModifierType::META_MASK);
+            let (ex, ey) = ev.position();
+            BOOKMARKS_OVERFLOW_STATE.with(|slot| {
+                if let Some(state) = slot.borrow_mut().as_mut() {
+                    let from_index = state
+                        .items
+                        .iter()
+                        .position(|it| it.url == target_url)
+                        .unwrap_or(0);
+                    let (cx, cy, ux, uy) = pointer_to_ui_coords(
+                        eb_ref,
+                        &state.card,
+                        &ui_for_press,
+                        state.last_rect,
+                        ex,
+                        ey,
+                    );
+                    state.drag = Some(BookmarksOverflowDragState {
+                        url: target_url.clone(),
+                        from_index,
+                        start_card_x: cx as f64,
+                        start_card_y: cy as f64,
+                        ctrl_or_meta,
+                        dragging: false,
+                        dragging_out: false,
+                        target_slot: None,
+                        last_ui_x: ux,
+                        last_ui_y: uy,
+                    });
+                }
+            });
+            return glib::Propagation::Stop;
+        }
+        if btn == 2 {
             let next_app = emit_app.clone();
             let next_url = target_url.clone();
             life_close.hide_popover(&pop_close);
@@ -1719,7 +1943,7 @@ fn build_bookmarks_overflow_row(
                     UI_LABEL,
                     "bookmarks-overflow-action",
                     BookmarksOverflowActionPayload {
-                        action: if new_tab { "open_new_tab" } else { "open" },
+                        action: "open_new_tab",
                         url: next_url,
                     },
                 );
@@ -1739,7 +1963,7 @@ fn build_bookmarks_overflow_row(
             let next_pop = pop_close.clone();
             let next_life = life_close.clone();
             crate::context_menu::popup_overflow_bookmark_menu(
-                &ui_for_menu,
+                &ui_for_press,
                 theme,
                 ev,
                 &entries,
@@ -1759,6 +1983,232 @@ fn build_bookmarks_overflow_row(
             return glib::Propagation::Stop;
         }
         glib::Propagation::Proceed
+    });
+
+    let app_for_motion = app.clone();
+    let ui_for_motion = ui_view.clone();
+    let motion_url = item.url.clone();
+    eb.connect_motion_notify_event(move |eb_ref, ev| {
+        let (ex, ey) = ev.position();
+        let mut emit_drag: Option<BookmarksOverflowDragPayload> = None;
+        BOOKMARKS_OVERFLOW_STATE.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            let Some(state) = guard.as_mut() else {
+                return;
+            };
+            let Some(mut drag) = state.drag.take() else {
+                return;
+            };
+            if drag.url != motion_url {
+                state.drag = Some(drag);
+                return;
+            }
+            let (cx, cy, ux, uy) = pointer_to_ui_coords(
+                eb_ref,
+                &state.card,
+                &ui_for_motion,
+                state.last_rect,
+                ex,
+                ey,
+            );
+            drag.last_ui_x = ux;
+            drag.last_ui_y = uy;
+            if !drag.dragging {
+                let dist = (cx as f64 - drag.start_card_x).hypot(cy as f64 - drag.start_card_y);
+                if dist < OVERFLOW_DRAG_THRESHOLD_PX {
+                    state.drag = Some(drag);
+                    return;
+                }
+                drag.dragging = true;
+                if let Some(win) = state.card.window() {
+                    let cursor = gdk::Cursor::from_name(&state.card.display(), "grabbing");
+                    win.set_cursor(cursor.as_ref());
+                }
+            }
+            let card_w = state.card.allocated_width();
+            let card_h = state.card.allocated_height();
+            let out_of_card = if drag.dragging_out {
+                cx < 0 || cx > card_w || cy < 0 || cy > card_h
+            } else {
+                cy < -4 || cx < -12 || cx > card_w + 12 || cy > card_h + 12
+            };
+            if out_of_card {
+                drag.dragging_out = true;
+                drag.target_slot = None;
+                update_overflow_drop_styles(state, drag.from_index, None, true);
+                emit_drag = Some(BookmarksOverflowDragPayload {
+                    phase: "move",
+                    url: drag.url.clone(),
+                    x: ux,
+                    y: uy,
+                });
+            } else {
+                if drag.dragging_out {
+                    drag.dragging_out = false;
+                    emit_drag = Some(BookmarksOverflowDragPayload {
+                        phase: "cancel",
+                        url: drag.url.clone(),
+                        x: ux,
+                        y: uy,
+                    });
+                }
+                let ly = eb_ref
+                    .translate_coordinates(&state.listbox, ex.round() as i32, ey.round() as i32)
+                    .map(|(_, y)| y as f64)
+                    .unwrap_or(cy as f64);
+                let bounds: Vec<(i32, i32)> = state
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        let alloc = r.allocation();
+                        (alloc.y(), alloc.height())
+                    })
+                    .collect();
+                let next_slot = compute_overflow_drop_slot(ly, &bounds);
+                drag.target_slot = next_slot;
+                update_overflow_drop_styles(state, drag.from_index, next_slot, false);
+            }
+            state.drag = Some(drag);
+        });
+        if let Some(payload) = emit_drag {
+            let _ = app_for_motion.emit_to(UI_LABEL, "bookmarks-overflow-drag", payload);
+        }
+        glib::Propagation::Stop
+    });
+
+    let app_for_rel = app.clone();
+    let ui_for_rel = ui_view.clone();
+    let pop_rel = popover.clone();
+    let life_rel = lifecycle.clone();
+    let rel_url = item.url.clone();
+    eb.connect_button_release_event(move |eb_ref, ev| {
+        if ev.button() != 1 {
+            return glib::Propagation::Proceed;
+        }
+        let (ex, ey) = ev.position();
+        enum ReleaseOutcome {
+            None,
+            Click { url: String, new_tab: bool },
+            Reorder { url: String, to_slot: usize },
+            DropOut { url: String, x: f64, y: f64 },
+            CancelDrag { url: String },
+        }
+        let mut outcome = ReleaseOutcome::None;
+        let mut needs_rebuild = false;
+        BOOKMARKS_OVERFLOW_STATE.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            let Some(state) = guard.as_mut() else {
+                return;
+            };
+            let Some(drag) = state.drag.take() else {
+                return;
+            };
+            if drag.url != rel_url {
+                clear_overflow_drag_styles(state);
+                return;
+            }
+            let (_, _, ux, uy) = pointer_to_ui_coords(
+                eb_ref,
+                &state.card,
+                &ui_for_rel,
+                state.last_rect,
+                ex,
+                ey,
+            );
+            clear_overflow_drag_styles(state);
+            if !drag.dragging {
+                let mods = ev.state();
+                let new_tab = drag.ctrl_or_meta
+                    || mods.contains(gdk::ModifierType::CONTROL_MASK)
+                    || mods.contains(gdk::ModifierType::META_MASK);
+                outcome = ReleaseOutcome::Click {
+                    url: drag.url,
+                    new_tab,
+                };
+            } else if drag.dragging_out {
+                outcome = ReleaseOutcome::DropOut {
+                    url: drag.url,
+                    x: ux,
+                    y: uy,
+                };
+            } else if let Some(target_slot) = drag.target_slot {
+                if let Some(to_slot) = overflow_target_index(drag.from_index, target_slot) {
+                    if drag.from_index < state.items.len() && to_slot < state.items.len() {
+                        let moved = state.items.remove(drag.from_index);
+                        state.items.insert(to_slot, moved);
+                        needs_rebuild = true;
+                        outcome = ReleaseOutcome::Reorder {
+                            url: drag.url,
+                            to_slot,
+                        };
+                    }
+                } else {
+                    outcome = ReleaseOutcome::CancelDrag { url: drag.url };
+                }
+            } else {
+                outcome = ReleaseOutcome::CancelDrag { url: drag.url };
+            }
+            if needs_rebuild {
+                rebuild_overflow_rows(state, &app_for_rel, &ui_for_rel);
+            }
+        });
+
+        match outcome {
+            ReleaseOutcome::None => {}
+            ReleaseOutcome::Click { url, new_tab } => {
+                let next_app = app_for_rel.clone();
+                life_rel.hide_popover(&pop_rel);
+                glib::idle_add_local_once(move || {
+                    let _ = next_app.emit_to(
+                        UI_LABEL,
+                        "bookmarks-overflow-action",
+                        BookmarksOverflowActionPayload {
+                            action: if new_tab { "open_new_tab" } else { "open" },
+                            url,
+                        },
+                    );
+                });
+            }
+            ReleaseOutcome::Reorder { url, to_slot } => {
+                let next_app = app_for_rel.clone();
+                glib::idle_add_local_once(move || {
+                    let _ = next_app.emit_to(
+                        UI_LABEL,
+                        "bookmarks-overflow-reorder",
+                        BookmarksOverflowReorderPayload { url, to_slot },
+                    );
+                });
+            }
+            ReleaseOutcome::DropOut { url, x, y } => {
+                let next_app = app_for_rel.clone();
+                life_rel.hide_popover(&pop_rel);
+                glib::idle_add_local_once(move || {
+                    let _ = next_app.emit_to(
+                        UI_LABEL,
+                        "bookmarks-overflow-drag",
+                        BookmarksOverflowDragPayload {
+                            phase: "drop",
+                            url,
+                            x,
+                            y,
+                        },
+                    );
+                });
+            }
+            ReleaseOutcome::CancelDrag { url } => {
+                let _ = app_for_rel.emit_to(
+                    UI_LABEL,
+                    "bookmarks-overflow-drag",
+                    BookmarksOverflowDragPayload {
+                        phase: "cancel",
+                        url,
+                        x: 0.0,
+                        y: 0.0,
+                    },
+                );
+            }
+        }
+        glib::Propagation::Stop
     });
 
     row
@@ -1820,6 +2270,14 @@ pub(crate) fn show_bookmarks_overflow_popup(
                     app_for_ui.clone(),
                     "bookmarks-overflow-closed",
                 );
+                popover.connect_closed(|_| {
+                    BOOKMARKS_OVERFLOW_STATE.with(|slot| {
+                        if let Some(st) = slot.borrow_mut().as_mut() {
+                            st.drag = None;
+                            clear_overflow_drag_styles(st);
+                        }
+                    });
+                });
 
                 *guard = Some(BookmarksOverflowPopupState {
                     popover,
@@ -1829,8 +2287,10 @@ pub(crate) fn show_bookmarks_overflow_popup(
                     rows: Vec::new(),
                     items: Vec::new(),
                     labels: labels.clone(),
+                    theme: resolved_theme,
                     last_rect: (0, 0, 0),
                     lifecycle,
+                    drag: None,
                 });
             }
 
@@ -1838,29 +2298,19 @@ pub(crate) fn show_bookmarks_overflow_popup(
                 return;
             };
             let labels_changed = state.labels != labels;
+            let theme_changed = state.theme != resolved_theme;
             if labels_changed {
                 state.labels = labels.clone();
             }
-            if state.items != items || state.rows.is_empty() || labels_changed {
-                for row in state.rows.drain(..) {
-                    state.listbox.remove(&row);
-                }
-                for item in &items {
-                    let row = build_bookmarks_overflow_row(
-                        &app_for_ui,
-                        &ui_view,
-                        &state.popover,
-                        &state.lifecycle,
-                        item,
-                        &state.labels,
-                        resolved_theme,
-                    );
-                    state.listbox.add(&row);
-                    state.rows.push(row);
-                }
-                state.items = items;
-                state.listbox.show_all();
+            if theme_changed {
+                state.theme = resolved_theme;
             }
+            if state.items != items || state.rows.is_empty() || labels_changed || theme_changed {
+                state.items = items;
+                rebuild_overflow_rows(state, &app_for_ui, &ui_view);
+            }
+            state.drag = None;
+            clear_overflow_drag_styles(state);
 
             let rect_tuple = set_popover_anchor(&state.popover, &ui_view, x, y, width, 200);
             if state.last_rect != rect_tuple {
@@ -1899,8 +2349,15 @@ pub(crate) fn show_bookmarks_overflow_popup(
 pub(crate) fn hide_bookmarks_overflow_popup(app: &AppHandle) {
     let _ = app.run_on_main_thread(|| {
         BOOKMARKS_OVERFLOW_STATE.with(|s| {
-            if let Some(st) = s.borrow().as_ref() {
-                st.lifecycle.hide_popover(&st.popover);
+            let hide_target = if let Some(st) = s.borrow_mut().as_mut() {
+                st.drag = None;
+                clear_overflow_drag_styles(st);
+                Some((st.lifecycle.clone(), st.popover.clone()))
+            } else {
+                None
+            };
+            if let Some((life, pop)) = hide_target {
+                life.hide_popover(&pop);
             }
         });
     });
@@ -1912,9 +2369,26 @@ pub(crate) fn hide_bookmarks_overflow_popup(_app: &AppHandle) {}
 #[cfg(test)]
 mod tests {
     use super::{
-        clamp_popup_rect, should_reshow_spurious_close, POPOVER_TAIL_OFFSET,
-        SPURIOUS_CLOSE_GUARD_MS,
+        clamp_popup_rect, compute_overflow_drop_slot, overflow_target_index,
+        should_reshow_spurious_close, POPOVER_TAIL_OFFSET, SPURIOUS_CLOSE_GUARD_MS,
     };
+
+    #[test]
+    fn computes_overflow_drop_slot_and_target_index() {
+        let rows = [(0, 32), (34, 32), (68, 32)];
+        assert_eq!(compute_overflow_drop_slot(-10.0, &rows), Some(0));
+        assert_eq!(compute_overflow_drop_slot(10.0, &rows), Some(0));
+        assert_eq!(compute_overflow_drop_slot(20.0, &rows), Some(1));
+        assert_eq!(compute_overflow_drop_slot(55.0, &rows), Some(2));
+        assert_eq!(compute_overflow_drop_slot(95.0, &rows), Some(3));
+        assert_eq!(compute_overflow_drop_slot(10.0, &[]), None);
+
+        assert_eq!(overflow_target_index(1, 0), Some(0));
+        assert_eq!(overflow_target_index(1, 1), None);
+        assert_eq!(overflow_target_index(1, 2), None);
+        assert_eq!(overflow_target_index(1, 3), Some(2));
+        assert_eq!(overflow_target_index(0, 3), Some(2));
+    }
 
     #[test]
     fn reshow_guard_only_allows_single_spurious_close_within_window() {

@@ -5,7 +5,7 @@
 <h1 align="center">Mirlum</h1>
 
 <p align="center">
-  Мінімалістичний браузер для Linux та Android із вбудованим блокуванням реклами й трекерів.
+  Мінімалістичний браузер для Linux, Windows та Android із вбудованим блокуванням реклами й трекерів.
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 ---
 
-Легкий браузер без акаунтів, хмарної синхронізації та зайвих надбудов. Десктоп — Tauri + WebKitGTK + Svelte 5, Android — Kotlin + Jetpack Compose + GeckoView.
+Легкий браузер без акаунтів, хмарної синхронізації та зайвих надбудов. Десктоп — Tauri + WebKitGTK/WebView2 + Svelte 5, Android — Kotlin + Jetpack Compose + GeckoView.
 
 - Вбудоване блокування (списки `adblock` + `custom.txt` на ПК, захист від трекерів GeckoView на Android)
 - Теки вкладок, панель закладок, налаштовувана верхня панель та імпорт/експорт закладок HTML на ПК
@@ -35,7 +35,7 @@
 
 ## Встановлення
 
-Готові архіви для Linux та APK для Android (`arm64-v8a`) збираються автоматично в GitHub Actions на кожному тезі `v*` і публікуються в [GitHub Releases](https://github.com/pzwt4cc/mirlum/releases).
+Готові архіви для Linux, zip-збірки для Windows та APK для Android (`arm64-v8a`) збираються автоматично в GitHub Actions на кожному тезі `v*` і публікуються в [GitHub Releases](https://github.com/pzwt4cc/mirlum/releases).
 
 ### Arch Linux — із вихідного коду (`PKGBUILD`)
 
@@ -54,6 +54,10 @@ makepkg -si -p PKGBUILD-bin
 ```
 
 > **Примітка:** після публікації тегу на GitHub оновіть `sha256sums` командою `updpkgsums`.
+
+### Windows
+
+Завантажте `mirlum-<version>-windows-x86_64.zip` зі сторінки [Releases](https://github.com/pzwt4cc/mirlum/releases), розпакуйте та запустіть `mirlum.exe` (потрібен WebView2 Runtime, зазвичай попередньо встановлений у Windows 10/11).
 
 ### Android
 

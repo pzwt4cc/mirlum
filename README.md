@@ -5,7 +5,7 @@
 <h1 align="center">Mirlum</h1>
 
 <p align="center">
-  Minimalist browser for Linux and Android with built-in ad and tracker blocking.
+  Minimalist browser for Linux, Windows, and Android with built-in ad and tracker blocking.
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 ---
 
-Lightweight browser without accounts, sync, or clutter. Built with Tauri + WebKitGTK + Svelte 5 on Linux and Kotlin + Jetpack Compose + GeckoView on Android.
+Lightweight browser without accounts, sync, or clutter. Built with Tauri + WebKitGTK/WebView2 + Svelte 5 on desktop and Kotlin + Jetpack Compose + GeckoView on Android.
 
 - Built-in blocking (`adblock` filter lists + `custom.txt` on desktop, GeckoView tracking protection on Android)
 - Tab folders, bookmarks bar, customizable toolbar, and HTML bookmark import/export on desktop
@@ -35,7 +35,7 @@ Lightweight browser without accounts, sync, or clutter. Built with Tauri + WebKi
 
 ## Installation
 
-Prebuilt Linux archives and Android APKs (`arm64-v8a`) are built automatically via GitHub Actions on each `v*` tag and attached to [GitHub Releases](https://github.com/pzwt4cc/mirlum/releases).
+Prebuilt Linux archives, Windows zip packages, and Android APKs (`arm64-v8a`) are built automatically via GitHub Actions on each `v*` tag and attached to [GitHub Releases](https://github.com/pzwt4cc/mirlum/releases).
 
 ### Arch Linux — from source (`PKGBUILD`)
 
@@ -54,6 +54,10 @@ makepkg -si -p PKGBUILD-bin
 ```
 
 > **Note:** Update `sha256sums` with `updpkgsums` after publishing a release tag on GitHub.
+
+### Windows
+
+Download `mirlum-<version>-windows-x86_64.zip` from [Releases](https://github.com/pzwt4cc/mirlum/releases), extract it, and run `mirlum.exe` (requires WebView2 Runtime, preinstalled on Windows 10/11).
 
 ### Android
 

@@ -20,7 +20,7 @@ provides=('mirlum')
 conflicts=('mirlum')
 source=("mirlum-${pkgver}-linux-x86_64.tar.gz::${url}/releases/download/v${pkgver}/mirlum-${pkgver}-linux-x86_64.tar.gz")
 # Update from GitHub Release .sha256 asset after tagging v${pkgver}: updpkgsums
-sha256sums=('SKIP')
+sha256sums=('b593e8f95dc2aa604e622f2db8f53d4d2d4b1b4735255d99e96ab3a210860c60')
 
 package() {
     cd "mirlum-${pkgver}-linux-x86_64"

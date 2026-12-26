@@ -1,0 +1,35 @@
+# Maintainer: pzwt4cc <dotsenkoviktor8t@gmail.com>
+pkgname=mirlum-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Minimalist browser for Linux and Android with built-in ad and tracker blocking (prebuilt binary)'
+arch=('x86_64')
+url='https://github.com/pzwt4cc/mirlum'
+license=('MIT')
+depends=(
+    'webkit2gtk-4.1'
+    'gtk3'
+    'libsoup3'
+    'glib2'
+    'cairo'
+    'gdk-pixbuf2'
+    'openssl'
+    'hicolor-icon-theme'
+)
+provides=('mirlum')
+conflicts=('mirlum')
+source=("mirlum-${pkgver}-linux-x86_64.tar.gz::${url}/releases/download/v${pkgver}/mirlum-${pkgver}-linux-x86_64.tar.gz")
+# Update from GitHub Release .sha256 asset after tagging v${pkgver}: updpkgsums
+sha256sums=('SKIP')
+
+package() {
+    cd "mirlum-${pkgver}-linux-x86_64"
+    install -Dm755 mirlum "${pkgdir}/usr/bin/mirlum"
+    install -Dm644 mirlum.desktop \
+        "${pkgdir}/usr/share/applications/mirlum.desktop"
+    install -Dm644 mirlum.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/mirlum.svg"
+    install -Dm644 mirlum.png \
+        "${pkgdir}/usr/share/icons/hicolor/512x512/apps/mirlum.png"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

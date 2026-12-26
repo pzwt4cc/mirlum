@@ -18,11 +18,31 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+        if (!ksPath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             ndk {
                 abiFilters += listOf("arm64-v8a")
             }
+        }
+        release {
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
+            // Falls back to debug signing until ANDROID_KEYSTORE_* secrets are set in CI.
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 

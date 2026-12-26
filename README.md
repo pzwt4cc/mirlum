@@ -1,20 +1,91 @@
-# Mirlum
+<p align="center">
+  <img src="docs/screenshots/logo.png" width="96" alt="Mirlum" />
+</p>
 
-Минималистичный приватный кроссплатформенный браузер без лишнего шума.
+<h1 align="center">Mirlum</h1>
 
-## Стек
+<p align="center">
+  Minimalist browser for Linux and Android with built-in ad and tracker blocking.
+</p>
 
-- **Android:** Kotlin + Jetpack Compose + GeckoView
-- **Desktop:** конфиги, `userChrome.css` и `user.js` поверх Firefox
+<p align="center">
+  <strong>English</strong> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a>
+</p>
 
-## Структура
+---
 
-- `android/` — Android-клиент
-- `desktop/` — конфиги и стили поверх Firefox
-- `shared/` — общие ресурсы и спецификации
+Lightweight browser without accounts, sync, or clutter. Built with Tauri + WebKitGTK + Svelte 5 on Linux and Kotlin + Jetpack Compose + GeckoView on Android.
 
-## Ветки
+- Built-in blocking (`adblock` filter lists + `custom.txt` on desktop, GeckoView tracking protection on Android)
+- Tab folders, bookmarks bar, customizable toolbar, and HTML bookmark import/export on desktop
+- Fullscreen search, live tab thumbnails with swipe-to-close, incognito toggle, and inactive tab unloading on Android
+- Three themes (`Dark`, `Light`, `Crimson`) and three languages (`EN`, `RU`, `UK`)
 
-- `main` — стабильная ветка
-- `dev` — основная рабочая ветка
-- Новые задачи и исправления ведутся в ветках `add/...` и `fix/...` с последующим слиянием в `dev`.
+## Screenshots
+
+### Desktop
+
+<p align="center">
+  <img src="docs/screenshots/desktop-start.png" width="640" alt="Mirlum Desktop Start Page" />
+</p>
+
+### Android
+
+<p align="center">
+  <img src="docs/screenshots/android-home.png" width="240" alt="Mirlum Android Home" />
+  <img src="docs/screenshots/android-tabs.png" width="240" alt="Mirlum Android Tabs" />
+  <img src="docs/screenshots/android-settings.png" width="240" alt="Mirlum Android Settings" />
+</p>
+
+## Installation
+
+Prebuilt Linux archives and Android APKs (`arm64-v8a`) are built automatically via GitHub Actions on each `v*` tag and attached to [GitHub Releases](https://github.com/pzwt4cc/mirlum/releases).
+
+### Arch Linux — from source (`PKGBUILD`)
+
+```bash
+git clone https://github.com/pzwt4cc/mirlum.git
+cd mirlum/packaging/arch
+makepkg -si
+```
+
+### Arch Linux — prebuilt binary (`PKGBUILD-bin`)
+
+```bash
+git clone https://github.com/pzwt4cc/mirlum.git
+cd mirlum/packaging/arch
+makepkg -si -p PKGBUILD-bin
+```
+
+> **Note:** Update `sha256sums` with `updpkgsums` after publishing a release tag on GitHub.
+
+### Android
+
+Download `mirlum-<version>-android-arm64.apk` from [Releases](https://github.com/pzwt4cc/mirlum/releases) and install it.
+
+### Manual build
+
+#### Desktop (Linux)
+
+Dependencies: `webkit2gtk-4.1`, `gtk3`, `libsoup3`, `glib2`, `cairo`, `gdk-pixbuf2`, `openssl`, `rust`/`cargo`, `nodejs`, `npm`, `pkgconf`.
+
+```bash
+npm --prefix desktop/ui ci
+npm --prefix desktop/ui run build
+cargo build --release --locked --manifest-path desktop/src-tauri/Cargo.toml
+./desktop/src-tauri/target/release/mirlum
+```
+
+#### Android
+
+Requires JDK 21 and the Android SDK (`compileSdk 35`).
+
+```bash
+./android/gradlew -p android assembleRelease
+```
+
+APK output: `android/app/build/outputs/apk/release/app-release.apk`.
+
+## License
+
+[MIT](LICENSE)

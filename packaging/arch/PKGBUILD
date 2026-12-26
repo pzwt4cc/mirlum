@@ -1,0 +1,58 @@
+# Maintainer: pzwt4cc <dotsenkoviktor8t@gmail.com>
+pkgname=mirlum
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Minimalist browser for Linux and Android with built-in ad and tracker blocking'
+arch=('x86_64')
+url='https://github.com/pzwt4cc/mirlum'
+license=('MIT')
+depends=(
+    'webkit2gtk-4.1'
+    'gtk3'
+    'libsoup3'
+    'glib2'
+    'cairo'
+    'gdk-pixbuf2'
+    'openssl'
+    'hicolor-icon-theme'
+)
+makedepends=(
+    'cargo'
+    'nodejs'
+    'npm'
+    'pkgconf'
+)
+provides=('mirlum')
+conflicts=('mirlum-bin')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+# Update after tagging v${pkgver} on GitHub: updpkgsums
+sha256sums=('SKIP')
+
+prepare() {
+    cd "${pkgname}-${pkgver}"
+    npm --prefix desktop/ui ci --cache "${srcdir}/npm-cache"
+    export CARGO_HOME="${srcdir}/cargo-home"
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')" \
+        --manifest-path desktop/src-tauri/Cargo.toml
+}
+
+build() {
+    cd "${pkgname}-${pkgver}"
+    export CARGO_HOME="${srcdir}/cargo-home"
+    export CARGO_TARGET_DIR="${srcdir}/target"
+    npm --prefix desktop/ui run build
+    cargo build --release --frozen --offline \
+        --manifest-path desktop/src-tauri/Cargo.toml
+}
+
+package() {
+    cd "${pkgname}-${pkgver}"
+    install -Dm755 "${srcdir}/target/release/mirlum" "${pkgdir}/usr/bin/mirlum"
+    install -Dm644 packaging/arch/mirlum.desktop \
+        "${pkgdir}/usr/share/applications/mirlum.desktop"
+    install -Dm644 desktop/src-tauri/icons/icon.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/mirlum.svg"
+    install -Dm644 desktop/src-tauri/icons/icon.png \
+        "${pkgdir}/usr/share/icons/hicolor/512x512/apps/mirlum.png"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

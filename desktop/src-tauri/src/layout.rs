@@ -8,8 +8,9 @@ use crate::{
     ToolbarCustomizing,
     UiOverlay, UI_LABEL,
 };
+use crate::{is_blank_url, is_internal_url};
 #[cfg(target_os = "linux")]
-use crate::{is_blank_url, is_internal_url, tabs};
+use crate::tabs;
 
 pub const TAB_BAR_HEIGHT: f64 = 36.0;
 pub const TOOLBAR_HEIGHT: f64 = 44.0;

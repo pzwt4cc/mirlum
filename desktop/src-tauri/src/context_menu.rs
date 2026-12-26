@@ -1446,6 +1446,7 @@ pub(crate) fn popup_overflow_bookmark_menu(
     });
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn show_context_menu(
     app: &AppHandle,
     items: Vec<ContextMenuEntry>,

@@ -876,12 +876,12 @@ fun StartPageView(
             Spacer(Modifier.height(14.dp))
 
             BasicText(
-                text = str(R.string.app_name),
+                text = str(R.string.app_name).uppercase(Locale.ROOT),
                 style = TextStyle(
                     color = colors.text,
-                    fontSize = 24.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp,
+                    letterSpacing = 1.6.sp,
                 ),
             )
 

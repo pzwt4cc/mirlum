@@ -25,17 +25,13 @@ Lightweight browser without accounts, sync, or clutter. Built with Tauri + WebKi
 
 ### Desktop
 
-<p align="center">
-  <img src="docs/screenshots/desktop-start.png" width="640" alt="Mirlum Desktop Start Page" />
-</p>
+![Mirlum Desktop Start Page](docs/screenshots/desktop-start.png)
 
 ### Android
 
-<p align="center">
-  <img src="docs/screenshots/android-home.png" width="240" alt="Mirlum Android Home" />
-  <img src="docs/screenshots/android-tabs.png" width="240" alt="Mirlum Android Tabs" />
-  <img src="docs/screenshots/android-settings.png" width="240" alt="Mirlum Android Settings" />
-</p>
+|                        Start Page                         |                           Tabs                            |                             Settings                              |
+| :-------------------------------------------------------: | :-------------------------------------------------------: | :---------------------------------------------------------------: |
+| ![Mirlum Android Home](docs/screenshots/android-home.png) | ![Mirlum Android Tabs](docs/screenshots/android-tabs.png) | ![Mirlum Android Settings](docs/screenshots/android-settings.png) |
 
 ## Installation
 

@@ -25,17 +25,13 @@
 
 ### Десктоп
 
-<p align="center">
-  <img src="docs/screenshots/desktop-start.png" width="640" alt="Mirlum Desktop — главная" />
-</p>
+![Mirlum Desktop — главная](docs/screenshots/desktop-start.png)
 
 ### Android
 
-<p align="center">
-  <img src="docs/screenshots/android-home.png" width="240" alt="Mirlum Android — главная" />
-  <img src="docs/screenshots/android-tabs.png" width="240" alt="Mirlum Android — вкладки" />
-  <img src="docs/screenshots/android-settings.png" width="240" alt="Mirlum Android — настройки" />
-</p>
+|                            Главная                             |                            Вкладки                             |                              Настройки                               |
+| :------------------------------------------------------------: | :------------------------------------------------------------: | :------------------------------------------------------------------: |
+| ![Mirlum Android — главная](docs/screenshots/android-home.png) | ![Mirlum Android — вкладки](docs/screenshots/android-tabs.png) | ![Mirlum Android — настройки](docs/screenshots/android-settings.png) |
 
 ## Установка
 

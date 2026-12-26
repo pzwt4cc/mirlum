@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8" ?>
 <resources>
     <string name="app_name">Mirlum</string>
     <string name="address_placeholder">Search or enter address</string>
@@ -11,10 +11,17 @@
     <string name="remove_bookmark">Remove bookmark</string>
     <string name="edit_bookmark">Edit bookmark</string>
     <string name="add_bookmark">Add bookmark</string>
+    <string name="add_shortcut">Add shortcut</string>
+    <string name="edit_shortcut">Edit shortcut</string>
+    <string name="remove_shortcut">Remove shortcut</string>
+    <string name="pin_to_home">Pin to home</string>
+    <string name="remove_from_recent">Remove from recent</string>
+    <string name="open_in_new_tab">Open in new tab</string>
     <string name="title_label">Title</string>
     <string name="url_label">Address</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
     <string name="delete">Delete</string>
     <string name="bookmarks">Bookmarks</string>
     <string name="history">History</string>
@@ -38,15 +45,29 @@
     <string name="no_incognito_tabs">No incognito tabs</string>
     <string name="menu">Menu</string>
     <string name="theme">Theme</string>
+    <string
+        name="theme_desc"
+    >Neutral dark, light graphite, or warm crimson</string>
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
+    <string name="theme_crimson">Crimson</string>
     <string name="language">Language</string>
+    <string name="language_desc">Interface language</string>
     <string name="search_engine">Search engine</string>
+    <string
+        name="search_engine_desc"
+    >Used for queries from the address bar and start page</string>
     <string name="privacy_data">Browsing data</string>
     <string name="clear_history">Clear history</string>
+    <string
+        name="clear_history_desc"
+    >Remove all saved visited addresses</string>
     <string name="history_cleared">History cleared</string>
     <string name="clear_cache_cookies">Clear cache and cookies</string>
+    <string
+        name="clear_cache_desc"
+    >Clear site cookies, local storage, and cache</string>
     <string name="cache_cookies_cleared">Cache and cookies cleared</string>
     <string name="no_bookmarks">No bookmarks yet</string>
     <string name="no_history">No history yet</string>
@@ -55,4 +76,56 @@
     <string name="close">Close</string>
     <string name="add">Add</string>
     <string name="edit">Edit</string>
+    <string name="cat_startup">Startup</string>
+    <string name="cat_appearance">Appearance</string>
+    <string name="cat_protection">Protection</string>
+    <string name="cat_data">Language &amp; Data</string>
+    <string name="startup_mode">On startup</string>
+    <string
+        name="startup_mode_desc"
+    >Open a clean start page or restore previous tabs lazily</string>
+    <string name="startup_clean">New Tab</string>
+    <string name="startup_restore">Continue session</string>
+    <string name="home_page">Home page</string>
+    <string
+        name="home_page_desc"
+    >Leave empty to use the built-in start page</string>
+    <string name="home_page_placeholder">Built-in start page</string>
+    <string name="private_browsing">Private browsing</string>
+    <string
+        name="private_browsing_desc"
+    >Open an incognito tab without saving history or cookies</string>
+    <string name="newtab_suggestions">Start page suggestions</string>
+    <string
+        name="newtab_suggestions_desc"
+    >Show open tabs, bookmarks, and history while typing</string>
+    <string name="group_start_page">Start page</string>
+    <string name="shortcuts_source">Shortcuts source</string>
+    <string
+        name="shortcuts_source_desc"
+    >Choose which tiles appear on the start page</string>
+    <string name="mode_custom">Custom</string>
+    <string name="mode_recent">Recent</string>
+    <string name="mode_mixed">Custom + Recent</string>
+    <string name="shortcuts_count">Number of tiles</string>
+    <string
+        name="shortcuts_count_desc"
+    >Maximum number of shortcut tiles shown</string>
+    <string name="custom_shortcuts">Pinned shortcuts</string>
+    <string name="no_custom_shortcuts">No pinned shortcuts yet</string>
+    <string name="customize_start_page">Customize start page</string>
+    <string name="adblock_enabled">Tracker &amp; ad blocking</string>
+    <string
+        name="adblock_desc"
+    >Enable GeckoView enhanced tracking protection on all tabs</string>
+    <string name="adblock_on">On</string>
+    <string name="adblock_off">Off</string>
+    <string name="find_in_page">Find in page</string>
+    <string name="find_placeholder">Find in page...</string>
+    <string name="suggestion_switch">Switch</string>
+    <string name="suggestion_bookmark">Bookmark</string>
+    <string name="done">Done</string>
+    <string name="recent">Recent</string>
+    <string name="search_for">Search</string>
+    <string name="open_address">Open</string>
 </resources>

@@ -70,11 +70,13 @@ pub(crate) fn step_zoom(current: f64, direction: i8) -> f64 {
 }
 const BG_COLOR: Color = Color(0x0F, 0x0F, 0x0F, 0xFF);
 const LIGHT_BG_COLOR: Color = Color(0xEE, 0xEE, 0xEC, 0xFF);
+const CRIMSON_BG_COLOR: Color = Color(0x14, 0x11, 0x10, 0xFF);
 
 fn theme_bg_color(theme: settings::Theme) -> Color {
     match theme {
         settings::Theme::Dark => BG_COLOR,
         settings::Theme::Light => LIGHT_BG_COLOR,
+        settings::Theme::Crimson => CRIMSON_BG_COLOR,
     }
 }
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
@@ -703,6 +705,9 @@ fn build_load_error_html(
         ),
         settings::Theme::Light => (
             "#eeeeec", "#ffffff", "#d4d4d2", "#1b1b1b", "#666666", "#e5e5e3", "#dadad8",
+        ),
+        settings::Theme::Crimson => (
+            "#141110", "#221d1c", "rgba(235,229,218,0.173)", "#ebe5da", "#b4aba0", "#2f2928", "#38312f",
         ),
     };
     let escaped_url = html_escape(url);

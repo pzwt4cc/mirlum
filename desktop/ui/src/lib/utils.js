@@ -447,6 +447,12 @@ const MIN_NEWTAB_SHORTCUTS_LIMIT = 4;
 const MAX_NEWTAB_SHORTCUTS_LIMIT = 12;
 export const NEWTAB_SHORTCUTS_PRESETS = [4, 6, 8, 12];
 
+export function normalizeTheme(raw) {
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (value === "light" || value === "crimson") return value;
+  return "dark";
+}
+
 export function normalizeNewTabShortcutsMode(raw) {
   const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (value === "custom" || value === "recent" || value === "mixed") return value;

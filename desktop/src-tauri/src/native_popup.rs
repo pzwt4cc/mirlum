@@ -357,6 +357,206 @@ popover.mirlum-popup row.mirlum-popup-row.is-drop-after {
 "#;
 
 #[cfg(target_os = "linux")]
+const POPUP_CSS_CRIMSON: &[u8] = br#"
+popover.mirlum-popup,
+popover.background.mirlum-popup,
+popover.mirlum-popup:backdrop,
+popover.background.mirlum-popup:backdrop {
+    background: none;
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+}
+popover.mirlum-popup arrow,
+popover.mirlum-popup > arrow {
+    min-width: 0;
+    min-height: 0;
+    background: none;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+popover.mirlum-popup .mirlum-popup-card {
+    background-color: #221d1c;
+    background-image: none;
+    border: 1px solid rgba(235, 229, 218, 0.173);
+    border-radius: 10px;
+    padding: 6px;
+    margin: 0;
+    box-shadow: none;
+}
+popover.mirlum-popup .mirlum-popup-card.is-compact {
+    padding: 4px;
+    border-radius: 8px;
+}
+popover.mirlum-popup scrolledwindow,
+popover.mirlum-popup list,
+popover.mirlum-popup viewport {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+}
+popover.mirlum-popup row.mirlum-popup-row {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin: 1px 0;
+    min-height: 32px;
+    color: #ebe5da;
+    box-shadow: none;
+}
+popover.mirlum-popup row.mirlum-popup-row.is-hover,
+popover.mirlum-popup row.mirlum-popup-row.is-selected {
+    background-color: #38312f;
+    border-color: rgba(235, 229, 218, 0.094);
+}
+popover.mirlum-popup .mirlum-popup-head {
+    padding: 4px 4px 6px 6px;
+}
+popover.mirlum-popup .mirlum-popup-title {
+    color: #ebe5da;
+    font-size: 12px;
+    font-weight: 600;
+}
+popover.mirlum-popup .mirlum-popup-sep {
+    background-color: rgba(235, 229, 218, 0.094);
+    min-height: 1px;
+    margin: 4px 2px;
+}
+popover.mirlum-popup .mirlum-popup-icon {
+    color: #7d756c;
+}
+popover.mirlum-popup .mirlum-popup-row-title {
+    color: #ebe5da;
+    font-size: 13px;
+}
+popover.mirlum-popup .mirlum-popup-row-url {
+    color: #7d756c;
+    font-size: 12px;
+}
+popover.mirlum-popup .mirlum-popup-badge {
+    color: #7d756c;
+    font-size: 11px;
+}
+popover.mirlum-popup .mirlum-popup-empty {
+    color: #7d756c;
+    font-size: 12px;
+    padding: 16px 8px;
+}
+popover.mirlum-popup button.mirlum-popup-icon-btn {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 5px;
+    color: #b4aba0;
+    padding: 4px;
+    min-width: 24px;
+    min-height: 24px;
+    box-shadow: none;
+}
+popover.mirlum-popup button.mirlum-popup-icon-btn:hover {
+    background-color: #38312f;
+    color: #ebe5da;
+}
+popover.mirlum-popup button.mirlum-popup-link-btn {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 6px;
+    color: #c93645;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 8px;
+    min-height: 28px;
+    box-shadow: none;
+}
+popover.mirlum-popup button.mirlum-popup-link-btn:hover {
+    background-color: #38312f;
+    color: #ebe5da;
+}
+popover.mirlum-popup button.mirlum-popup-zoom-btn {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 5px;
+    color: #ebe5da;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 0 8px;
+    min-width: 28px;
+    min-height: 28px;
+    box-shadow: none;
+}
+popover.mirlum-popup button.mirlum-popup-zoom-btn:hover {
+    background-color: #38312f;
+}
+popover.mirlum-popup entry.mirlum-popup-search {
+    background-color: #1a1615;
+    background-image: none;
+    border: 1px solid rgba(235, 229, 218, 0.15);
+    border-radius: 6px;
+    color: #ebe5da;
+    font-size: 12px;
+    padding: 4px 8px;
+    min-height: 28px;
+    box-shadow: none;
+    caret-color: #ebe5da;
+}
+popover.mirlum-popup entry.mirlum-popup-search:focus {
+    border-color: rgba(201, 54, 69, 0.533);
+}
+popover.mirlum-popup progressbar.mirlum-popup-progress trough {
+    background-color: rgba(235, 229, 218, 0.094);
+    border: none;
+    border-radius: 2px;
+    min-height: 3px;
+}
+popover.mirlum-popup progressbar.mirlum-popup-progress progress {
+    background-color: #c93645;
+    border: none;
+    border-radius: 2px;
+    min-height: 3px;
+}
+popover.mirlum-popup scrollbar slider {
+    background-color: rgba(235, 229, 218, 0.173);
+    border-radius: 4px;
+    min-width: 6px;
+}
+popover.mirlum-popup .mirlum-popup-monogram {
+    background-color: #38312f;
+    color: #c93645;
+    border-radius: 3px;
+    font-size: 9px;
+    font-weight: 600;
+    min-width: 16px;
+    min-height: 16px;
+}
+popover.mirlum-popup .mirlum-popup-card.is-dragging-out {
+    opacity: 0.42;
+}
+popover.mirlum-popup row.mirlum-popup-row.is-dragging {
+    opacity: 0.35;
+    background-color: rgba(201, 54, 69, 0.08);
+    border: 1px dashed rgba(201, 54, 69, 0.45);
+}
+popover.mirlum-popup row.mirlum-popup-row.is-drop-before {
+    box-shadow: inset 0 2px 0 0 #c93645;
+}
+popover.mirlum-popup row.mirlum-popup-row.is-drop-after {
+    box-shadow: inset 0 -2px 0 0 #c93645;
+}
+"#;
+
+#[cfg(target_os = "linux")]
 const POPUP_CSS_LIGHT: &[u8] = br#"
 popover.mirlum-popup,
 popover.background.mirlum-popup,
@@ -587,6 +787,7 @@ pub(crate) fn apply_theme(theme: Theme) {
                 let css = match theme {
                     Theme::Dark => POPUP_CSS_DARK,
                     Theme::Light => POPUP_CSS_LIGHT,
+                    Theme::Crimson => POPUP_CSS_CRIMSON,
                 };
                 let _ = provider.load_from_data(css);
                 cur.set(Some(theme));
@@ -599,6 +800,7 @@ pub(crate) fn apply_theme(theme: Theme) {
 pub(crate) fn resolve_theme(app: &AppHandle, theme: Option<&str>) -> Theme {
     match theme {
         Some("light") => Theme::Light,
+        Some("crimson") => Theme::Crimson,
         Some("dark") => Theme::Dark,
         _ => crate::read_settings(app, |s| s.theme).unwrap_or(Theme::Dark),
     }
@@ -1852,6 +2054,7 @@ fn build_bookmarks_overflow_row(
     let muted_color = match theme {
         Theme::Dark => "#8a8a8a",
         Theme::Light => "#666666",
+        Theme::Crimson => "#9e948a",
     };
 
     if let Some(fav_url) = crate::context_menu::resolve_favicon_url(item.favicon.clone()) {

@@ -15,9 +15,10 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 enum class ThemeMode {
-    SYSTEM,
     DARK,
     LIGHT,
+    CRIMSON,
+    SYSTEM,
 }
 
 enum class AppLanguage(val code: String?, val label: String) {
@@ -56,6 +57,7 @@ data class MirlumColors(
     val textSecondary: Color,
     val textMuted: Color,
     val accent: Color,
+    val onAccent: Color,
     val accentSoft: Color,
     val border: Color,
     val borderStrong: Color,
@@ -64,7 +66,68 @@ data class MirlumColors(
     val isDark: Boolean,
 )
 
+// Neutral graphite dark — matches Desktop `dark` theme tokens
 private val DarkPalette = MirlumColors(
+    chrome = Color(0xFF141414),
+    canvas = Color(0xFF0F0F0F),
+    surface = Color(0xFF1C1C1C),
+    hover = Color(0xFF242424),
+    active = Color(0xFF2A2A2A),
+    elevated = Color(0xFF1E1E1E),
+    text = Color(0xFFEAEAEA),
+    textSecondary = Color(0xFFA1A1A1),
+    textMuted = Color(0xFF6E6E6E),
+    accent = Color(0xFFD4D4D4),
+    onAccent = Color(0xFF141414),
+    accentSoft = Color(0x14FFFFFF),
+    border = Color(0x12FFFFFF),
+    borderStrong = Color(0x24FFFFFF),
+    borderActive = Color(0x47FFFFFF),
+    scrim = Color(0x96000000),
+    isDark = true,
+)
+
+private val DarkIncognitoPalette = DarkPalette.copy(
+    chrome = Color(0xFF101010),
+    canvas = Color(0xFF0B0B0B),
+    surface = Color(0xFF181818),
+    hover = Color(0xFF212121),
+    active = Color(0xFF272727),
+    elevated = Color(0xFF1A1A1A),
+)
+
+// Neutral graphite light — matches Desktop `light` theme tokens
+private val LightPalette = MirlumColors(
+    chrome = Color(0xFFF3F3F1),
+    canvas = Color(0xFFEEEEEC),
+    surface = Color(0xFFE5E5E2),
+    hover = Color(0xFFDCDCD8),
+    active = Color(0xFFD3D3CE),
+    elevated = Color(0xFFF7F7F5),
+    text = Color(0xFF1A1A1A),
+    textSecondary = Color(0xFF525252),
+    textMuted = Color(0xFF7A7A7A),
+    accent = Color(0xFF2E2E2E),
+    onAccent = Color(0xFFF7F7F5),
+    accentSoft = Color(0x0F000000),
+    border = Color(0x14000000),
+    borderStrong = Color(0x29000000),
+    borderActive = Color(0x4D000000),
+    scrim = Color(0x66000000),
+    isDark = false,
+)
+
+private val LightIncognitoPalette = LightPalette.copy(
+    chrome = Color(0xFFE7E7E4),
+    canvas = Color(0xFFE2E2DF),
+    surface = Color(0xFFDADAD6),
+    hover = Color(0xFFD1D1CC),
+    active = Color(0xFFC8C8C3),
+    elevated = Color(0xFFEFEFEC),
+)
+
+// Warm espresso + crimson accent — matches original phone theme & Desktop `crimson`
+private val CrimsonPalette = MirlumColors(
     chrome = Color(0xFF1C1817),
     canvas = Color(0xFF141110),
     surface = Color(0xFF262120),
@@ -75,6 +138,7 @@ private val DarkPalette = MirlumColors(
     textSecondary = Color(0xFFB4ABA0),
     textMuted = Color(0xFF7D756C),
     accent = Color(0xFFC93645),
+    onAccent = Color(0xFFF8F6F2),
     accentSoft = Color(0x28C93645),
     border = Color(0x18EBE5DA),
     borderStrong = Color(0x2CEBE5DA),
@@ -83,7 +147,7 @@ private val DarkPalette = MirlumColors(
     isDark = true,
 )
 
-private val DarkIncognitoPalette = DarkPalette.copy(
+private val CrimsonIncognitoPalette = CrimsonPalette.copy(
     chrome = Color(0xFF141110),
     canvas = Color(0xFF0E0C0B),
     surface = Color(0xFF1D1918),
@@ -92,39 +156,31 @@ private val DarkIncognitoPalette = DarkPalette.copy(
     active = Color(0xFF2F2928),
 )
 
-private val LightPalette = MirlumColors(
-    chrome = Color(0xFFEBE5DA),
-    canvas = Color(0xFFF4F1EC),
-    surface = Color(0xFFE6DFD4),
-    hover = Color(0xFFDCD4C7),
-    active = Color(0xFFD2C8B8),
-    elevated = Color(0xFFF8F6F2),
-    text = Color(0xFF1C1817),
-    textSecondary = Color(0xFF59504A),
-    textMuted = Color(0xFF837970),
-    accent = Color(0xFFC93645),
-    accentSoft = Color(0x1DC93645),
-    border = Color(0x181C1817),
-    borderStrong = Color(0x2C1C1817),
-    borderActive = Color(0x88C93645),
-    scrim = Color(0x66000000),
-    isDark = false,
-)
+fun mirlumColors(
+    themeMode: ThemeMode,
+    systemDark: Boolean,
+    isIncognito: Boolean,
+): MirlumColors = when (themeMode) {
+    ThemeMode.CRIMSON -> if (isIncognito) CrimsonIncognitoPalette else CrimsonPalette
+    ThemeMode.DARK -> if (isIncognito) DarkIncognitoPalette else DarkPalette
+    ThemeMode.LIGHT -> if (isIncognito) LightIncognitoPalette else LightPalette
+    ThemeMode.SYSTEM -> when {
+        systemDark && isIncognito -> DarkIncognitoPalette
+        systemDark -> DarkPalette
+        isIncognito -> LightIncognitoPalette
+        else -> LightPalette
+    }
+}
 
-private val LightIncognitoPalette = LightPalette.copy(
-    chrome = Color(0xFFDED6CA),
-    canvas = Color(0xFFE8E1D7),
-    surface = Color(0xFFD8CFC1),
-    elevated = Color(0xFFEFEAE2),
-    hover = Color(0xFFCFC5B5),
-    active = Color(0xFFC5BAAA),
-)
-
-fun mirlumColors(isDark: Boolean, isIncognito: Boolean): MirlumColors = when {
-    isDark && isIncognito -> DarkIncognitoPalette
-    isDark -> DarkPalette
-    isIncognito -> LightIncognitoPalette
-    else -> LightPalette
+fun themeSwatch(mode: ThemeMode, systemDark: Boolean): Pair<Color, Color> = when (mode) {
+    ThemeMode.DARK -> DarkPalette.canvas to DarkPalette.accent
+    ThemeMode.LIGHT -> LightPalette.canvas to LightPalette.accent
+    ThemeMode.CRIMSON -> CrimsonPalette.canvas to CrimsonPalette.accent
+    ThemeMode.SYSTEM -> if (systemDark) {
+        DarkPalette.canvas to LightPalette.canvas
+    } else {
+        LightPalette.canvas to DarkPalette.canvas
+    }
 }
 
 val LocalMirlumResources = compositionLocalOf<Resources> {

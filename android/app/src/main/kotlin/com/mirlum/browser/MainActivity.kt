@@ -1,6 +1,11 @@
 package com.mirlum.browser
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -42,6 +47,13 @@ import java.util.concurrent.Executors
 
 internal const val START_PAGE = "about:blank"
 
+private sealed interface LinkDialogMode {
+    data class AddBookmark(val unused: Boolean = false) : LinkDialogMode
+    data class EditBookmark(val item: BookmarkItem) : LinkDialogMode
+    data class AddShortcut(val unused: Boolean = false) : LinkDialogMode
+    data class EditShortcut(val item: ShortcutItem) : LinkDialogMode
+}
+
 class MainActivity : ComponentActivity() {
     private lateinit var runtime: GeckoRuntime
     private lateinit var storage: MirlumStorage
@@ -50,25 +62,30 @@ class MainActivity : ComponentActivity() {
     private var geckoView: GeckoView? = null
     private var nextTabId = 1L
     private var nextBookmarkId = 1L
+    private var nextShortcutId = 1L
     private var nextDownloadId = 1L
 
     private val tabs = mutableStateListOf<BrowserTab>()
     private var activeTabId by mutableLongStateOf(0L)
-    private var addressText by mutableStateOf("")
-    private var startQuery by mutableStateOf("")
-    private var isAddressFocused by mutableStateOf(false)
-    private var isStartFocused by mutableStateOf(false)
+    private var searchOpen by mutableStateOf(false)
+    private var searchInitialText by mutableStateOf("")
 
     private var activeScreen by mutableStateOf(ActiveScreen.BROWSER)
     private var showTabsGrid by mutableStateOf(false)
     private var tabsGridIncognito by mutableStateOf(false)
-    private var showMenuSheet by mutableStateOf(false)
+    private var showMenuPopup by mutableStateOf(false)
+    private var showCustomizeSheet by mutableStateOf(false)
+    private var activeTileMenu by mutableStateOf<StartPageTile?>(null)
     private var settingsStatus by mutableStateOf<String?>(null)
 
-    private var editingBookmark by mutableStateOf<BookmarkItem?>(null)
-    private var showBookmarkDialog by mutableStateOf(false)
+    private var findOpen by mutableStateOf(false)
+    private var findQuery by mutableStateOf("")
+    private var findMatchLabel by mutableStateOf("")
+
+    private var linkDialogMode by mutableStateOf<LinkDialogMode?>(null)
 
     private val bookmarks = mutableStateListOf<BookmarkItem>()
+    private val shortcuts = mutableStateListOf<ShortcutItem>()
     private val history = mutableStateListOf<HistoryItem>()
     private val downloads = mutableStateListOf<DownloadItem>()
     private var settings by mutableStateOf(AppSettings())
@@ -80,32 +97,49 @@ class MainActivity : ComponentActivity() {
         settings = storage.loadSettings()
         bookmarks.addAll(storage.loadBookmarks())
         nextBookmarkId = (bookmarks.maxOfOrNull { it.id } ?: 0L) + 1L
+        shortcuts.addAll(storage.loadShortcuts(bookmarks))
+        nextShortcutId = (shortcuts.maxOfOrNull { it.id } ?: 0L) + 1L
         history.addAll(storage.loadHistory())
         downloads.addAll(storage.loadDownloads())
         nextDownloadId = (downloads.maxOfOrNull { it.id } ?: 0L) + 1L
 
         runtime = GeckoRuntime.getDefault(this)
-        val initialTab = createTab(incognito = false)
-        activeTabId = initialTab.id
-        addressText = unfocusedDisplayUrl(initialTab.url)
+
+        val savedSession = if (settings.startupMode == StartupMode.RESTORE) storage.loadSession() else SavedSession()
+        if (savedSession.tabs.isNotEmpty()) {
+            val activeIdx = savedSession.activeIndex.coerceIn(0, savedSession.tabs.lastIndex)
+            savedSession.tabs.forEachIndexed { idx, entry ->
+                val isActive = idx == activeIdx
+                val tab = createTab(
+                    incognito = false,
+                    initialUrl = entry.url,
+                    initialTitle = entry.title,
+                    loadImmediately = isActive,
+                )
+                if (isActive) {
+                    activeTabId = tab.id
+                }
+            }
+        } else {
+            val initialTab = createTab(incognito = false, initialUrl = newTabUrl())
+            activeTabId = initialTab.id
+        }
+        syncSessionPriorities()
 
         setContent {
             val resources = remember(settings.language) { localizedResources(this, settings.language) }
             val systemDark = isSystemInDarkTheme()
-            val effectiveDark = when (settings.themeMode) {
-                ThemeMode.SYSTEM -> systemDark
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-            }
             val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
-            val colors = mirlumColors(effectiveDark, activeTab.isIncognito)
+            val colors = mirlumColors(settings.themeMode, systemDark, activeTab.isIncognito)
             val reducedMotion = rememberReducedMotion()
             val focusManager = LocalFocusManager.current
             val keyboardController = LocalSoftwareKeyboardController.current
             val onStartPage = isStartPage(activeTab.url)
 
+            val useCanvasBars = searchOpen ||
+                (onStartPage && activeScreen == ActiveScreen.BROWSER && !showTabsGrid)
             SideEffect {
-                val barArgb = colors.chrome.toArgb()
+                val barArgb = if (useCanvasBars) colors.canvas.toArgb() else colors.chrome.toArgb()
                 val style = if (colors.isDark) {
                     SystemBarStyle.dark(barArgb)
                 } else {
@@ -115,15 +149,21 @@ class MainActivity : ComponentActivity() {
             }
 
             BackHandler(
-                enabled = showBookmarkDialog || showMenuSheet || activeScreen != ActiveScreen.BROWSER ||
+                enabled = linkDialogMode != null || activeTileMenu != null || showCustomizeSheet ||
+                    showMenuPopup || searchOpen || findOpen || activeScreen != ActiveScreen.BROWSER ||
                     showTabsGrid || activeTab.canGoBack,
             ) {
                 when {
-                    showBookmarkDialog -> {
-                        showBookmarkDialog = false
-                        editingBookmark = null
+                    linkDialogMode != null -> linkDialogMode = null
+                    activeTileMenu != null -> activeTileMenu = null
+                    showCustomizeSheet -> showCustomizeSheet = false
+                    showMenuPopup -> showMenuPopup = false
+                    searchOpen -> {
+                        searchOpen = false
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
                     }
-                    showMenuSheet -> showMenuSheet = false
+                    findOpen -> closeFind(activeTab)
                     activeScreen != ActiveScreen.BROWSER -> {
                         activeScreen = ActiveScreen.BROWSER
                         settingsStatus = null
@@ -138,13 +178,22 @@ class MainActivity : ComponentActivity() {
             val incognitoCount = tabs.count { it.isIncognito }
             val canBookmark = !onStartPage
             val isBookmarked = canBookmark && bookmarks.any { it.url == activeTab.url }
-            val showGecko = activeScreen == ActiveScreen.BROWSER && !showTabsGrid && !onStartPage
+            val showGecko = activeScreen == ActiveScreen.BROWSER && !showTabsGrid && !onStartPage && !searchOpen
+
+            val startTiles = remember(
+                shortcuts.toList(),
+                history.toList(),
+                settings.shortcutsMode,
+                settings.shortcutsLimit,
+            ) {
+                buildStartPageTiles(shortcuts, history, settings.shortcutsMode, settings.shortcutsLimit)
+            }
 
             CompositionLocalProvider(LocalMirlumResources provides resources) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(if (onStartPage && activeScreen == ActiveScreen.BROWSER) colors.canvas else colors.chrome)
+                        .background(if (useCanvasBars) colors.canvas else colors.chrome)
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .imePadding(),
@@ -153,38 +202,43 @@ class MainActivity : ComponentActivity() {
                         if (!onStartPage) {
                             MobileToolbar(
                                 colors = colors,
-                                addressText = addressText,
+                                displayText = unfocusedDisplayUrl(activeTab.url),
                                 currentUrl = activeTab.url,
-                                isAddressFocused = isAddressFocused,
                                 isIncognito = activeTab.isIncognito,
                                 tabCount = visibleTabCount,
                                 isLoading = activeTab.isLoading,
                                 loadProgress = activeTab.loadProgress,
-                                onAddressChange = { addressText = it },
-                                onFocusChange = { focused ->
-                                    isAddressFocused = focused
-                                    addressText = if (focused) activeTab.url else unfocusedDisplayUrl(activeTab.url)
-                                },
-                                onSubmit = {
-                                    val target = resolveTargetUrl(addressText, settings.searchEngine)
-                                        ?: return@MobileToolbar
-                                    activeTab.session.loadUri(target)
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
+                                onOpenSearch = {
+                                    showMenuPopup = false
+                                    openSearchOverlay(activeTab)
                                 },
                                 onOpenTabs = {
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
-                                    showMenuSheet = false
-                                    tabsGridIncognito = activeTab.isIncognito
-                                    showTabsGrid = true
+                                    showMenuPopup = false
+                                    openTabsGrid(activeTab)
                                 },
                                 onOpenMenu = {
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
-                                    showMenuSheet = true
+                                    showMenuPopup = !showMenuPopup
                                 },
                             )
+
+                            if (findOpen) {
+                                FindInPageBar(
+                                    colors = colors,
+                                    query = findQuery,
+                                    matchLabel = findMatchLabel,
+                                    onQueryChange = { q ->
+                                        findQuery = q
+                                        runFind(activeTab, q, backwards = false)
+                                    },
+                                    onPrev = { runFind(activeTab, findQuery, backwards = true) },
+                                    onNext = { runFind(activeTab, findQuery, backwards = false) },
+                                    onClose = { closeFind(activeTab) },
+                                )
+                            }
                         }
 
                         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -214,43 +268,72 @@ class MainActivity : ComponentActivity() {
                                     colors = colors,
                                     isIncognito = activeTab.isIncognito,
                                     tabCount = visibleTabCount,
-                                    query = startQuery,
-                                    isFocused = isStartFocused,
-                                    bookmarks = bookmarks,
-                                    onQueryChange = { startQuery = it },
-                                    onFocusChange = { isStartFocused = it },
-                                    onSubmit = {
-                                        val target = resolveTargetUrl(startQuery, settings.searchEngine)
-                                            ?: return@StartPageView
-                                        startQuery = ""
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        activeTab.session.loadUri(target)
+                                    tiles = startTiles,
+                                    showAddTile = settings.shortcutsMode != ShortcutsMode.RECENT,
+                                    onOpenSearch = {
+                                        showMenuPopup = false
+                                        openSearchOverlay(activeTab)
                                     },
-                                    onOpenBookmark = { url ->
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        activeTab.session.loadUri(url)
+                                    onOpenTile = { tile ->
+                                        activeTab.pendingUrl = null
+                                        activeTab.session.loadUri(tile.url)
+                                    },
+                                    onLongPressTile = { tile ->
+                                        activeTileMenu = tile
                                     },
                                     onAddTile = {
-                                        editingBookmark = null
-                                        showBookmarkDialog = true
+                                        linkDialogMode = LinkDialogMode.AddShortcut()
+                                    },
+                                    onToggleIncognito = {
+                                        toggleStartPageIncognito(activeTab)
                                     },
                                     onOpenTabs = {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        tabsGridIncognito = activeTab.isIncognito
-                                        showTabsGrid = true
+                                        showMenuPopup = false
+                                        openTabsGrid(activeTab)
                                     },
                                     onOpenMenu = {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        showMenuSheet = true
+                                        showMenuPopup = !showMenuPopup
                                     },
                                 )
                             }
                         }
                     }
+
+                    SearchOverlay(
+                        visible = searchOpen,
+                        colors = colors,
+                        reducedMotion = reducedMotion,
+                        isIncognito = activeTab.isIncognito,
+                        initialText = searchInitialText,
+                        tabs = tabs.toList(),
+                        bookmarks = bookmarks.toList(),
+                        history = history.toList(),
+                        onSubmit = { raw ->
+                            val target = resolveTargetUrl(raw, settings.searchEngine)
+                                ?: return@SearchOverlay
+                            searchOpen = false
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            activeTab.pendingUrl = null
+                            activeTab.session.loadUri(target)
+                        },
+                        onPickSuggestion = { item ->
+                            searchOpen = false
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            if (item.kind == SuggestionKind.TAB && item.tabId != null) {
+                                selectTab(item.tabId)
+                            } else {
+                                activeTab.pendingUrl = null
+                                activeTab.session.loadUri(item.url)
+                            }
+                        },
+                        onDismiss = {
+                            searchOpen = false
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
+                    )
 
                     TabsGridOverlay(
                         visible = showTabsGrid,
@@ -269,9 +352,7 @@ class MainActivity : ComponentActivity() {
                         onCloseTab = { id -> closeTab(id) },
                         onCloseAllInMode = { incognito -> closeAllTabs(incognito) },
                         onNewTab = { incognito ->
-                            val created = createTab(incognito)
-                            selectTab(created.id)
-                            showTabsGrid = false
+                            openNewTabOrReuse(incognito)
                         },
                         onDismiss = { showTabsGrid = false },
                     )
@@ -283,17 +364,12 @@ class MainActivity : ComponentActivity() {
                             bookmarks = bookmarks,
                             onBack = { activeScreen = ActiveScreen.BROWSER },
                             onOpenUrl = { url ->
+                                activeTab.pendingUrl = null
                                 activeTab.session.loadUri(url)
                                 activeScreen = ActiveScreen.BROWSER
                             },
-                            onAddClick = {
-                                editingBookmark = null
-                                showBookmarkDialog = true
-                            },
-                            onEditClick = { item ->
-                                editingBookmark = item
-                                showBookmarkDialog = true
-                            },
+                            onAddClick = { linkDialogMode = LinkDialogMode.AddBookmark() },
+                            onEditClick = { item -> linkDialogMode = LinkDialogMode.EditBookmark(item) },
                             onDelete = { id ->
                                 bookmarks.removeAll { it.id == id }
                                 persistBookmarks()
@@ -305,6 +381,7 @@ class MainActivity : ComponentActivity() {
                             history = history,
                             onBack = { activeScreen = ActiveScreen.BROWSER },
                             onOpenUrl = { url ->
+                                activeTab.pendingUrl = null
                                 activeTab.session.loadUri(url)
                                 activeScreen = ActiveScreen.BROWSER
                             },
@@ -337,17 +414,14 @@ class MainActivity : ComponentActivity() {
                                 activeScreen = ActiveScreen.BROWSER
                                 settingsStatus = null
                             },
-                            onSetTheme = { mode ->
-                                settings = settings.copy(themeMode = mode)
-                                storage.saveSettings(settings)
+                            onUpdateSettings = { next ->
+                                applySettings(next)
                             },
-                            onSetLanguage = { lang ->
-                                settings = settings.copy(language = lang)
-                                storage.saveSettings(settings)
-                            },
-                            onSetSearchEngine = { engine ->
-                                settings = settings.copy(searchEngine = engine)
-                                storage.saveSettings(settings)
+                            onOpenIncognito = {
+                                val created = createTab(incognito = true)
+                                selectTab(created.id)
+                                settingsStatus = null
+                                activeScreen = ActiveScreen.BROWSER
                             },
                             onClearHistory = {
                                 history.clear()
@@ -365,96 +439,190 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    MenuBottomSheetOverlay(
-                        visible = showMenuSheet,
+                    StartPageCustomizeOverlay(
+                        visible = showCustomizeSheet,
                         colors = colors,
                         reducedMotion = reducedMotion,
+                        mode = settings.shortcutsMode,
+                        limit = settings.shortcutsLimit,
+                        shortcuts = shortcuts,
+                        onSetMode = { mode -> applySettings(settings.copy(shortcutsMode = mode)) },
+                        onSetLimit = { limit -> applySettings(settings.copy(shortcutsLimit = limit)) },
+                        onAddShortcut = { linkDialogMode = LinkDialogMode.AddShortcut() },
+                        onEditShortcut = { item -> linkDialogMode = LinkDialogMode.EditShortcut(item) },
+                        onRemoveShortcut = { id ->
+                            shortcuts.removeAll { it.id == id }
+                            persistShortcuts()
+                        },
+                        onDismiss = { showCustomizeSheet = false },
+                    )
+
+                    MenuPopupOverlay(
+                        visible = showMenuPopup,
+                        colors = colors,
+                        reducedMotion = reducedMotion,
+                        onStartPage = onStartPage,
                         canGoBack = activeTab.canGoBack,
                         canGoForward = activeTab.canGoForward,
                         isLoading = activeTab.isLoading,
                         canShareOrBookmark = canBookmark,
                         isBookmarked = isBookmarked,
+                        adblockEnabled = settings.adblockEnabled,
                         onBack = {
                             activeTab.session.goBack()
-                            showMenuSheet = false
+                            showMenuPopup = false
                         },
                         onForward = {
                             activeTab.session.goForward()
-                            showMenuSheet = false
+                            showMenuPopup = false
                         },
                         onReloadOrStop = {
                             if (activeTab.isLoading) activeTab.session.stop() else activeTab.session.reload()
-                            showMenuSheet = false
+                            showMenuPopup = false
                         },
                         onToggleBookmark = {
                             toggleBookmark(activeTab)
-                            showMenuSheet = false
+                            showMenuPopup = false
                         },
                         onShare = {
                             shareUrl(activeTab.url, activeTab.title)
-                            showMenuSheet = false
+                            showMenuPopup = false
+                        },
+                        onNewTab = {
+                            openNewTabOrReuse(incognito = false)
                         },
                         onNewIncognitoTab = {
-                            val created = createTab(incognito = true)
-                            selectTab(created.id)
-                            activeScreen = ActiveScreen.BROWSER
-                            showMenuSheet = false
+                            openNewTabOrReuse(incognito = true)
                         },
                         onOpenBookmarks = {
-                            showMenuSheet = false
+                            showMenuPopup = false
                             activeScreen = ActiveScreen.BOOKMARKS
                         },
                         onOpenHistory = {
-                            showMenuSheet = false
+                            showMenuPopup = false
                             activeScreen = ActiveScreen.HISTORY
                         },
                         onOpenDownloads = {
-                            showMenuSheet = false
+                            showMenuPopup = false
                             activeScreen = ActiveScreen.DOWNLOADS
                         },
+                        onFindInPage = {
+                            showMenuPopup = false
+                            findOpen = true
+                            if (findQuery.isNotEmpty()) {
+                                runFind(activeTab, findQuery, backwards = false)
+                            }
+                        },
+                        onCustomizeStartPage = {
+                            showMenuPopup = false
+                            showCustomizeSheet = true
+                        },
+                        onToggleAdblock = {
+                            applySettings(settings.copy(adblockEnabled = !settings.adblockEnabled))
+                        },
                         onOpenSettings = {
-                            showMenuSheet = false
+                            showMenuPopup = false
                             settingsStatus = null
                             activeScreen = ActiveScreen.SETTINGS
                         },
-                        onDismiss = { showMenuSheet = false },
+                        onDismiss = { showMenuPopup = false },
                     )
 
-                    if (showBookmarkDialog) {
-                        val existing = editingBookmark
-                        BookmarkEditDialog(
+                    activeTileMenu?.let { tile ->
+                        TileActionDialog(
                             colors = colors,
-                            initialTitle = existing?.title.orEmpty(),
-                            initialUrl = existing?.url.orEmpty(),
-                            isEditing = existing != null,
-                            onDismiss = {
-                                showBookmarkDialog = false
-                                editingBookmark = null
+                            tile = tile,
+                            onDismiss = { activeTileMenu = null },
+                            onOpenNewTab = {
+                                val created = createTab(incognito = false, initialUrl = tile.url)
+                                selectTab(created.id)
+                                activeTileMenu = null
                             },
+                            onEdit = {
+                                val existing = shortcuts.firstOrNull { it.id == tile.shortcutId }
+                                activeTileMenu = null
+                                if (existing != null) {
+                                    linkDialogMode = LinkDialogMode.EditShortcut(existing)
+                                }
+                            },
+                            onPin = {
+                                shortcuts.add(
+                                    ShortcutItem(
+                                        id = nextShortcutId++,
+                                        url = tile.url,
+                                        title = tile.title.ifBlank { extractHost(tile.url) },
+                                    ),
+                                )
+                                persistShortcuts()
+                                activeTileMenu = null
+                            },
+                            onRemove = {
+                                if (tile.isCustom && tile.shortcutId != null) {
+                                    shortcuts.removeAll { it.id == tile.shortcutId }
+                                    persistShortcuts()
+                                } else {
+                                    history.removeAll { normalizeTileUrl(it.url) == normalizeTileUrl(tile.url) }
+                                    persistHistory()
+                                }
+                                activeTileMenu = null
+                            },
+                        )
+                    }
+
+                    linkDialogMode?.let { mode ->
+                        val (titleRes, initTitle, initUrl) = when (mode) {
+                            is LinkDialogMode.AddBookmark -> Triple(R.string.add_bookmark, "", "")
+                            is LinkDialogMode.EditBookmark -> Triple(R.string.edit_bookmark, mode.item.title, mode.item.url)
+                            is LinkDialogMode.AddShortcut -> Triple(R.string.add_shortcut, "", "")
+                            is LinkDialogMode.EditShortcut -> Triple(R.string.edit_shortcut, mode.item.title, mode.item.url)
+                        }
+                        LinkEditDialog(
+                            colors = colors,
+                            dialogTitle = resources.getString(titleRes),
+                            initialTitle = initTitle,
+                            initialUrl = initUrl,
+                            onDismiss = { linkDialogMode = null },
                             onSave = { rawTitle, rawUrl ->
                                 val resolved = normalizeBookmarkUrl(rawUrl)
                                 if (resolved != null) {
-                                    if (existing != null) {
-                                        val idx = bookmarks.indexOfFirst { it.id == existing.id }
-                                        if (idx >= 0) {
-                                            bookmarks[idx] = existing.copy(
-                                                title = rawTitle,
-                                                url = resolved,
+                                    when (mode) {
+                                        is LinkDialogMode.AddBookmark -> {
+                                            bookmarks.add(
+                                                BookmarkItem(
+                                                    id = nextBookmarkId++,
+                                                    url = resolved,
+                                                    title = rawTitle,
+                                                ),
                                             )
+                                            persistBookmarks()
                                         }
-                                    } else {
-                                        bookmarks.add(
-                                            BookmarkItem(
-                                                id = nextBookmarkId++,
-                                                url = resolved,
-                                                title = rawTitle,
-                                            ),
-                                        )
+                                        is LinkDialogMode.EditBookmark -> {
+                                            val idx = bookmarks.indexOfFirst { it.id == mode.item.id }
+                                            if (idx >= 0) {
+                                                bookmarks[idx] = mode.item.copy(title = rawTitle, url = resolved)
+                                                persistBookmarks()
+                                            }
+                                        }
+                                        is LinkDialogMode.AddShortcut -> {
+                                            shortcuts.add(
+                                                ShortcutItem(
+                                                    id = nextShortcutId++,
+                                                    url = resolved,
+                                                    title = rawTitle,
+                                                ),
+                                            )
+                                            persistShortcuts()
+                                        }
+                                        is LinkDialogMode.EditShortcut -> {
+                                            val idx = shortcuts.indexOfFirst { it.id == mode.item.id }
+                                            if (idx >= 0) {
+                                                shortcuts[idx] = mode.item.copy(title = rawTitle, url = resolved)
+                                                persistShortcuts()
+                                            }
+                                        }
                                     }
-                                    persistBookmarks()
                                 }
-                                showBookmarkDialog = false
-                                editingBookmark = null
+                                linkDialogMode = null
                             },
                         )
                     }
@@ -463,13 +631,181 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun createTab(incognito: Boolean): BrowserTab {
+    private fun openSearchOverlay(activeTab: BrowserTab) {
+        if (findOpen) closeFind(activeTab)
+        searchInitialText = if (isStartPage(activeTab.url)) "" else activeTab.url
+        searchOpen = true
+    }
+
+    private fun openTabsGrid(activeTab: BrowserTab) {
+        tabsGridIncognito = activeTab.isIncognito
+        captureTabThumbnail(activeTab) {
+            showTabsGrid = true
+        }
+    }
+
+    private fun captureTabThumbnail(tab: BrowserTab, onDone: (() -> Unit)? = null) {
+        val view = geckoView
+        if (view == null || tab.id != activeTabId || isStartPage(tab.url) ||
+            tab.pendingUrl != null || view.visibility != View.VISIBLE ||
+            view.width <= 0 || view.height <= 0
+        ) {
+            onDone?.invoke()
+            return
+        }
+        var finished = false
+        val finish = Runnable {
+            if (!finished) {
+                finished = true
+                onDone?.invoke()
+            }
+        }
+        if (onDone != null) {
+            // Avoid hanging tab-switcher open if GeckoView drops a frame callback.
+            view.postDelayed(finish, 200L)
+        }
+        try {
+            view.capturePixels().accept(
+                { raw ->
+                    val scaled = if (raw != null && !raw.isRecycled) {
+                        val copy = scaleThumbnail(raw, maxWidth = 360)
+                        raw.recycle()
+                        copy
+                    } else {
+                        null
+                    }
+                    runOnUiThread {
+                        if (scaled != null && tabs.any { it.id == tab.id } && !isStartPage(tab.url)) {
+                            tab.thumbnail = scaled
+                        }
+                        finish.run()
+                    }
+                },
+                {
+                    runOnUiThread { finish.run() }
+                },
+            )
+        } catch (_: Throwable) {
+            finish.run()
+        }
+    }
+
+    private fun scaleThumbnail(src: Bitmap, maxWidth: Int): Bitmap {
+        val ratio = if (src.width > maxWidth && src.width > 0) maxWidth.toFloat() / src.width else 1f
+        val targetW = (src.width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (src.height * ratio).toInt().coerceAtLeast(1)
+        // RGB_565 halves thumbnail memory versus ARGB_8888 for opaque page previews.
+        val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+        Canvas(out).drawBitmap(src, null, Rect(0, 0, targetW, targetH), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    private fun toggleStartPageIncognito(activeTab: BrowserTab) {
+        if (!activeTab.isIncognito) {
+            val created = createTab(incognito = true)
+            tabs.remove(activeTab)
+            activeTab.thumbnail = null
+            selectTab(created.id)
+            disposeSession(activeTab.session)
+        } else {
+            val target = tabs.firstOrNull { !it.isIncognito && isStartPage(it.url) }
+                ?: createTab(incognito = false, initialUrl = newTabUrl())
+            tabs.remove(activeTab)
+            activeTab.thumbnail = null
+            selectTab(target.id)
+            disposeSession(activeTab.session)
+        }
+        persistSession()
+    }
+
+    private fun openNewTabOrReuse(incognito: Boolean) {
+        val active = tabs.firstOrNull { it.id == activeTabId }
+        if (active != null && active.isIncognito == incognito && isStartPage(active.url)) {
+            activeScreen = ActiveScreen.BROWSER
+            showTabsGrid = false
+            showMenuPopup = false
+            return
+        }
+        val created = createTab(
+            incognito = incognito,
+            initialUrl = if (incognito) START_PAGE else newTabUrl(),
+        )
+        selectTab(created.id)
+        activeScreen = ActiveScreen.BROWSER
+        showTabsGrid = false
+        showMenuPopup = false
+    }
+
+    private fun newTabUrl(): String {
+        val raw = settings.homePage.trim()
+        if (raw.isEmpty()) return START_PAGE
+        return normalizeBookmarkUrl(raw) ?: START_PAGE
+    }
+
+    private fun applySettings(next: AppSettings) {
+        val prevAdblock = settings.adblockEnabled
+        settings = next
+        storage.saveSettings(next)
+        if (prevAdblock != next.adblockEnabled) {
+            for (tab in tabs) {
+                tab.session.settings.useTrackingProtection = next.adblockEnabled
+                if (!isStartPage(tab.url) && tab.pendingUrl == null) {
+                    tab.session.reload()
+                }
+            }
+        }
+    }
+
+    private fun runFind(tab: BrowserTab, query: String, backwards: Boolean) {
+        if (query.isEmpty()) {
+            tab.session.finder.clear()
+            findMatchLabel = ""
+            return
+        }
+        val flags = if (backwards) {
+            GeckoSession.FINDER_FIND_BACKWARDS
+        } else {
+            GeckoSession.FINDER_FIND_FORWARD
+        }
+        tab.session.finder.find(query, flags).accept({ res ->
+            runOnUiThread {
+                findMatchLabel = if (res != null && res.total > 0) {
+                    "${res.current}/${res.total}"
+                } else {
+                    "0/0"
+                }
+            }
+        })
+    }
+
+    private fun closeFind(tab: BrowserTab) {
+        findOpen = false
+        findQuery = ""
+        findMatchLabel = ""
+        tab.session.finder.clear()
+    }
+
+    private fun createTab(
+        incognito: Boolean,
+        initialUrl: String = START_PAGE,
+        initialTitle: String = "",
+        loadImmediately: Boolean = true,
+    ): BrowserTab {
         val id = nextTabId++
         val sessionSettings = GeckoSessionSettings.Builder()
             .usePrivateMode(incognito)
+            .useTrackingProtection(settings.adblockEnabled)
             .build()
         val session = GeckoSession(sessionSettings)
-        val tab = BrowserTab(id = id, session = session, isIncognito = incognito)
+        val pending = if (!loadImmediately && !isStartPage(initialUrl)) initialUrl else null
+        val tab = BrowserTab(
+            id = id,
+            session = session,
+            isIncognito = incognito,
+            initialUrl = initialUrl,
+            initialTitle = initialTitle,
+            pendingUrl = pending,
+        )
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
@@ -480,6 +816,9 @@ class MainActivity : ComponentActivity() {
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.isLoading = false
                 tab.loadProgress = 0
+                if (success && !isStartPage(tab.url)) {
+                    geckoView?.postDelayed({ captureTabThumbnail(tab) }, 250L)
+                }
             }
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
@@ -497,6 +836,7 @@ class MainActivity : ComponentActivity() {
                         history[idx] = history[idx].copy(title = clean)
                         persistHistory()
                     }
+                    persistSession()
                 }
             }
 
@@ -513,11 +853,15 @@ class MainActivity : ComponentActivity() {
                 hasUserGesture: Boolean,
             ) {
                 val resolved = url.orEmpty()
+                if (tab.pendingUrl != null && isStartPage(resolved)) {
+                    return
+                }
                 tab.url = resolved
-                if (tab.id == activeTabId && !isAddressFocused) {
-                    addressText = unfocusedDisplayUrl(resolved)
+                if (isStartPage(resolved)) {
+                    tab.thumbnail = null
                 }
                 recordHistory(tab, resolved)
+                persistSession()
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
@@ -530,8 +874,15 @@ class MainActivity : ComponentActivity() {
         }
 
         session.open(runtime)
-        session.loadUri(START_PAGE)
+        session.setActive(false)
+        session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+        if (loadImmediately && !isStartPage(initialUrl)) {
+            session.loadUri(initialUrl)
+        } else {
+            session.loadUri(START_PAGE)
+        }
         tabs.add(tab)
+        persistSession()
         return tab
     }
 
@@ -612,9 +963,16 @@ class MainActivity : ComponentActivity() {
     private fun selectTab(id: Long) {
         val target = tabs.firstOrNull { it.id == id } ?: return
         activeTabId = target.id
-        if (!isAddressFocused) {
-            addressText = unfocusedDisplayUrl(target.url)
+        if (findOpen) {
+            closeFind(target)
         }
+        val deferred = target.pendingUrl
+        syncSessionPriorities()
+        if (deferred != null) {
+            target.pendingUrl = null
+            target.session.loadUri(deferred)
+        }
+        persistSession()
     }
 
     private fun closeTab(id: Long) {
@@ -623,7 +981,7 @@ class MainActivity : ComponentActivity() {
         val removed = tabs.removeAt(idx)
 
         if (tabs.isEmpty()) {
-            val replacement = createTab(incognito = false)
+            val replacement = createTab(incognito = false, initialUrl = newTabUrl())
             tabsGridIncognito = false
             selectTab(replacement.id)
         } else if (activeTabId == removed.id) {
@@ -633,7 +991,9 @@ class MainActivity : ComponentActivity() {
             selectTab(next.id)
         }
 
+        removed.thumbnail = null
         disposeSession(removed.session)
+        persistSession()
     }
 
     private fun closeAllTabs(incognito: Boolean) {
@@ -641,7 +1001,7 @@ class MainActivity : ComponentActivity() {
         if (toClose.isEmpty()) return
         tabs.removeAll { it.isIncognito == incognito }
         if (tabs.isEmpty()) {
-            val replacement = createTab(incognito = false)
+            val replacement = createTab(incognito = false, initialUrl = newTabUrl())
             tabsGridIncognito = false
             selectTab(replacement.id)
         } else if (toClose.any { it.id == activeTabId }) {
@@ -650,8 +1010,10 @@ class MainActivity : ComponentActivity() {
             selectTab(next.id)
         }
         for (tab in toClose) {
+            tab.thumbnail = null
             disposeSession(tab.session)
         }
+        persistSession()
     }
 
     private fun disposeSession(session: GeckoSession) {
@@ -667,9 +1029,20 @@ class MainActivity : ComponentActivity() {
 
     private fun recordHistory(tab: BrowserTab, url: String) {
         if (tab.isIncognito || isStartPage(url)) return
-        if (history.firstOrNull()?.url == url) return
-        history.removeAll { it.url == url }
-        history.add(0, HistoryItem(url = url, title = tab.title, visitedAtMs = System.currentTimeMillis()))
+        val key = normalizeTileUrl(url)
+        val existingIdx = history.indexOfFirst { normalizeTileUrl(it.url) == key }
+        val prevCount = if (existingIdx >= 0) history[existingIdx].visitCount else 0
+        if (existingIdx == 0) return
+        if (existingIdx >= 0) history.removeAt(existingIdx)
+        history.add(
+            0,
+            HistoryItem(
+                url = url,
+                title = tab.title,
+                visitedAtMs = System.currentTimeMillis(),
+                visitCount = prevCount + 1,
+            ),
+        )
         if (history.size > 500) {
             history.removeAt(history.lastIndex)
         }
@@ -698,6 +1071,11 @@ class MainActivity : ComponentActivity() {
         ioExecutor.execute { storage.saveBookmarks(snapshot) }
     }
 
+    private fun persistShortcuts() {
+        val snapshot = shortcuts.toList()
+        ioExecutor.execute { storage.saveShortcuts(snapshot) }
+    }
+
     private fun persistHistory() {
         val snapshot = history.toList()
         ioExecutor.execute { storage.saveHistory(snapshot) }
@@ -708,11 +1086,70 @@ class MainActivity : ComponentActivity() {
         ioExecutor.execute { storage.saveDownloads(snapshot) }
     }
 
+    private fun persistSession() {
+        val normalTabs = tabs.filter { !it.isIncognito }
+        val activeIdx = normalTabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+        val snapshot = SavedSession(
+            activeIndex = activeIdx,
+            tabs = normalTabs.map { SavedSessionTab(url = it.url, title = it.title) },
+        )
+        ioExecutor.execute { storage.saveSession(snapshot) }
+    }
+
+    private fun syncSessionPriorities() {
+        for (tab in tabs) {
+            val isActive = tab.id == activeTabId
+            tab.session.setActive(isActive)
+            tab.session.setPriorityHint(
+                if (isActive) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT,
+            )
+        }
+    }
+
+    private fun discardInactiveTabs(clearThumbnails: Boolean) {
+        for (tab in tabs) {
+            if (tab.id == activeTabId) continue
+            if (!isStartPage(tab.url) && tab.pendingUrl == null) {
+                tab.pendingUrl = tab.url
+                tab.isLoading = false
+                tab.loadProgress = 0
+                tab.session.setActive(false)
+                tab.session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+                tab.session.loadUri(START_PAGE)
+            }
+            if (clearThumbnails) {
+                tab.thumbnail = null
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncSessionPriorities()
+    }
+
+    override fun onStop() {
+        persistSession()
+        for (tab in tabs) {
+            tab.session.setActive(false)
+            tab.session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+        }
+        super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            discardInactiveTabs(clearThumbnails = level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        }
+    }
+
     override fun onDestroy() {
         geckoView?.releaseSession()
         geckoView?.tag = null
         geckoView = null
         for (tab in tabs) {
+            tab.thumbnail = null
             tab.session.progressDelegate = null
             tab.session.contentDelegate = null
             tab.session.navigationDelegate = null

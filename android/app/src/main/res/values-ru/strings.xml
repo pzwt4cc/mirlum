@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8" ?>
 <resources>
     <string name="app_name">Mirlum</string>
     <string name="address_placeholder">Поиск или адрес</string>
@@ -11,10 +11,17 @@
     <string name="remove_bookmark">Удалить закладку</string>
     <string name="edit_bookmark">Изменить закладку</string>
     <string name="add_bookmark">Добавить закладку</string>
+    <string name="add_shortcut">Добавить ярлык</string>
+    <string name="edit_shortcut">Изменить ярлык</string>
+    <string name="remove_shortcut">Удалить ярлык</string>
+    <string name="pin_to_home">Закрепить на главной</string>
+    <string name="remove_from_recent">Убрать из последних</string>
+    <string name="open_in_new_tab">Открыть в новой вкладке</string>
     <string name="title_label">Название</string>
     <string name="url_label">Адрес</string>
     <string name="save">Сохранить</string>
     <string name="cancel">Отмена</string>
+    <string name="confirm">Подтвердить</string>
     <string name="delete">Удалить</string>
     <string name="bookmarks">Закладки</string>
     <string name="history">История</string>
@@ -38,15 +45,27 @@
     <string name="no_incognito_tabs">Вкладок инкогнито нет</string>
     <string name="menu">Меню</string>
     <string name="theme">Тема</string>
+    <string
+        name="theme_desc"
+    >Тёмный, светлый графит или тёплая бордовая</string>
     <string name="theme_system">Системная</string>
     <string name="theme_dark">Тёмная</string>
     <string name="theme_light">Светлая</string>
+    <string name="theme_crimson">Бордовая</string>
     <string name="language">Язык</string>
+    <string name="language_desc">Язык интерфейса</string>
     <string name="search_engine">Поисковик</string>
+    <string
+        name="search_engine_desc"
+    >Используется для запросов из адресной строки и главной</string>
     <string name="privacy_data">Данные браузера</string>
     <string name="clear_history">Очистить историю</string>
+    <string name="clear_history_desc">Удалить все сохранённые адреса</string>
     <string name="history_cleared">История очищена</string>
     <string name="clear_cache_cookies">Очистить кэш и куки</string>
+    <string
+        name="clear_cache_desc"
+    >Удалить куки, хранилища сайтов и кэш</string>
     <string name="cache_cookies_cleared">Кэш и куки очищены</string>
     <string name="no_bookmarks">Закладок пока нет</string>
     <string name="no_history">История пока пуста</string>
@@ -55,4 +74,56 @@
     <string name="close">Закрыть</string>
     <string name="add">Добавить</string>
     <string name="edit">Изменить</string>
+    <string name="cat_startup">Запуск</string>
+    <string name="cat_appearance">Внешний вид</string>
+    <string name="cat_protection">Защита</string>
+    <string name="cat_data">Язык и данные</string>
+    <string name="startup_mode">При запуске</string>
+    <string
+        name="startup_mode_desc"
+    >Открывать новую вкладку или восстанавливать сессию</string>
+    <string name="startup_clean">Новая вкладка</string>
+    <string name="startup_restore">Сессия</string>
+    <string name="home_page">Домашняя страница</string>
+    <string
+        name="home_page_desc"
+    >Оставьте пустым для встроенной главной страницы</string>
+    <string name="home_page_placeholder">Встроенная главная</string>
+    <string name="private_browsing">Приватный просмотр</string>
+    <string
+        name="private_browsing_desc"
+    >Открыть вкладку без сохранения истории и куки</string>
+    <string name="newtab_suggestions">Подсказки на главной</string>
+    <string
+        name="newtab_suggestions_desc"
+    >Показывать вкладки, закладки и историю при вводе</string>
+    <string name="group_start_page">Главная страница</string>
+    <string name="shortcuts_source">Источник ярлыков</string>
+    <string
+        name="shortcuts_source_desc"
+    >Какие плитки показывать на главной</string>
+    <string name="mode_custom">Свои</string>
+    <string name="mode_recent">Последние</string>
+    <string name="mode_mixed">Свои + последние</string>
+    <string name="shortcuts_count">Количество плиток</string>
+    <string
+        name="shortcuts_count_desc"
+    >Максимум закреплённых плиток на главной</string>
+    <string name="custom_shortcuts">Закреплённые ярлыки</string>
+    <string name="no_custom_shortcuts">Закреплённых ярлыков пока нет</string>
+    <string name="customize_start_page">Настроить главную</string>
+    <string name="adblock_enabled">Блокировка трекеров</string>
+    <string
+        name="adblock_desc"
+    >Встроенная защита GeckoView от трекеров и рекламы</string>
+    <string name="adblock_on">Вкл</string>
+    <string name="adblock_off">Выкл</string>
+    <string name="find_in_page">Поиск на странице</string>
+    <string name="find_placeholder">Поиск на странице...</string>
+    <string name="suggestion_switch">Перейти</string>
+    <string name="suggestion_bookmark">Закладка</string>
+    <string name="done">Готово</string>
+    <string name="recent">Недавние</string>
+    <string name="search_for">Найти</string>
+    <string name="open_address">Перейти</string>
 </resources>

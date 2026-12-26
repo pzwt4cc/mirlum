@@ -213,6 +213,214 @@ button.mirlum-dialog-btn.is-danger:hover {
 "#;
 
 #[cfg(target_os = "linux")]
+const MENU_CSS_CRIMSON: &[u8] = br#"
+window.mirlum-context-menu,
+window.mirlum-context-menu decoration {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+menu.mirlum-context-menu {
+    background-color: #221d1c;
+    background-image: none;
+    border: 1px solid rgba(235, 229, 218, 0.173);
+    border-radius: 6px;
+    padding: 6px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.mirlum-context-menu menuitem {
+    border-radius: 3px;
+    padding: 5px 10px;
+    margin: 0;
+    font-size: 12px;
+    color: #ebe5da;
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    min-height: 18px;
+}
+.mirlum-context-menu menuitem:hover {
+    background-color: #2f2928;
+    color: #ebe5da;
+}
+.mirlum-context-menu menuitem:disabled,
+.mirlum-context-menu menuitem:disabled label {
+    color: #7d756c;
+}
+.mirlum-context-menu menuitem label {
+    color: inherit;
+    font-size: 12px;
+}
+.mirlum-context-menu separator {
+    background-color: rgba(235, 229, 218, 0.094);
+    min-height: 1px;
+    margin: 4px 6px;
+}
+menu.mirlum-folder-menu {
+    min-width: 240px;
+    border-radius: 10px;
+    padding: 6px;
+    border: 1px solid rgba(235, 229, 218, 0.15);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+}
+menu.mirlum-folder-menu separator {
+    background-color: rgba(235, 229, 218, 0.094);
+    min-height: 1px;
+    margin: 0 6px 4px;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled {
+    padding: 6px 10px 8px;
+    margin: 0;
+    min-height: 18px;
+    background-color: transparent;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header .mirlum-folder-header-title,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-header-title {
+    color: #ebe5da;
+    font-size: 12px;
+    font-weight: 600;
+}
+menu.mirlum-folder-menu menuitem.mirlum-menu-header .mirlum-folder-header-count,
+menu.mirlum-folder-menu menuitem.mirlum-menu-header:disabled .mirlum-folder-header-count {
+    color: #8f867d;
+    font-size: 11px;
+    font-weight: 500;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item {
+    padding: 0 6px 0 10px;
+    margin: 1px 0;
+    min-height: 34px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #e0d9ce;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item label {
+    font-size: 13px;
+    color: inherit;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item:hover {
+    background-color: #2f2928;
+    color: #ebe5da;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item.is-active {
+    background-color: #3a2527;
+    color: #ebe5da;
+    box-shadow: inset 2px 0 0 #c93645;
+}
+menu.mirlum-folder-menu menuitem.mirlum-folder-item.is-active:hover {
+    background-color: #4a2c2f;
+    color: #ffffff;
+}
+menu.mirlum-folder-menu .mirlum-folder-row.is-unloaded {
+    opacity: 0.52;
+}
+menu.mirlum-folder-menu .mirlum-folder-favicon {
+    border-radius: 3px;
+}
+menu.mirlum-folder-menu .mirlum-folder-close-btn {
+    border-radius: 6px;
+    background-color: transparent;
+    padding: 0;
+    opacity: 0.7;
+}
+menu.mirlum-folder-menu .mirlum-folder-close-btn.is-close-hover {
+    background-color: rgba(235, 229, 218, 0.15);
+    opacity: 1;
+}
+menu.mirlum-ui-context-menu {
+    min-width: 196px;
+    border-radius: 8px;
+    padding: 6px;
+    border: 1px solid rgba(235, 229, 218, 0.173);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+menu.mirlum-ui-context-menu separator {
+    background-color: rgba(235, 229, 218, 0.094);
+    min-height: 1px;
+    margin: 4px 6px;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item {
+    padding: 0 10px;
+    min-height: 32px;
+    border-radius: 5px;
+    font-size: 12px;
+    color: #ebe5da;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item label {
+    font-size: 12px;
+    color: inherit;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:hover:not(:disabled) {
+    background-color: #2f2928;
+    color: #ebe5da;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item.is-danger:hover:not(:disabled) {
+    background-color: rgba(201, 54, 69, 0.28);
+    color: #ebe5da;
+}
+menu.mirlum-ui-context-menu menuitem.mirlum-ctx-item:disabled {
+    opacity: 0.45;
+    color: #8f867d;
+}
+window.mirlum-dialog {
+    background-color: #221d1c;
+    color: #ebe5da;
+}
+.mirlum-dialog-card {
+    background-color: #221d1c;
+    border: 1px solid rgba(235, 229, 218, 0.173);
+    border-radius: 10px;
+    padding: 18px 20px 16px;
+}
+.mirlum-dialog-title {
+    color: #ebe5da;
+    font-size: 14px;
+    font-weight: 600;
+}
+.mirlum-dialog-message {
+    color: #b4aba0;
+    font-size: 12px;
+}
+button.mirlum-dialog-btn {
+    background-color: #312a29;
+    background-image: none;
+    border: 1px solid rgba(235, 229, 218, 0.15);
+    border-radius: 6px;
+    color: #ebe5da;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 12px;
+    min-height: 28px;
+    box-shadow: none;
+    text-shadow: none;
+}
+button.mirlum-dialog-btn:hover {
+    background-color: #3d3533;
+    color: #ffffff;
+}
+button.mirlum-dialog-btn.is-muted {
+    background-color: transparent;
+    color: #b4aba0;
+}
+button.mirlum-dialog-btn.is-muted:hover {
+    background-color: #38312f;
+    color: #ebe5da;
+}
+button.mirlum-dialog-btn.is-danger {
+    background-color: rgba(201, 54, 69, 0.22);
+    border-color: rgba(201, 54, 69, 0.5);
+    color: #f4d6d6;
+}
+button.mirlum-dialog-btn.is-danger:hover {
+    background-color: rgba(201, 54, 69, 0.42);
+    color: #ffffff;
+}
+"#;
+
+#[cfg(target_os = "linux")]
 const MENU_CSS_LIGHT: &[u8] = br#"
 window.mirlum-context-menu,
 window.mirlum-context-menu decoration {
@@ -518,6 +726,7 @@ pub(crate) fn apply_theme(theme: Theme) {
     let css = match theme {
         Theme::Dark => MENU_CSS_DARK,
         Theme::Light => MENU_CSS_LIGHT,
+        Theme::Crimson => MENU_CSS_CRIMSON,
     };
     MENU_CSS_PROVIDER.with(|slot| {
         let mut guard = slot.borrow_mut();
@@ -907,6 +1116,7 @@ pub(crate) fn show_folder_popup(
         let (muted_color, close_color) = match theme {
             Theme::Dark => ("#9a9a9a", "#8f8f8f"),
             Theme::Light => ("#666666", "#6a6a6a"),
+            Theme::Crimson => ("#b4aba0", "#9e948a"),
         };
 
         let pointer_cursor = gdk::Cursor::from_name(&ui_view.display(), "pointer");
@@ -1157,6 +1367,7 @@ pub(crate) fn popup_overflow_bookmark_menu(
     let muted_color = match theme {
         Theme::Dark => "#949494",
         Theme::Light => "#666666",
+        Theme::Crimson => "#b4aba0",
     };
     let pointer_cursor = gdk::Cursor::from_name(&ui_view.display(), "pointer");
     let menu = build_menu(ui_view);
@@ -1260,6 +1471,7 @@ pub(crate) fn show_context_menu(
         let (muted_color, text_color) = match theme {
             Theme::Dark => ("#949494", "#eaeaea"),
             Theme::Light => ("#666666", "#1a1a1a"),
+            Theme::Crimson => ("#b4aba0", "#ebe5da"),
         };
         let pointer_cursor = gdk::Cursor::from_name(&ui_view.display(), "pointer");
         let has_checks = items.iter().any(|e| e.checked.is_some());

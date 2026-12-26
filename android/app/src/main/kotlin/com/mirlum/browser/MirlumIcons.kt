@@ -93,6 +93,32 @@ fun ForwardIcon(color: Color, size: Dp = 20.dp) {
 }
 
 @Composable
+fun ChevronUpIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.9f)
+        val p = Path().apply {
+            moveTo(u * 6.5f, u * 14.5f)
+            lineTo(u * 12f, u * 9f)
+            lineTo(u * 17.5f, u * 14.5f)
+        }
+        drawPath(p, color, style = s)
+    }
+}
+
+@Composable
+fun ChevronDownIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.9f)
+        val p = Path().apply {
+            moveTo(u * 6.5f, u * 9.5f)
+            lineTo(u * 12f, u * 15f)
+            lineTo(u * 17.5f, u * 9.5f)
+        }
+        drawPath(p, color, style = s)
+    }
+}
+
+@Composable
 fun ReloadIcon(color: Color, size: Dp = 20.dp) {
     VectorCanvas(size) { u ->
         val s = strokeOf(u, 1.8f)
@@ -283,5 +309,93 @@ fun TrashIcon(color: Color, size: Dp = 17.dp) {
             lineTo(u * 17f, u * 7f)
         }
         drawPath(body, color, style = s)
+    }
+}
+
+@Composable
+fun ShieldIcon(color: Color, size: Dp = 20.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        val p = Path().apply {
+            moveTo(u * 12f, u * 3.5f)
+            lineTo(u * 18.5f, u * 6.2f)
+            lineTo(u * 18.5f, u * 11.8f)
+            cubicTo(u * 18.5f, u * 16.2f, u * 15.6f, u * 19.1f, u * 12f, u * 20.5f)
+            cubicTo(u * 8.4f, u * 19.1f, u * 5.5f, u * 16.2f, u * 5.5f, u * 11.8f)
+            lineTo(u * 5.5f, u * 6.2f)
+            close()
+        }
+        drawPath(p, color, style = s)
+    }
+}
+
+@Composable
+fun CheckIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 2f)
+        val p = Path().apply {
+            moveTo(u * 5.5f, u * 12.5f)
+            lineTo(u * 10f, u * 17f)
+            lineTo(u * 18.5f, u * 7.5f)
+        }
+        drawPath(p, color, style = s)
+    }
+}
+
+@Composable
+fun PinIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        drawLine(color, Offset(u * 9f, u * 4.5f), Offset(u * 15f, u * 4.5f), s.width, s.cap)
+        drawLine(color, Offset(u * 10f, u * 4.5f), Offset(u * 9.5f, u * 11f), s.width, s.cap)
+        drawLine(color, Offset(u * 14f, u * 4.5f), Offset(u * 14.5f, u * 11f), s.width, s.cap)
+        drawLine(color, Offset(u * 7f, u * 11f), Offset(u * 17f, u * 11f), s.width, s.cap)
+        drawLine(color, Offset(u * 12f, u * 11f), Offset(u * 12f, u * 19.5f), s.width, s.cap)
+    }
+}
+
+@Composable
+fun ExternalIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        val box = Path().apply {
+            moveTo(u * 13.5f, u * 5.5f)
+            lineTo(u * 18.5f, u * 5.5f)
+            lineTo(u * 18.5f, u * 10.5f)
+        }
+        drawPath(box, color, style = s)
+        drawLine(color, Offset(u * 11f, u * 13f), Offset(u * 18.2f, u * 5.8f), s.width, s.cap)
+        val frame = Path().apply {
+            moveTo(u * 10f, u * 6.5f)
+            lineTo(u * 6f, u * 6.5f)
+            lineTo(u * 6f, u * 18f)
+            lineTo(u * 17.5f, u * 18f)
+            lineTo(u * 17.5f, u * 14f)
+        }
+        drawPath(frame, color, style = s)
+    }
+}
+
+@Composable
+fun PaletteIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.8f)
+        drawCircle(color, u * 7.5f, Offset(u * 12f, u * 12f), style = s)
+        drawCircle(color, u * 1.4f, Offset(u * 9.5f, u * 9.5f), style = Fill)
+        drawCircle(color, u * 1.4f, Offset(u * 14.5f, u * 9.5f), style = Fill)
+        drawCircle(color, u * 1.4f, Offset(u * 9f, u * 14f), style = Fill)
+        drawCircle(color, u * 1.4f, Offset(u * 14.5f, u * 14.5f), style = Fill)
+    }
+}
+
+@Composable
+fun DatabaseIcon(color: Color, size: Dp = 18.dp) {
+    VectorCanvas(size) { u ->
+        val s = strokeOf(u, 1.7f)
+        drawOval(color, Offset(u * 5.5f, u * 4.5f), Size(u * 13f, u * 4.5f), style = s)
+        drawLine(color, Offset(u * 5.5f, u * 6.75f), Offset(u * 5.5f, u * 17.25f), s.width, s.cap)
+        drawLine(color, Offset(u * 18.5f, u * 6.75f), Offset(u * 18.5f, u * 17.25f), s.width, s.cap)
+        drawArc(color, 0f, 180f, false, Offset(u * 5.5f, u * 9.75f), Size(u * 13f, u * 4.5f), style = s)
+        drawArc(color, 0f, 180f, false, Offset(u * 5.5f, u * 15f), Size(u * 13f, u * 4.5f), style = s)
     }
 }

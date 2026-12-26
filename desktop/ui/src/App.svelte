@@ -46,6 +46,7 @@
     isZoomModified,
     matchesHistoryQuery,
     normalizeBookmarksBarMode,
+    normalizeTheme,
   } from "./lib/utils.js";
 
   let tabBarRef = $state(null);
@@ -135,7 +136,7 @@
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let pageZoom = $derived(nav.zoom ?? 1);
   let lang = $derived(normalizeLang(settings.language));
-  let theme = $derived(settings.theme === "light" ? "light" : "dark");
+  let theme = $derived(normalizeTheme(settings.theme));
   let findBarPosition = $derived(settings.find_bar_position === "bottom" ? "bottom" : "top");
   let bookmarksBarMode = $derived(normalizeBookmarksBarMode(settings.bookmarks_bar_mode));
   let showBookmarksBar = $derived(

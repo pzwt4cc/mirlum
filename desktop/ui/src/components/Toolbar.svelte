@@ -23,6 +23,7 @@
     chromeItemMeta,
     clearTbDrag,
     entryTitle,
+    normalizeTheme,
     formatDownloadStatus,
     hiddenChromeKeys,
     isChromeDrag,
@@ -122,7 +123,7 @@
 
   let isLeft = $derived(settings.tab_position === "left");
   let sidebarWidth = $derived(isLeft ? (settings.sidebar_collapsed ? 52 : 228) : 0);
-  let theme = $derived(settings.theme === "light" ? "light" : "dark");
+  let theme = $derived(normalizeTheme(settings.theme));
   let isEmpty = $derived(toolbarLayout.length === 0);
   let isCollapsed = $derived(!isLeft && !customizing && isEmpty);
   let downloadsAutoHidden = $derived(settings.downloads_button_mode === "auto" && downloads.length === 0);

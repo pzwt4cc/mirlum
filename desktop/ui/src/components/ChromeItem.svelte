@@ -17,6 +17,7 @@
     isBlankUrl,
     isHttpUrl,
     isZoomModified,
+    normalizeTheme,
     resolveToolbarBottom,
   } from "../lib/utils.js";
 
@@ -105,7 +106,7 @@
   let isDownloads = $derived(activeInternalPage === INTERNAL_DOWNLOADS);
   let isLeft = $derived(settings.tab_position === "left");
   let sidebarCollapsed = $derived(isLeft && Boolean(settings.sidebar_collapsed));
-  let theme = $derived(settings.theme === "light" ? "light" : "dark");
+  let theme = $derived(normalizeTheme(settings.theme));
 
   function clearFlashTimer() {
     if (flashTimer !== null) {

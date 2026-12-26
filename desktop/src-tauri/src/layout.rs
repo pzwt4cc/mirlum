@@ -134,6 +134,7 @@ fn theme_bg_css(theme: settings::Theme) -> &'static [u8] {
     match theme {
         settings::Theme::Dark => b"* { background-color: #0f0f0f; background-image: none; }",
         settings::Theme::Light => b"* { background-color: #eeeeec; background-image: none; }",
+        settings::Theme::Crimson => b"* { background-color: #141110; background-image: none; }",
     }
 }
 

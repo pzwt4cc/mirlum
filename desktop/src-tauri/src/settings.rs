@@ -280,6 +280,7 @@ pub enum Theme {
     #[default]
     Dark,
     Light,
+    Crimson,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -361,6 +362,7 @@ where
 {
     deserialize_normalized_str(deserializer, |s| match s {
         Some("light") => Theme::Light,
+        Some("crimson") => Theme::Crimson,
         _ => Theme::Dark,
     })
 }

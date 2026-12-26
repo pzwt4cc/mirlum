@@ -13,6 +13,7 @@
     SUGGESTION_ROW_GAP,
     SUGGESTION_ROW_HEIGHT,
     entryTitle,
+    normalizeTheme,
     resolveHeaderBottom,
     resolveToolbarBottom,
     tabLabel,
@@ -111,7 +112,7 @@
       x,
       y,
       width,
-      theme: theme === "light" ? "light" : "dark",
+      theme: normalizeTheme(theme),
     })
       .then((ok) => {
         if (gen !== nativeGen) {

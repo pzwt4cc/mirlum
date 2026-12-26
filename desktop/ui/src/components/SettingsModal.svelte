@@ -12,6 +12,7 @@
     isZoomModified,
     normalizeBookmarksBarMode,
     normalizeNewTabShortcutsMode,
+    normalizeTheme,
   } from "../lib/utils.js";
 
   let {
@@ -47,6 +48,7 @@
   } = $props();
 
   let lang = $derived(settings.language || "en");
+  let theme = $derived(normalizeTheme(settings.theme));
   let startupMode = $derived(settings.startup_mode === "restore" ? "restore" : "clean");
   let bookmarksBarMode = $derived(normalizeBookmarksBarMode(settings.bookmarks_bar_mode));
   let shortcutsMode = $derived(normalizeNewTabShortcutsMode(settings.new_tab_shortcuts_mode));
@@ -462,18 +464,25 @@
               <div class="segmented" role="group" aria-label={t("theme", lang)}>
                 <button
                   id="settings-theme-dark"
-                  class={["segmented-btn", settings.theme !== "light" && "active"]}
+                  class={["segmented-btn", theme === "dark" && "active"]}
                   type="button"
-                  aria-pressed={settings.theme !== "light"}
+                  aria-pressed={theme === "dark"}
                   onclick={() => onUpdateSetting({ theme: "dark" })}
                 >{t("themeDark", lang)}</button>
                 <button
                   id="settings-theme-light"
-                  class={["segmented-btn", settings.theme === "light" && "active"]}
+                  class={["segmented-btn", theme === "light" && "active"]}
                   type="button"
-                  aria-pressed={settings.theme === "light"}
+                  aria-pressed={theme === "light"}
                   onclick={() => onUpdateSetting({ theme: "light" })}
                 >{t("themeLight", lang)}</button>
+                <button
+                  id="settings-theme-crimson"
+                  class={["segmented-btn", theme === "crimson" && "active"]}
+                  type="button"
+                  aria-pressed={theme === "crimson"}
+                  onclick={() => onUpdateSetting({ theme: "crimson" })}
+                >{t("themeCrimson", lang)}</button>
               </div>
             </div>
           </div>

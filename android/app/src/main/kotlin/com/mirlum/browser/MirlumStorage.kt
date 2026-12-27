@@ -159,7 +159,7 @@ class MirlumStorage(context: Context) {
     private val sessionFile = File(dir, "session.json")
 
     private fun writeAtomic(target: File, content: String) {
-        val tmp = File(dir, "${target.name}.tmp")
+        val tmp = File(dir, "${target.name}.${System.nanoTime()}.tmp")
         tmp.writeText(content, Charsets.UTF_8)
         if (!tmp.renameTo(target)) {
             target.writeText(content, Charsets.UTF_8)
@@ -450,7 +450,7 @@ fun guessMimeType(response: WebResponse): String {
     val header = response.headers.entries.firstOrNull {
         it.key.equals("content-type", ignoreCase = true)
     }?.value.orEmpty()
-    val clean = header.substringBefore(';').trim()
+    val clean = header.substringBefore(';').trim().lowercase(Locale.ROOT)
     return clean.ifBlank { "application/octet-stream" }
 }
 
@@ -473,8 +473,8 @@ fun saveWebResponseToDisk(
             ?: error("MediaStore insert failed")
         var total = 0L
         try {
-            resolver.openOutputStream(uri)?.use { out ->
-                input.use { src ->
+            input.use { src ->
+                resolver.openOutputStream(uri)?.use { out ->
                     val buf = ByteArray(8192)
                     while (true) {
                         val n = src.read(buf)
@@ -482,8 +482,8 @@ fun saveWebResponseToDisk(
                         out.write(buf, 0, n)
                         total += n
                     }
-                }
-            } ?: error("Cannot open output stream")
+                } ?: error("Cannot open output stream")
+            }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -496,20 +496,34 @@ fun saveWebResponseToDisk(
         val dlDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: File(context.filesDir, "downloads")
         dlDir.mkdirs()
-        val dest = File(dlDir, fileName)
-        var total = 0L
-        input.use { src ->
-            FileOutputStream(dest).use { out ->
-                val buf = ByteArray(8192)
-                while (true) {
-                    val n = src.read(buf)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    total += n
-                }
+        var dest = File(dlDir, fileName)
+        if (dest.exists()) {
+            val base = dest.nameWithoutExtension
+            val ext = dest.extension.let { if (it.isNotEmpty()) ".$it" else "" }
+            var idx = 1
+            while (dest.exists()) {
+                dest = File(dlDir, "$base ($idx)$ext")
+                idx++
             }
         }
-        return Uri.fromFile(dest).toString() to total
+        var total = 0L
+        try {
+            input.use { src ->
+                FileOutputStream(dest).use { out ->
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = src.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                    }
+                }
+            }
+            return Uri.fromFile(dest).toString() to total
+        } catch (t: Throwable) {
+            dest.delete()
+            throw t
+        }
     }
 }
 

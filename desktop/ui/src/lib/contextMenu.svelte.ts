@@ -22,6 +22,7 @@ let menuGen = 0;
 let htmlMenuGen = 0;
 const nativeActions = new Map<number, () => void | Promise<void>>();
 let nativeOnClose: (() => void) | null = null;
+let htmlOnClose: (() => void) | null = null;
 const htmlOverlayHold = createOverlayHold(() =>
   finishHtmlContextMenuClose(htmlMenuGen),
 );
@@ -65,9 +66,9 @@ function ensureNativeListeners() {
 }
 
 function estimateMenuHeight(items: ContextMenuItem[]): number {
-  let height = 16;
+  let height = 24;
   for (const item of items) {
-    height += item.type === "separator" ? 9 : 28;
+    height += item.type === "separator" ? 9 : 32;
   }
   return height + 16;
 }
@@ -90,6 +91,7 @@ function openHtmlContextMenu(
   contextMenuState.items = items;
   contextMenuState.preserveFocus = Boolean(options.preserveFocus);
   contextMenuState.overlayHeight = overlayHeight;
+  htmlOnClose = options.onClose ?? null;
 }
 
 export function openContextMenu(
@@ -171,8 +173,11 @@ export function closeContextMenu(): boolean {
     closed = true;
   }
   if (!contextMenuState.open) return closed;
+  const onClose = htmlOnClose;
+  htmlOnClose = null;
   contextMenuState.open = false;
   contextMenuState.preserveFocus = false;
   htmlOverlayHold.release(160);
+  onClose?.();
   return true;
 }

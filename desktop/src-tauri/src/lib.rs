@@ -23,7 +23,8 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
-use commands::{go_back, go_forward, open_incognito_window, reload, tab_close, tab_create, tab_cycle, tab_reopen_closed, tab_select_index, toggle_devtools, zoom_adjust};
+#[cfg(target_os = "linux")]
+use commands::{go_back, go_forward, open_incognito_window, reload, tab_close_sync, tab_cycle_sync, tab_create_sync, tab_reopen_closed_sync, tab_select_index_sync, toggle_devtools, zoom_adjust};
 #[cfg(target_os = "linux")]
 use layout::cache_native_webview;
 #[cfg(not(target_os = "linux"))]
@@ -78,6 +79,13 @@ fn theme_bg_color(theme: settings::Theme) -> Color {
         settings::Theme::Light => LIGHT_BG_COLOR,
         settings::Theme::Crimson => CRIMSON_BG_COLOR,
     }
+}
+
+#[cfg(target_os = "windows")]
+fn webview2_data_dir(app: &AppHandle) -> Option<PathBuf> {
+    let dir = app.path().app_local_data_dir().ok()?.join("webview2");
+    let _ = std::fs::create_dir_all(&dir);
+    Some(dir)
 }
 const INITIAL_NAV_TIMEOUT: Duration = Duration::from_secs(8);
 pub(crate) const MANIFEST_FILE: &str = "manifest.tsv";
@@ -1199,8 +1207,14 @@ pub(crate) fn create_tab_webview(
     let title_app = app.clone();
     let nav_label = label.clone();
 
+    let tab_theme = app
+        .state::<SettingsState>()
+        .0
+        .lock()
+        .map(|store| store.get().theme)
+        .unwrap_or(settings::Theme::Dark);
     let mut builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(blank))
-        .background_color(BG_COLOR)
+        .background_color(theme_bg_color(tab_theme))
         .on_navigation(move |next_url| {
             let next = next_url.as_str();
             if next == "about:blank" {
@@ -1233,6 +1247,10 @@ pub(crate) fn create_tab_webview(
         .on_document_title_changed(move |_wv, title| {
             update_tab_title(&title_app, tab_id, title);
         });
+    #[cfg(target_os = "windows")]
+    if let Some(dir) = webview2_data_dir(app) {
+        builder = builder.data_directory(dir);
+    }
     if is_incognito(app) {
         builder = builder.incognito(true);
     }
@@ -1366,7 +1384,7 @@ pub(crate) fn create_tab_webview(
                     if target_uri.starts_with("http://") || target_uri.starts_with("https://") {
                         let next_app = app_for_create.clone();
                         glib::idle_add_local_once(move || {
-                            let _ = tab_create(next_app, Some(target_uri), None);
+                            let _ = commands::tab_create_sync(next_app, Some(target_uri), None);
                         });
                     }
                 }
@@ -1644,18 +1662,18 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
         let app_handle = app.clone();
         match action {
             ShortcutAction::NewTab => {
-                let _ = tab_create(app_handle, None, None);
+                let _ = tab_create_sync(app_handle, None, None);
             }
             ShortcutAction::CloseTab => {
                 if let Some(id) = active_tab_id(&app_handle) {
-                    let _ = tab_close(app_handle, id);
+                    let _ = tab_close_sync(app_handle, id);
                 }
             }
             ShortcutAction::CycleTab(forward) => {
-                let _ = tab_cycle(app_handle, forward);
+                let _ = tab_cycle_sync(app_handle, forward);
             }
             ShortcutAction::SelectTab(index) => {
-                let _ = tab_select_index(app_handle, index);
+                let _ = tab_select_index_sync(app_handle, index);
             }
             ShortcutAction::FocusAddress => focus_address(&app_handle),
             ShortcutAction::Find => focus_find(&app_handle),
@@ -1666,7 +1684,7 @@ fn attach_shortcuts(window: &Window, app: AppHandle) {
                 let _ = reload(app_handle);
             }
             ShortcutAction::ReopenClosed => {
-                let _ = tab_reopen_closed(app_handle);
+                let _ = tab_reopen_closed_sync(app_handle);
             }
             ShortcutAction::GoBack => {
                 let _ = go_back(app_handle);
@@ -1829,8 +1847,13 @@ pub fn run() {
                 .build()?;
 
             let layout = logical_layout(app.handle(), &window);
-            let ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
+            #[allow(unused_mut)]
+            let mut ui_builder = WebviewBuilder::new(UI_LABEL, WebviewUrl::App("index.html".into()))
                 .background_color(theme_bg_color(initial_theme));
+            #[cfg(target_os = "windows")]
+            if let Some(dir) = webview2_data_dir(app.handle()) {
+                ui_builder = ui_builder.data_directory(dir);
+            }
 
             let ui_webview = window.add_child(
                 ui_builder,
@@ -1863,7 +1886,7 @@ pub fn run() {
                 match event {
                     WindowEvent::Resized(size) => {
                         #[cfg(not(target_os = "linux"))]
-                        {
+                        if size.width > 0 && size.height > 0 {
                             let logical = size.to_logical::<f64>(normalize_scale(&win));
                             sync_layout_for_size(&app_handle, &win, logical.width, logical.height);
                         }

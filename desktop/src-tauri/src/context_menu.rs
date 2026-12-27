@@ -822,7 +822,7 @@ fn search_selection(view: &webkit2gtk::WebView, app: &AppHandle) {
                 let target = url.to_string();
                 let next_app = app_clone.clone();
                 glib::idle_add_local_once(move || {
-                    let _ = crate::commands::tab_create(next_app, Some(target), None);
+                    let _ = crate::commands::tab_create_sync(next_app, Some(target), None);
                 });
             }
         },
@@ -1813,7 +1813,7 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
                 let next_app = app_new.clone();
                 let target = uri_new.clone();
                 glib::idle_add_local_once(move || {
-                    let _ = crate::commands::tab_create(next_app, Some(target), None);
+                    let _ = crate::commands::tab_create_sync(next_app, Some(target), None);
                 });
             });
             let wv_open = wv.clone();
@@ -1844,7 +1844,7 @@ pub(crate) fn attach(view: &webkit2gtk::WebView, app: AppHandle) {
                 let next_app = app_img.clone();
                 let target = uri_new.clone();
                 glib::idle_add_local_once(move || {
-                    let _ = crate::commands::tab_create(next_app, Some(target), None);
+                    let _ = crate::commands::tab_create_sync(next_app, Some(target), None);
                 });
             });
             let uri_copy = uri.clone();

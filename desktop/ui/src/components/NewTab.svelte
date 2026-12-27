@@ -75,6 +75,10 @@
     if (isContextMenuOpen()) {
       return false;
     }
+    if (showCustomize) {
+      showCustomize = false;
+      return true;
+    }
     if (showForm) {
       hideShortcutForm();
       return true;

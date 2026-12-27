@@ -78,7 +78,7 @@
     }}
     oncontextmenu={(event) => event.preventDefault()}
   >
-    {#each contextMenuState.items as item, idx (`${item.type || "item"}-${item.id || item.label || idx}`)}
+    {#each contextMenuState.items as item, idx (`${item.type || "item"}-${item.id || item.label || ""}-${idx}`)}
       {#if item.type === "separator"}
         <div class="ctx-divider" role="separator"></div>
       {:else}

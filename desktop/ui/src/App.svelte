@@ -82,6 +82,7 @@
   let customizingToolbar = $state(false);
   let customizeOverlayActive = $state(false);
   let customizeOverlayHeight = $state(CUSTOMIZE_OVERLAY_HEIGHT);
+  let bookmarksOverflowOverlayHeight = 0;
 
   const findOverlayHold = createOverlayHold(() => {
     if (!findOpen) {
@@ -264,6 +265,7 @@
     if (historyOverlayActive) height = Math.max(height, historyOverlayHeight);
     if (downloadsOverlayActive) height = Math.max(height, downloadsOverlayHeight);
     if (customizeOverlayActive) height = Math.max(height, customizeOverlayHeight);
+    if (bookmarksOverflowOverlayHeight > 0) height = Math.max(height, bookmarksOverflowOverlayHeight);
     if (ctxH > 0) height = Math.max(height, ctxH);
     if (menuOpen && settings.tab_position === "top") height = Math.max(height, MENU_OVERLAY_HEIGHT);
     if (zoomOverlayActive && zoomOverlayHeight > 0) height = Math.max(height, zoomOverlayHeight);
@@ -486,13 +488,13 @@
     const now = Date.now();
     if (now - escapeHandledAt < 50) return false;
     escapeHandledAt = now;
+    if (closeContextMenu()) {
+      return true;
+    }
     if (settingsRef?.handleEscape()) return true;
     if (newTabRef?.handleEscape()) return true;
     if (bookmarksBarRef?.handleEscape()) return true;
     if (tabBarRef?.handleEscape()) return true;
-    if (closeContextMenu()) {
-      return true;
-    }
     if (toolbarRef?.closeDownloadsPopup()) {
       return true;
     }
@@ -576,7 +578,9 @@
       (!event.ctrlKey && !event.altKey && !event.shiftKey && event.key === "F5")
     ) {
       event.preventDefault();
-      navStore.update((prev) => ({ ...prev, loading: true }));
+      if (isHttpUrl(nav.url)) {
+        navStore.update((prev) => ({ ...prev, loading: true }));
+      }
       invoke("reload").catch(() => navStore.update((prev) => ({ ...prev, loading: false })));
     } else if (alt && event.key === "ArrowLeft") {
       event.preventDefault();
@@ -1013,7 +1017,7 @@
     {tabs}
     {lang}
     {theme}
-    needsMenuOverlay={settings.tab_position === "top"}
+    needsMenuOverlay={true}
     canBookmarkCurrent={isHttpUrl(nav.url) && !library.bookmarks.some((b) => b.url === nav.url)}
     bind:this={bookmarksBarRef}
     onOpenUrl={openUrl}
@@ -1033,6 +1037,12 @@
       invoke("bookmark_remove", { url }).then(applyLibraryState).catch(() => {});
     }}
     onHideBookmarksBar={() => updateSetting({ bookmarks_bar_mode: "hidden" })}
+    onOverflowOverlayChange={(h) => {
+      if (bookmarksOverflowOverlayHeight !== h) {
+        bookmarksOverflowOverlayHeight = h;
+        syncOverlayHeight();
+      }
+    }}
   />
 
   {#if findOpen}

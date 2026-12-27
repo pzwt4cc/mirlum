@@ -3,13 +3,13 @@ name: Desktop Windows Build
 on:
   push:
     branches: [main, dev]
-    tags: ['v*']
+    tags: ["v*"]
     paths:
-      - 'desktop/**'
-      - '.github/workflows/desktop-windows.yml'
+      - "desktop/**"
+      - ".github/workflows/desktop-windows.yml"
   pull_request:
     paths:
-      - 'desktop/**'
+      - "desktop/**"
   workflow_dispatch:
 
 permissions:
@@ -34,16 +34,14 @@ jobs:
         with:
           workspaces: desktop/src-tauri
 
-      - name: Build frontend
-        run: |
-          npm --prefix desktop/ui ci
-          npm --prefix desktop/ui run build
+      - name: Install frontend dependencies
+        run: npm --prefix desktop/ui ci
 
-      - name: Build Rust binary
-        run: |
-          cargo build --release --locked --manifest-path desktop/src-tauri/Cargo.toml
+      - name: Build Windows binary and MSI installer
+        run: npx --yes @tauri-apps/cli@2 build --bundles msi -- --locked
+        working-directory: desktop/src-tauri
 
-      - name: Package zip
+      - name: Package MSI and portable zip
         id: pkg
         shell: pwsh
         run: |
@@ -53,30 +51,37 @@ jobs:
             $CargoToml = Get-Content desktop/src-tauri/Cargo.toml
             $Version = ($CargoToml | Select-String -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
           }
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+
+          $MsiFiles = Get-ChildItem -Path "desktop/src-tauri/target/release/bundle/msi/*.msi"
+          if ($MsiFiles.Count -eq 0) {
+            throw "No MSI installers produced."
+          }
+          foreach ($Msi in $MsiFiles) {
+            $Dest = "dist-windows/$($Msi.Name)"
+            Copy-Item $Msi.FullName $Dest -Force
+            $Hash = (Get-FileHash -Path $Dest -Algorithm SHA256).Hash.ToLower()
+            "$Hash  $($Msi.Name)" | Set-Content -Path "$Dest.sha256" -Encoding ascii
+          }
+
           $Stage = "mirlum-$Version-windows-x86_64"
-          $Archive = "$Stage.zip"
+          $Archive = "dist-windows/$Stage.zip"
           New-Item -ItemType Directory -Force -Path $Stage | Out-Null
           Copy-Item desktop/src-tauri/target/release/mirlum.exe "$Stage/mirlum.exe"
           Copy-Item LICENSE "$Stage/LICENSE"
           Compress-Archive -Path $Stage -DestinationPath $Archive -Force
           $Hash = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLower()
-          "$Hash  $Archive" | Set-Content -Path "$Archive.sha256" -Encoding ascii
-          "archive=$Archive" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "checksum=$Archive.sha256" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "$Hash  $Stage.zip" | Set-Content -Path "$Archive.sha256" -Encoding ascii
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: mirlum-windows-x86_64
-          path: |
-            ${{ steps.pkg.outputs.archive }}
-            ${{ steps.pkg.outputs.checksum }}
+          path: dist-windows/*
 
       - name: Attach to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            ${{ steps.pkg.outputs.archive }}
-            ${{ steps.pkg.outputs.checksum }}
+          files: dist-windows/*
           generate_release_notes: true

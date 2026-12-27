@@ -53,6 +53,7 @@
     onRemoveBookmark?: (url: string) => void;
     onReorderBookmark?: (url: string, toIndex: number) => Promise<unknown> | void;
     onHideBookmarksBar?: () => void;
+    onOverflowOverlayChange?: (height: number) => void;
   }
 
   let {
@@ -69,6 +70,7 @@
     onRemoveBookmark = () => {},
     onReorderBookmark = () => {},
     onHideBookmarksBar = () => {},
+    onOverflowOverlayChange = () => {},
   }: Props = $props();
 
   let barEl = $state<HTMLDivElement | null>(null);
@@ -76,6 +78,17 @@
   let measureEl = $state<HTMLDivElement | null>(null);
   let overflowBtnEl = $state<HTMLButtonElement | null>(null);
   let fallbackPopupEl = $state<HTMLDivElement | null>(null);
+
+  $effect(() => {
+    const active = overflowOpen && nativeOverflowSupported === false && overflowItems.length > 0;
+    if (!active) {
+      onOverflowOverlayChange(0);
+      return;
+    }
+    const measured = fallbackPopupEl ? fallbackPopupEl.offsetHeight + 16 : 0;
+    const estimated = Math.min(356, overflowItems.length * 32 + 24);
+    onOverflowOverlayChange(Math.max(measured, estimated));
+  });
 
   let failedFavicons = $state<Record<string, boolean>>({});
   let renamingUrl = $state<string | null>(null);

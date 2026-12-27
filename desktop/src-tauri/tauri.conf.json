@@ -15,7 +15,17 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "msi"
+    ],
+    "publisher": "Mirlum",
+    "copyright": "Copyright (c) 2026 pzwt4cc",
+    "category": "Utility",
+    "license": "MIT",
+    "licenseFile": "../../LICENSE",
+    "shortDescription": "Minimalist privacy-focused browser",
+    "longDescription": "Mirlum is a fast, minimalist desktop web browser with built-in ad and tracker blocking.",
     "icon": [
       "icons/icon.png",
       "icons/32x32.png",
@@ -23,6 +33,21 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "wix": {
+        "upgradeCode": "26ceb456-e846-590a-be46-7c5750132b6d",
+        "language": [
+          "en-US",
+          "ru-RU"
+        ],
+        "bannerPath": "wix/banner.bmp",
+        "dialogImagePath": "wix/dialog.bmp"
+      }
+    }
   }
 }

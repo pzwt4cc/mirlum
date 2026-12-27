@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var runtime: GeckoRuntime
     private lateinit var storage: MirlumStorage
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var restoringSession = false
 
     private var geckoView: GeckoView? = null
     private var nextTabId = 1L
@@ -107,19 +108,25 @@ class MainActivity : ComponentActivity() {
 
         val savedSession = if (settings.startupMode == StartupMode.RESTORE) storage.loadSession() else SavedSession()
         if (savedSession.tabs.isNotEmpty()) {
-            val activeIdx = savedSession.activeIndex.coerceIn(0, savedSession.tabs.lastIndex)
-            savedSession.tabs.forEachIndexed { idx, entry ->
-                val isActive = idx == activeIdx
-                val tab = createTab(
-                    incognito = false,
-                    initialUrl = entry.url,
-                    initialTitle = entry.title,
-                    loadImmediately = isActive,
-                )
-                if (isActive) {
-                    activeTabId = tab.id
+            restoringSession = true
+            try {
+                val activeIdx = savedSession.activeIndex.coerceIn(0, savedSession.tabs.lastIndex)
+                savedSession.tabs.forEachIndexed { idx, entry ->
+                    val isActive = idx == activeIdx
+                    val tab = createTab(
+                        incognito = false,
+                        initialUrl = entry.url,
+                        initialTitle = entry.title,
+                        loadImmediately = isActive,
+                    )
+                    if (isActive) {
+                        activeTabId = tab.id
+                    }
                 }
+            } finally {
+                restoringSession = false
             }
+            persistSession()
         } else {
             val initialTab = createTab(incognito = false, initialUrl = newTabUrl())
             activeTabId = initialTab.id
@@ -767,12 +774,14 @@ class MainActivity : ComponentActivity() {
         } else {
             GeckoSession.FINDER_FIND_FORWARD
         }
+        val expectedQuery = query
         tab.session.finder.find(query, flags).accept({ res ->
             runOnUiThread {
-                findMatchLabel = if (res != null && res.total > 0) {
-                    "${res.current}/${res.total}"
-                } else {
-                    "0/0"
+                if (!findOpen || tab.id != activeTabId || findQuery != expectedQuery) return@runOnUiThread
+                findMatchLabel = when {
+                    res != null && res.found && res.total > 0 -> "${res.current}/${res.total}"
+                    res != null && res.found -> "${res.current}"
+                    else -> "0/0"
                 }
             }
         })
@@ -811,6 +820,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageStart(session: GeckoSession, url: String) {
                 tab.isLoading = true
                 tab.loadProgress = 0
+                tab.title = ""
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
@@ -841,7 +851,11 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                handleDownload(response)
+                if (!tab.isIncognito) {
+                    handleDownload(response)
+                } else {
+                    response.body?.close()
+                }
             }
         }
 
@@ -962,9 +976,10 @@ class MainActivity : ComponentActivity() {
 
     private fun selectTab(id: Long) {
         val target = tabs.firstOrNull { it.id == id } ?: return
+        val prev = tabs.firstOrNull { it.id == activeTabId }
         activeTabId = target.id
         if (findOpen) {
-            closeFind(target)
+            closeFind(prev ?: target)
         }
         val deferred = target.pendingUrl
         syncSessionPriorities()
@@ -1032,7 +1047,6 @@ class MainActivity : ComponentActivity() {
         val key = normalizeTileUrl(url)
         val existingIdx = history.indexOfFirst { normalizeTileUrl(it.url) == key }
         val prevCount = if (existingIdx >= 0) history[existingIdx].visitCount else 0
-        if (existingIdx == 0) return
         if (existingIdx >= 0) history.removeAt(existingIdx)
         history.add(
             0,
@@ -1087,6 +1101,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun persistSession() {
+        if (restoringSession) return
         val normalTabs = tabs.filter { !it.isIncognito }
         val activeIdx = normalTabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
         val snapshot = SavedSession(

@@ -54,11 +54,11 @@
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) openMenu();
-      else highlighted = (highlighted + 1) % options.length;
+      else if (options.length) highlighted = (highlighted + 1) % options.length;
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       if (!open) openMenu();
-      else highlighted = highlighted <= 0 ? options.length - 1 : highlighted - 1;
+      else if (options.length) highlighted = highlighted <= 0 ? options.length - 1 : highlighted - 1;
     } else if (event.key === "Enter" || event.key === " ") {
       if (open && highlighted >= 0 && options[highlighted]) {
         event.preventDefault();

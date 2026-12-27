@@ -322,6 +322,18 @@
     max-width: calc(100% - 76px);
 }
 
+.chrome[data-bookmarks-bar="true"] .newtab-customize-drawer {
+    top: 112px;
+}
+
+.chrome[data-toolbar-empty="true"][data-bookmarks-bar="true"] .newtab-customize-drawer {
+    top: 68px;
+}
+
+.chrome[data-tab-position="left"][data-bookmarks-bar="true"] .newtab-customize-drawer {
+    top: 76px;
+}
+
 .newtab-drawer-header {
     display: flex;
     align-items: center;

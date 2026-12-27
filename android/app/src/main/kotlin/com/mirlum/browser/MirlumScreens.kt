@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -323,7 +324,7 @@ fun HistoryScreen(
                             ),
                         )
                     }
-                    items(entries, key = { "${it.url}_${it.visitedAtMs}" }) { item ->
+                    itemsIndexed(entries, key = { index, it -> "${it.url}_${it.visitedAtMs}_$index" }) { _, item ->
                         val host = extractHost(item.url)
                         val shape = RoundedCornerShape(12.dp)
                         Row(
@@ -1384,12 +1385,15 @@ private fun formatDateHeader(timestampMs: Long, today: String, yesterday: String
     val cal = Calendar.getInstance()
     val nowYear = cal.get(Calendar.YEAR)
     val nowDay = cal.get(Calendar.DAY_OF_YEAR)
+    val yestCal = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val yestYear = yestCal.get(Calendar.YEAR)
+    val yestDay = yestCal.get(Calendar.DAY_OF_YEAR)
     cal.timeInMillis = timestampMs
     val y = cal.get(Calendar.YEAR)
     val d = cal.get(Calendar.DAY_OF_YEAR)
     return when {
         y == nowYear && d == nowDay -> today
-        y == nowYear && d == nowDay - 1 -> yesterday
+        y == yestYear && d == yestDay -> yesterday
         else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(timestampMs))
     }
 }

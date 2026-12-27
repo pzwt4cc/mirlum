@@ -7,7 +7,7 @@
   import { t } from "../lib/i18n";
   import { fly } from "svelte/transition";
   import { createOverlayHold, easeOutExpo, motionDuration, popover } from "../lib/motion.js";
-  import { closeContextMenu, openContextMenu } from "../lib/contextMenu.svelte.ts";
+  import { closeContextMenu, isContextMenuOpen, openContextMenu } from "../lib/contextMenu.svelte.ts";
   import {
     INTERNAL_BOOKMARKS,
     INTERNAL_DOWNLOADS,
@@ -428,7 +428,7 @@
         }
       );
     }
-    openContextMenu(event, items, { needsOverlay: tabPosition === "top" });
+    openContextMenu(event, items, { needsOverlay: true });
   }
 
   function openFolderContextMenu(folder, event) {
@@ -468,11 +468,17 @@
               cancelLabel: t("cancel", lang),
               keepTabsLabel: t("deleteFolderOnly", lang),
               deleteTabsLabel: t("deleteFolderWithTabs", lang),
-            }).catch(() => {});
+            })
+              .then((handled) => {
+                if (!handled && window.confirm(`${t("deleteFolderTitle", lang)}\n\n${message}`)) {
+                  invoke("folder_delete", { id: folder.id, deleteTabs: false }).catch(() => {});
+                }
+              })
+              .catch(() => {});
           },
         },
       ],
-      { needsOverlay: tabPosition === "top" }
+      { needsOverlay: true }
     );
   }
 
@@ -510,7 +516,7 @@
         } else {
           nativeFolderMenuOpen = false;
           folderDropdownPos = {
-            x: Math.max(8, Math.min(rect.left, window.innerWidth - 220)),
+            x: Math.max(8, Math.min(rect.left, window.innerWidth - 248)),
             y: rect.bottom + 4,
           };
           openFolderId = fid;
@@ -814,7 +820,10 @@
         finishFolderRename(folder.id, false);
       }
     }}
-    onblur={() => finishFolderRename(folder.id, true)}
+    onblur={() => {
+      if (isContextMenuOpen()) return;
+      finishFolderRename(folder.id, true);
+    }}
   />
 {/snippet}
 

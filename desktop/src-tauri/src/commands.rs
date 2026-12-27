@@ -36,6 +36,23 @@ const WM_SESSION_VARS: &[&str] = &[
 const TILING_WMS: &[&str] = &[
     "hyprland", "sway", "i3", "bspwm", "awesome", "dwm", "river", "niri", "umbriel",
 ];
+// On Windows, sync #[tauri::command] handlers run inside WebView2's WebMessageReceived
+// callback where Window::add_child (CreateCoreWebView2Controller + nested message pump) deadlocks.
+async fn run_tab_cmd<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    #[cfg(target_os = "windows")]
+    {
+        tauri::async_runtime::spawn_blocking(f)
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        f()
+    }
+}
+
 fn detect_window_controls_mode(is_windows: bool, envs: &[(&str, &str)]) -> &'static str {
     if is_windows {
         return "full";
@@ -546,7 +563,11 @@ pub(crate) fn get_tabs_state(app: AppHandle) -> Result<tabs::TabsSnapshot, Strin
 }
 
 #[tauri::command]
-pub(crate) fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<u64>) -> Result<u64, String> {
+pub(crate) async fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<u64>) -> Result<u64, String> {
+    run_tab_cmd(move || tab_create_sync(app, url, folder_id)).await
+}
+
+pub(crate) fn tab_create_sync(app: AppHandle, url: Option<String>, folder_id: Option<u64>) -> Result<u64, String> {
     let window = app
         .get_window(WINDOW_LABEL)
         .ok_or_else(|| "window not found".to_string())?;
@@ -572,14 +593,18 @@ pub(crate) fn tab_create(app: AppHandle, url: Option<String>, folder_id: Option<
         return Ok(new_id);
     }
     if let Some(raw) = url {
-        navigate(app, raw)?;
+        navigate_sync(app, raw)?;
     }
     Ok(new_id)
 }
 
 
 #[tauri::command]
-pub(crate) fn tab_select_index(app: AppHandle, index: usize) -> Result<(), String> {
+pub(crate) async fn tab_select_index(app: AppHandle, index: usize) -> Result<(), String> {
+    run_tab_cmd(move || tab_select_index_sync(app, index)).await
+}
+
+pub(crate) fn tab_select_index_sync(app: AppHandle, index: usize) -> Result<(), String> {
     let next_id = app
         .state::<TabsState>()
         .0
@@ -804,14 +829,18 @@ pub(crate) fn stop_loading(app: AppHandle) -> Result<(), String> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = content;
+        let _ = content.eval("window.stop()");
     }
     set_tab_loading(&app, tab_id, false);
     Ok(())
 }
 
 #[tauri::command]
-pub(crate) fn tab_cycle(app: AppHandle, forward: bool) -> Result<(), String> {
+pub(crate) async fn tab_cycle(app: AppHandle, forward: bool) -> Result<(), String> {
+    run_tab_cmd(move || tab_cycle_sync(app, forward)).await
+}
+
+pub(crate) fn tab_cycle_sync(app: AppHandle, forward: bool) -> Result<(), String> {
     let next_id = app
         .state::<TabsState>()
         .0
@@ -830,7 +859,11 @@ pub(crate) fn tab_cycle(app: AppHandle, forward: bool) -> Result<(), String> {
 
 
 #[tauri::command]
-pub(crate) fn tab_switch(app: AppHandle, id: u64) -> Result<(), String> {
+pub(crate) async fn tab_switch(app: AppHandle, id: u64) -> Result<(), String> {
+    run_tab_cmd(move || tab_switch_sync(app, id)).await
+}
+
+pub(crate) fn tab_switch_sync(app: AppHandle, id: u64) -> Result<(), String> {
     let switched = app
         .state::<TabsState>()
         .0
@@ -1073,7 +1106,11 @@ pub(crate) fn set_bookmarks_overflow_drop_hint(app: AppHandle, active: bool, x: 
 }
 
 #[tauri::command]
-pub(crate) fn folder_delete(app: AppHandle, id: u64, delete_tabs: Option<bool>) -> Result<(), String> {
+pub(crate) async fn folder_delete(app: AppHandle, id: u64, delete_tabs: Option<bool>) -> Result<(), String> {
+    run_tab_cmd(move || folder_delete_sync(app, id, delete_tabs)).await
+}
+
+pub(crate) fn folder_delete_sync(app: AppHandle, id: u64, delete_tabs: Option<bool>) -> Result<(), String> {
     let deleted = app
         .state::<TabsState>()
         .0
@@ -1116,7 +1153,7 @@ pub(crate) fn folder_delete_dialog(
         delete_tabs_label,
         move |choice| {
             if let Some(delete_tabs) = choice {
-                let _ = folder_delete(app_for_cb, id, Some(delete_tabs));
+                let _ = folder_delete_sync(app_for_cb, id, Some(delete_tabs));
             }
         },
     )
@@ -1179,7 +1216,11 @@ pub(crate) fn tab_toggle_pin(app: AppHandle, id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn tab_duplicate(app: AppHandle, id: u64) -> Result<(), String> {
+pub(crate) async fn tab_duplicate(app: AppHandle, id: u64) -> Result<(), String> {
+    run_tab_cmd(move || tab_duplicate_sync(app, id)).await
+}
+
+pub(crate) fn tab_duplicate_sync(app: AppHandle, id: u64) -> Result<(), String> {
     let dup_info = app
         .state::<TabsState>()
         .0
@@ -1190,12 +1231,16 @@ pub(crate) fn tab_duplicate(app: AppHandle, id: u64) -> Result<(), String> {
         return Ok(());
     };
     let target = if url.is_empty() { None } else { Some(url) };
-    let _ = tab_create(app, target, folder_id)?;
+    let _ = tab_create_sync(app, target, folder_id)?;
     Ok(())
 }
 
 #[tauri::command]
-pub(crate) fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
+pub(crate) async fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
+    run_tab_cmd(move || tab_reopen_closed_sync(app)).await
+}
+
+pub(crate) fn tab_reopen_closed_sync(app: AppHandle) -> Result<(), String> {
     let reopened = app
         .state::<TabsState>()
         .0
@@ -1206,7 +1251,7 @@ pub(crate) fn tab_reopen_closed(app: AppHandle) -> Result<(), String> {
         return Ok(());
     };
     if !tab.url.is_empty() {
-        navigate(app, tab.url)?;
+        navigate_sync(app, tab.url)?;
     } else {
         let next_zoom = saved_zoom(&app, "");
         if let Ok(mut store) = app.state::<TabsState>().0.lock() {
@@ -1256,7 +1301,11 @@ fn force_close_tab(app: AppHandle, id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn tab_unload(app: AppHandle, id: u64) -> Result<(), String> {
+pub(crate) async fn tab_unload(app: AppHandle, id: u64) -> Result<(), String> {
+    run_tab_cmd(move || tab_unload_sync(app, id)).await
+}
+
+pub(crate) fn tab_unload_sync(app: AppHandle, id: u64) -> Result<(), String> {
     let unloaded = app
         .state::<TabsState>()
         .0
@@ -1275,7 +1324,11 @@ pub(crate) fn tab_unload(app: AppHandle, id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn tab_remove(app: AppHandle, id: u64) -> Result<(), String> {
+pub(crate) async fn tab_remove(app: AppHandle, id: u64) -> Result<(), String> {
+    run_tab_cmd(move || tab_remove_sync(app, id)).await
+}
+
+pub(crate) fn tab_remove_sync(app: AppHandle, id: u64) -> Result<(), String> {
     let is_pinned = app
         .state::<TabsState>()
         .0
@@ -1290,7 +1343,11 @@ pub(crate) fn tab_remove(app: AppHandle, id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
+pub(crate) async fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
+    run_tab_cmd(move || tab_close_sync(app, id)).await
+}
+
+pub(crate) fn tab_close_sync(app: AppHandle, id: u64) -> Result<(), String> {
     let meta = app
         .state::<TabsState>()
         .0
@@ -1308,13 +1365,17 @@ pub(crate) fn tab_close(app: AppHandle, id: u64) -> Result<(), String> {
         return Ok(());
     }
     if in_folder && has_url {
-        return tab_unload(app, id);
+        return tab_unload_sync(app, id);
     }
     force_close_tab(app, id)
 }
 
 #[tauri::command]
-pub(crate) fn navigate(app: AppHandle, url: String) -> Result<(), String> {
+pub(crate) async fn navigate(app: AppHandle, url: String) -> Result<(), String> {
+    run_tab_cmd(move || navigate_sync(app, url)).await
+}
+
+pub(crate) fn navigate_sync(app: AppHandle, url: String) -> Result<(), String> {
     let tab_id = active_tab_id(&app).ok_or_else(|| "no active tab".to_string())?;
     if is_blank_url(&url) {
         let next_zoom = saved_zoom(&app, "");
